@@ -1,4 +1,4 @@
-# 試跑配套模板（對應 Git 分支與 commit 工作流草案 v0.7）
+# 試跑配套模板（對應 Git 分支與 commit 工作流草案 v0.9.1）
 
 ## 模板 A：階段交接紀錄（對應第 6 節）
 
@@ -29,7 +29,7 @@
 ## 模板 B：AI Session 協作規範（可貼入專案 AGENTS.md 或 CLAUDE.md）
 
 ```markdown
-## Git 工作流與角色邊界（遵循 v0.7 規範）
+## Git 工作流與角色邊界（遵循 v0.9.1 規範）
 
 ### 角色隔離
 - **階段執行者（Phase Worker）**：僅在各自的階段 worktree（`feat/<topic>-p<N>-<slug>`）作業。**嚴禁**在階段 worktree 切換至 `feat/<topic>` 或 `main`。
