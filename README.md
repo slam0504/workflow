@@ -6,7 +6,7 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 
 | 子目錄 | 內容 | 狀態 |
 |---|---|---|
-| [`git-branch-workflow/`](git-branch-workflow/) | Git 分支與 commit 工作流：多個 session（人或 AI）用 git worktree 平行開發，並以 git 作為跨 session、換環境接手的歷程依據 | v0.9.1 草案，文件複審通過，作為試跑準備基準 |
+| [`git-branch-workflow/`](git-branch-workflow/) | Git 分支與 commit 工作流：多個 session（人或 AI）用 git worktree 平行開發，並以 git 作為跨 session、換環境接手的歷程依據 | v0.9.1，2026-11-30 起正式採用（全域套用），持續觀察 |
 
 ## git-branch-workflow
 
@@ -18,10 +18,23 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 | `git-branch-workflow-draft-v0.*.md` | 歷史版本（v0.1–v0.9） |
 | `sim-v0.6.sh` | 在暫存目錄建立 repo，模擬草案 4.5–4.9 的指令區塊（正常流程與異常情境）；執行方式：`bash sim-v0.6.sh` |
 | `sim-v0.5.sh` | 舊版模擬腳本，結果已作廢，僅保留紀錄 |
-| `trial-templates.md` | 試跑用的交接紀錄等模板（目前標示 v0.7，試跑準備時同步） |
+| `trial-templates.md` | 試跑用的交接紀錄等模板（v0.9.1） |
+| `skill/SKILL.md` | 給 Claude Code 與 Codex 的 skill：角色分工、紀錄存放、送審方式、agent 執行指令區塊時的調整、試跑紀錄規則；指令本身一律回草案讀取 |
+
+### 本機設定
+
+- **觸發**：在 git repo 修改追蹤中的檔案時，Claude 自動套用，不需要指定角色。規則寫在 `ai-agent-config` 的 `claude/CLAUDE.md` 與 `codex/AGENTS.md`（「Git 開發工作流」一節），已安裝到 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`。
+- **分工**：Claude 主 session 是整合者並負責所有 git 寫入；階段實作交給 subagent，各自在自己的 worktree 進行；審查由主 session 以 `codex exec -s read-only -o <審查紀錄>` 呼叫 Codex。
+- **紀錄**：交接、審查、試跑紀錄放在各 repo 的 `workflow-records` 分支（worktree `../<repo>-records`），不放在階段分支，避免更新紀錄就改變受審 SHA。
+- **skill 安裝**（symlink，修改 repo 內檔案即生效）：
+  ```bash
+  ln -s "$PWD/git-branch-workflow/skill" ~/.claude/skills/git-branch-workflow   # Claude Code：/git-branch-workflow
+  ln -s "$PWD/git-branch-workflow/skill" ~/.agents/skills/git-branch-workflow   # Codex：$git-branch-workflow
+  ```
 
 ### 驗證狀態
 
 - 已完成：文件審查共六輪，v0.9.1 通過；`sim-v0.6.sh` 68 項全部通過（v0.8 時執行，v0.9 與 v0.9.1 未修改指令區塊）。
 - 尚未驗證：GitLab／GitHub 平台實際的合併行為與 API／CLI 呼叫、公司 GitLab 版本與合併設定、人工解衝突、真實專案試跑、換環境接手演練（見草案第 8 節）。
+- 2026-11-29 至 2026-11-30 全域試跑期間，使用者回報各專案使用無問題；檢查本機 Claude session 紀錄，期間沒有真實專案完整走過一輪流程（規則生效後的 session 大多沒有修改追蹤中的檔案），所以「真實專案試跑」與「換環境接手演練」仍列在尚未驗證，正式採用後持續觀察。
 - 待決事項見草案第 9.2 節。

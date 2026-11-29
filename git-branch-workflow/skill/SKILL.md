@@ -7,7 +7,7 @@ description: >
   審查交給 Codex（唯讀）。Claude Code 用 /git-branch-workflow；Codex 用 $git-branch-workflow。
 ---
 
-# git-branch-workflow（試跑版）
+# git-branch-workflow
 
 ## 0. 規範來源
 
@@ -104,7 +104,7 @@ codex exec -C <階段 worktree> -s read-only \
 ## 7. 交接與試跑紀錄
 
 - 階段執行者結束前依模板 A 寫交接紀錄（填最新 SHA）；整合者在 session 結束前 commit 並推送紀錄分支，確保換環境後能接續。
-- 這套流程還在試跑。遇到下列情況時，在紀錄分支的 `trial-log.md` 追加一筆（日期、角色、草案小節、發生什麼事、怎麼處理）；subagent 與 Codex 改為在回報或審查紀錄中寫出，由整合者轉記：
+- 流程已正式採用，仍持續觀察。遇到下列情況時，在紀錄分支的 `trial-log.md` 追加一筆（日期、角色、草案小節、發生什麼事、怎麼處理）；subagent 與 Codex 改為在回報或審查紀錄中寫出，由整合者轉記：
   - 草案指令照抄無法執行，或第 6 節的調整不夠用
   - 核對擋下（不論是否預期中）
   - 草案沒寫到、必須問使用者才能繼續的情況
