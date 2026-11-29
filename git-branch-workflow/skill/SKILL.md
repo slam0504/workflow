@@ -1,0 +1,112 @@
+---
+name: git-branch-workflow
+description: >
+  在 git repo 修改追蹤中的檔案時使用（功能開發、bug 修正、重構；不論使用者有沒有提到 commit），或使用者提到階段分支、
+  整合分支、worktree 平行開發、Reviewed-SHA、chore(verify)、交接紀錄時使用。依「Git 分支與 commit
+  工作流草案」執行：Claude 主 session 擔任整合者並負責所有 git 寫入，階段實作交給 subagent，
+  審查交給 Codex（唯讀）。Claude Code 用 /git-branch-workflow；Codex 用 $git-branch-workflow。
+---
+
+# git-branch-workflow（試跑版）
+
+## 0. 規範來源
+
+- 唯一依據是草案：`/Users/eason/playground/workflow/git-branch-workflow/git-branch-workflow-draft.md`。
+  本 skill 只補充 AI agent 執行草案時的分工與注意事項，不複製草案的指令；指令一律回草案對應小節讀取當下版本。
+- 先讀草案第 3 節（角色）與第 4 節開頭「指令區塊的共同規則」，再依角色讀需要的小節，不必一次讀完整份。
+- 交接紀錄模板：同目錄的 `trial-templates.md` 模板 A。
+- 本 skill 與草案衝突時以草案為準，並記入試跑紀錄（第 7 節）。
+
+## 1. 適用範圍與角色
+
+- 適用：在 git repo 修改追蹤中的檔案（功能開發、bug 修正、重構），不論使用者有沒有提到 commit；成果一律經整合分支、審查後才進 `main`。只讀的問答、調查、審查不需要開整合分支。
+- 不適用：使用者明確要求直接修改、不走流程時。
+- 專案自己的 CLAUDE.md／AGENTS.md 另有 git 流程規範時，以專案為準，不套用本 skill。
+- 角色由執行環境決定，不需要使用者指定：
+
+| 執行環境 | 角色 | 負責 | 不可做 | 要讀的草案小節 |
+|---|---|---|---|---|
+| Claude 主 session | 整合者 | 4.1 規劃、4.2 共用契約與 base tag、派工給階段執行者、送審、4.5 依序合併、4.6 整合驗證、4.7 合併回 `main`、4.8 清理、紀錄分支的 commit 與推送 | 自己在階段 worktree 開發 | 4.1、4.2、4.5–4.8、5.2、5.3 |
+| Claude subagent（被派到某個階段） | 階段執行者 | 4.3 建立 worktree、開發、commit 與推送、4.4 依審查修正、寫交接紀錄檔 | 切換到 `feat/<topic>` 或 `main`；rebase、force push；合併、建立 `chore(verify)`、刪除分支；commit 紀錄分支 | 4.3、4.4、5.1、第 6 節 |
+| Codex | 審查者 | 依 4.4 審查受審 SHA，回覆完整審查紀錄 | 任何 git 寫入；修改 repo 檔案 | 4.4 |
+
+使用者在對話中明確指定其他分工時，依使用者指示。
+
+## 2. 整合者開工
+
+1. `git fetch origin`、`git branch --show-current`、`git worktree list`，並讀紀錄分支（第 3 節）裡進行中 topic 的交接與審查紀錄。
+2. 有進行中的 topic 就從紀錄接續；沒有就從 4.1 開始。先向使用者說明目前狀態與下一步再動手。
+3. 專案設定盡量自己查，查不到才問：
+   - 遠端：`origin`。repo 沒有遠端就停止並問使用者。
+   - `<驗證指令>`：從專案 CLAUDE.md／AGENTS.md、`package.json` scripts、Makefile、CI 設定推得，寫進規劃書。
+   - 預設不走 MR（4.5、4.7 在本機合併，4.9 不適用）；使用者要求走 MR 時才依 4.9。
+4. 需求只需要一個階段時，就規劃成單一階段 `p1`，流程不省略。
+5. 對外且不易撤回的動作先問使用者：4.7 步驟 3（合併並推送 `main`）、4.8 刪除遠端分支。推送 `feat/*` 分支、tag 與紀錄分支不必每次確認。
+
+## 3. 紀錄存放（預設）
+
+交接紀錄、審查紀錄、試跑紀錄放在獨立的紀錄分支 `workflow-records`，不放在階段分支：寫在階段分支會改變受審 SHA，每次更新紀錄都要重新審查。
+
+- worktree：`../<repo>-records`（`<repo>` 是主 checkout 的目錄名稱）
+- 檔案：`<topic>/handoff-p<N>.md`、`<topic>/review-p<N>-r<M>.md`、`trial-log.md`
+- 建立（整合者，只做一次；遠端已有就沿用）：
+  ```bash
+  git fetch origin
+  if git show-ref --verify --quiet refs/remotes/origin/workflow-records; then
+    git worktree add ../<repo>-records workflow-records
+  else
+    git worktree add --orphan -b workflow-records ../<repo>-records
+  fi
+  ```
+- 只有整合者在紀錄 worktree commit 與推送（`git push -u origin workflow-records`）。subagent 與 Codex 只寫檔或回覆內容，避免多方同時操作同一個 worktree。
+- 紀錄分支不合併進 `main`，4.8 也不刪除它。
+
+## 4. 派工給階段執行者（subagent）
+
+每個階段派一個 subagent；互不影響的階段可以平行派出。prompt 要自包含：
+
+- 要先載入 `git-branch-workflow` skill，角色是 `<topic>-p<N>` 的階段執行者
+- 規劃書中這個階段的範圍、完成條件、允許開始條件
+- 分支名稱、base tag、worktree 路徑（`../<repo>-p<N>`）、`<驗證指令>`
+- 交接紀錄檔的絕對路徑（在紀錄 worktree）
+- 完成條件：commit 符合 5.1、已推送、驗證指令通過、交接紀錄已寫；回報分支頂端 SHA
+
+審查要求修正時，派新的 subagent，附上審查紀錄的路徑。
+
+## 5. 送審（整合者呼叫 Codex）
+
+階段執行者回報後，整合者取得基準 SHA（`git rev-parse origin/feat/<topic>`）與受審 SHA（遠端階段分支頂端），執行（Bash timeout 設 600000，或放背景執行）：
+
+```bash
+codex exec -C <階段 worktree> -s read-only \
+  -o <紀錄 worktree>/<topic>/review-p<N>-r<M>.md \
+  "使用 \$git-branch-workflow 擔任審查者。審查 <topic>-p<N> 第 <M> 輪：基準 SHA <基準 SHA>，受審 SHA <受審 SHA>，交接紀錄 <交接紀錄路徑>。依草案 4.4 審查；最後的回覆就是完整審查紀錄（基準 SHA、受審 SHA、審查結論與問題清單、驗證結果、未驗證項目、試跑觀察），最後一行寫「審查結論：通過」或「審查結論：需修正」。"
+```
+
+- `-s read-only` 讓 Codex 無法寫入任何檔案；審查紀錄由 `-o` 寫出最後的回覆。
+- 用 `tail -n 1` 讀結論行判定結果：
+  - 需修正：依第 4 節派新的 subagent 修正，再送下一輪（`<M>` 加 1）。
+  - 通過：commit 並推送紀錄分支，以這份紀錄的受審 SHA 作為 4.5 的 `Reviewed-SHA`。
+  - 檔案不存在、沒有結論行，或紀錄中的受審 SHA 與送審時不同：停止並回報，不要自行判定通過。
+- Codex 審查者：只讀，不執行任何 git 寫入；需要跑測試但被唯讀限制擋下時，列為未驗證項目並說明原因。
+
+## 6. agent 執行草案指令區塊時的調整
+
+草案的指令區塊以「同一個互動終端機」為前提。agent 的 shell 工具與互動終端機不同，只允許做下列調整，其他部分照草案原樣執行：
+
+1. **shell 變數不會跨工具呼叫保留**：Claude Code 的 Bash 工具與 Codex 每次呼叫都是新的 shell，`MERGED_SHA`、`VERIFY_SHA`、`FINAL`、`MAIN_BASE`、`REVIEWED` 等變數在下一次呼叫會消失。草案要求在同一個終端機依序執行的區塊（例如 4.5 步驟 2 接 4.6、4.7 步驟 1a 接 1b、4.7 步驟 2 接步驟 3），要放在**同一次**指令呼叫裡執行，可以先寫成暫存腳本再用 `bash <腳本>` 執行。不要另外加 `set -e` 或改寫 `&&` 串接。
+   - 變數消失時核對會失敗而停止，不會誤合併。**不可**為了讓核對通過而手動把 SHA 填回變數，那等於跳過核對。
+2. **不能開互動編輯器**：4.5 的 `git commit` 會開編輯器。先依 5.2 格式把訊息寫進檔案，把該處的 `git commit` 換成 `git commit -F <訊息檔>`。訊息檔要放在 worktree 以外，放在 worktree 內會讓 `git status --porcelain` 核對失敗；改放在該 worktree 的 git 目錄（例如 `"$(git rev-parse --git-dir)/wf-commit-msg.txt"`），commit 完刪除。不要放 `$TMPDIR` 或 `/tmp`，重開機會被清空。
+3. **佔位符全部換成實際值**：`<topic>`、`<slug>`、`<repo>`、`<驗證指令>`、`<票號>` 等換完才執行，不可留下角括號。沒有票號時 `Refs` 寫規劃書 tag（例如 `<topic>-plan-v1`）。`<Reviewed-SHA>` 必須取自審查紀錄，**不可**用 `git rev-parse` 現取遠端頂端代替，否則 4.5 的核對就失去意義。
+4. **核對失敗就停止**：任何 `test` 核對失敗或整段回傳非 0，停止並回報失敗的是哪一項、相關 SHA 是什麼。不改寫指令、不拿掉核對、不加 `--force`、不手動補建驗證紀錄；依草案該節列出的處理方式處理，草案沒寫到的情況問使用者。
+5. 認為草案指令的順序或旗標需要調整時，不要自行修改，記入試跑紀錄，由人決定是否修訂草案。
+
+## 7. 交接與試跑紀錄
+
+- 階段執行者結束前依模板 A 寫交接紀錄（填最新 SHA）；整合者在 session 結束前 commit 並推送紀錄分支，確保換環境後能接續。
+- 這套流程還在試跑。遇到下列情況時，在紀錄分支的 `trial-log.md` 追加一筆（日期、角色、草案小節、發生什麼事、怎麼處理）；subagent 與 Codex 改為在回報或審查紀錄中寫出，由整合者轉記：
+  - 草案指令照抄無法執行，或第 6 節的調整不夠用
+  - 核對擋下（不論是否預期中）
+  - 草案沒寫到、必須問使用者才能繼續的情況
+  - 每個 worktree 的環境準備時間（草案 8.1）
+  - 流程明顯不合實際使用情境的地方
