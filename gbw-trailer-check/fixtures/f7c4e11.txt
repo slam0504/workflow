@@ -1,0 +1,13 @@
+feat(m10-bdd-v16-p1): M10 BDD 依回饋 BDD 清冊升 v1.6，完整對照存成 evidence 附件
+
+目的：把 M10 TDD 回饋 BDD（375 個原始編號、443 列）三輪核實後的結論落進 BDD，並保存完整對照。
+關鍵決策：有來源可補 61 列補進 Then 或適用性；需確認事項 219 列全保留（推論待確認 45 列入第 4 節，已知缺口 121、無法判定 53 列入第 5 節），不向 Uria 提問；第 3 節新增 P2-8、B88 T5/T18 並列待核對；用字修正兩處；處理清冊依使用者核定納入 15 列純指向或註記、保留待核對 11 列。
+合併前驗證：Codex 審查 r1 需修正（BDD-38#1），r2 通過；git diff --check、install.sh --check、run_all.sh PASS=20、verify_spec_citations m10 --expect-docs 4（1056 筆、失敗 0）、去向檢查全 PASS；未驗證：查無明文未逐列全文重搜。
+
+Refs: m10-bdd-v16-plan-v1
+Phase: m10-bdd-v16-p1
+Reviewed-SHA: 341ea713ffd00a8988f56572ee7f3503766bafdc
+Review: workflow-records:m10-bdd-v16/review-p1-r2.md
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
