@@ -25,13 +25,14 @@
    - trailer 要放在訊息檔最後一段而且連續：`Refs`、`Phase`、`Reviewed-SHA`、`Review` 和 `Co-Authored-By` 等其他 trailer 之間不留空行。git 只把最後一段當 trailer，中間多一個空行，`Reviewed-SHA` 就讀不到；4.6、4.7 不會發現，到 4.8 清理才被擋下，那時 commit 已經合併，無法修正。
    - 寫好訊息檔後，在設定 `REVIEWED` 之後、4.5 步驟 2 之前，同一次指令呼叫裡先核對訊息檔；核對失敗就停止，不執行步驟 2，改正訊息檔後重新核對：
      ```bash
-     T=$(git interpret-trailers --parse "<訊息檔>") \
-       && printf '%s\n' "$T" | grep -Fqx 'Phase: <topic>-p<N>' \
-       && printf '%s\n' "$T" | grep -Fqx "Reviewed-SHA: $REVIEWED" \
-       && printf '%s\n' "$T" | grep -Fqx 'Refs: <票號>' \
+     test -n "$REVIEWED" \
+       && T=$(git interpret-trailers --parse "<訊息檔>") \
+       && test "$(printf '%s\n' "$T" | grep '^Phase:')" = 'Phase: <topic>-p<N>' \
+       && test "$(printf '%s\n' "$T" | grep '^Reviewed-SHA:')" = "Reviewed-SHA: $REVIEWED" \
+       && test "$(printf '%s\n' "$T" | grep '^Refs:')" = 'Refs: <票號>' \
        || exit 1
      ```
-     `--parse` 只輸出 git 認得的 trailer，所以 `Reviewed-SHA` 被空行隔開時這裡就會失敗。核對在 commit 之前，失敗不會改動任何 git 狀態。
+     `--parse` 只輸出 git 認得的 trailer，所以 `Reviewed-SHA` 被空行隔開時這裡就會失敗；每個欄位都要剛好一行而且值相符，同一欄位多出矛盾的值也會擋下。核對在 commit 之前，失敗不會改動任何 git 狀態。
 ```
 
 ### 完成條件
@@ -52,8 +53,14 @@
    - 沒有 `Co-Authored-By`、trailer 連續 → 通過
    - 同一份 `f7c4e11` 訊息只拿掉空行 → 通過（確認上一項是因空行而擋下）
    - 訊息檔不存在 → 擋下
+   - `Phase`、`Reviewed-SHA`、`Refs` 各自多一行矛盾的值（正確值在前）→ 擋下（第 1 輪審查補）
+   - `REVIEWED` 為空 → 擋下（第 1 輪審查補）
 
-   腳本已在套用本規劃文字的 SKILL.md 副本上試跑：9 過 0 敗；在目前 `main` 的 SKILL.md 上跑會因找不到核對區塊而 exit 1。
+   v1 腳本已在套用本規劃文字的 SKILL.md 副本上試跑：9 過 0 敗；在目前 `main` 的 SKILL.md 上跑會因找不到核對區塊而 exit 1。
 
 ## 未驗證項目（預期）
 - 新 session 的整合者是否確實照這兩個子項執行：要等下一次真實 topic 的 4.5 才看得到。
+
+## 修訂紀錄
+
+- v2（2026-12-03）：Codex 第 1 輪（`review-p1-r1.md`）P2：`grep -Fqx` 只確認正確那一行存在，同一欄位多一行矛盾值仍會通過。核對改成每個欄位 `grep` 出來的全部內容必須剛好等於預期的一行，並先確認 `REVIEWED` 不為空；驗證案例補矛盾重複值 3 項與 `REVIEWED` 為空 1 項，共 13 項。審查觀察的兩點適用範圍（欄位名稱大小寫不同會擋下、不檢查 `Review`）維持不處理：範本大小寫固定，`Review` 本來就不在核定的必要欄位內。
