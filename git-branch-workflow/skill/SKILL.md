@@ -97,6 +97,17 @@ codex exec -C <階段 worktree> -s read-only \
 1. **shell 變數不會跨工具呼叫保留**：Claude Code 的 Bash 工具與 Codex 每次呼叫都是新的 shell，`MERGED_SHA`、`VERIFY_SHA`、`FINAL`、`MAIN_BASE`、`REVIEWED` 等變數在下一次呼叫會消失。草案要求在同一個終端機依序執行的區塊（例如 4.5 步驟 2 接 4.6、4.7 步驟 1a 接 1b、4.7 步驟 2 接步驟 3），要放在**同一次**指令呼叫裡執行，可以先寫成暫存腳本再用 `bash <腳本>` 執行。不要另外加 `set -e` 或改寫 `&&` 串接。
    - 變數消失時核對會失敗而停止，不會誤合併。**不可**為了讓核對通過而手動把 SHA 填回變數，那等於跳過核對。
 2. **不能開互動編輯器**：4.5 的 `git commit` 會開編輯器。先依 5.2 格式把訊息寫進檔案，把該處的 `git commit` 換成 `git commit -F <訊息檔>`。訊息檔要放在 worktree 以外，放在 worktree 內會讓 `git status --porcelain` 核對失敗；改放在該 worktree 的 git 目錄（例如 `"$(git rev-parse --git-dir)/wf-commit-msg.txt"`），commit 完刪除。不要放 `$TMPDIR` 或 `/tmp`，重開機會被清空。
+   - trailer 要放在訊息檔最後一段而且連續：`Refs`、`Phase`、`Reviewed-SHA`、`Review` 和 `Co-Authored-By` 等其他 trailer 之間不留空行。git 只把最後一段當 trailer，中間多一個空行，`Reviewed-SHA` 就讀不到；4.6、4.7 不會發現，到 4.8 清理才被擋下，那時 commit 已經合併，無法修正。
+   - 寫好訊息檔後，在設定 `REVIEWED` 之後、4.5 步驟 2 之前，同一次指令呼叫裡先核對訊息檔；核對失敗就停止，不執行步驟 2，改正訊息檔後重新核對：
+     ```bash
+     test -n "$REVIEWED" \
+       && T=$(git interpret-trailers --parse "<訊息檔>") \
+       && test "$(printf '%s\n' "$T" | grep '^Phase:')" = 'Phase: <topic>-p<N>' \
+       && test "$(printf '%s\n' "$T" | grep '^Reviewed-SHA:')" = "Reviewed-SHA: $REVIEWED" \
+       && test "$(printf '%s\n' "$T" | grep '^Refs:')" = 'Refs: <票號>' \
+       || exit 1
+     ```
+     `--parse` 只輸出 git 認得的 trailer，所以 `Reviewed-SHA` 被空行隔開時這裡就會失敗；每個欄位都要剛好一行而且值相符，同一欄位多出矛盾的值也會擋下。核對在 commit 之前，失敗不會改動任何 git 狀態。
 3. **佔位符全部換成實際值**：`<topic>`、`<slug>`、`<repo>`、`<驗證指令>`、`<票號>` 等換完才執行，不可留下角括號。沒有票號時 `Refs` 寫規劃書 tag（例如 `<topic>-plan-v1`）。`<Reviewed-SHA>` 必須取自審查紀錄，**不可**用 `git rev-parse` 現取遠端頂端代替，否則 4.5 的核對就失去意義。
 4. **核對失敗就停止**：任何 `test` 核對失敗或整段回傳非 0，停止並回報失敗的是哪一項、相關 SHA 是什麼。不改寫指令、不拿掉核對、不加 `--force`、不手動補建驗證紀錄；依草案該節列出的處理方式處理，草案沒寫到的情況問使用者。
 5. 認為草案指令的順序或旗標需要調整時，不要自行修改，記入試跑紀錄，由人決定是否修訂草案。
