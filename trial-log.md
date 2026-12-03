@@ -9,3 +9,4 @@
 - 2026-11-30｜整合者｜4.6、4.7｜`<驗證指令>` 規劃為 `bash git-branch-workflow/sim-v0.6.sh`，實際執行時接成 `| tail -n 1 | grep -qx '結果：68 過 0 敗…'`，以結果行判定；腳本本身失敗時也會回傳非 0，兩者等價，但與規劃書字面不同。
 - 2026-12-03｜審查者（Codex，整合者轉記）｜4.4｜gbw-trailer-check p1 第 1 輪：Codex 在 `-s read-only` 下執行 `sim-v0.6.sh`，`mktemp` 失敗後 `W` 為空，`rm -rf "$W"/*` 指向根目錄項目，出現大量權限拒絕後中止（rc 130）；唯讀沙箱擋下才沒有實際刪除。屬既有腳本問題，不在本 topic 範圍。建議修正腳本（`mktemp` 失敗即退出、`rm` 前確認 `W` 非空），並在修正前不要讓審查者在唯讀環境執行它。
 - 2026-12-03｜整合者｜4.1、4.4｜gbw-trailer-check 規劃書指定的核對指令被 Codex r1 指出漏擋矛盾重複值，屬規劃書本身的問題（階段執行者照抄）；規劃書改為 v2 並打 `gbw-trailer-check-plan-v2`，再派新的 subagent 修正。
+- 2026-12-03｜整合者｜4.5（skill 6.2 新核對首次實用）｜gbw-trailer-check p1 的 squash 訊息在 4.5 步驟 2 前先跑新核對區塊，通過後才 squash；commit 後 `%(trailers:key=Reviewed-SHA,valueonly)` 讀回 `9bd0ed4…`，與審查紀錄一致。4.6、4.7 步驟 1 照草案執行（4.7 1a 為 Already up to date，同 2026-11-30 觀察），腳本存於 `gbw-trailer-check/scripts/`。
