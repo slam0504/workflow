@@ -19,7 +19,8 @@
 - 所有檔案以 UTF-8 讀寫；讀取文字檔時接受 CRLF。`ac_trace.py` 啟動時把 `sys.stdout`、`sys.stderr` 重設為 UTF-8（`reconfigure(encoding="utf-8")`）。
 - 結束碼：`0` 成功、`1` 核對或驗收不通過、`2` 使用錯誤（缺參數、輸入檔不存在或格式錯誤）。
 - 被測腳本的路徑一律由測試檔自己的位置推得：`Path(__file__).resolve().parent.parent / "ac_trace.py"`（`junit_runner.py` 同理）。不得用環境變數或 `PATH` 覆寫，否則事後回放會測到外部的新版腳本。
-- 測試自建的暫存目錄一律放在 `<git toplevel>/.scratch/ac-tests/`（repo 的 `.gitignore` 已含 `.scratch/`），用完刪除；不得用 `/tmp`、`$TMPDIR`、`tempfile` 的預設位置。
+- 測試自建的暫存目錄一律放在 `<git toplevel>/.scratch/ac-tests/`，用完刪除；不得用 `/tmp`、`$TMPDIR`、`tempfile` 的預設位置。repo 沒有 `.gitignore`；本機的 `.scratch/` 是由 `.git/info/exclude` 排除（各 worktree 共用）。測試與腳本都不得假設 `.gitignore` 存在；`ac_trace.py` 在 `.scratch/` 未被 ignore 時自行加進 `info/exclude`（ACT_S03_1）。
+- **被測腳本缺少時的紅燈**：所有對被測腳本的呼叫都經過 `helpers.run_cli`。它先以 `subprocess` 呼叫預定的 CLI，呼叫結束後若被測腳本不存在，就以 `tc.fail(f"被測腳本不存在：{script}")` 結束測試，之後才進行其他斷言。測試在第一次 `run_cli` 之前不得讀取、複製或計算被測腳本的雜湊。因此在只有測試的 commit 上，每個測試都應該是 FAIL（`AssertionError`），訊息為「被測腳本不存在：<路徑>」；出現 ERROR 或其他訊息，代表測試準備本身有錯，要先修正才能 commit。這也避免把 Python「找不到腳本」的結束碼 2 誤當成預期的使用錯誤或「結束碼非 0」。
 - fixture repo 的 git 身分以環境變數提供（`GIT_AUTHOR_NAME/EMAIL`、`GIT_COMMITTER_NAME/EMAIL` 設為 `ac-test`／`ac-test@example.invalid`），不讀使用者的 git 設定。
 - 報告與標記的固定字串（測試會比對，不得改字）：
   - 標題：`# ID 對照檢查（非驗收）`、`# 紅燈證據（--red）`、`# 完整驗收（--run）`、`# 回歸執行（未核對紅燈證據）`
@@ -58,14 +59,14 @@
 
 p2 的 `SKILL.md` 要描述 p1 定案的 CLI 與檔案格式，模板也要能被 p1 的解析器讀取，所以兩階段依序進行。
 
-**執行方式（整合者決定，待試跑觀察）**：p1 工作量大（53 個案例、兩支腳本），一個 subagent 做完整個階段的 context 風險高。改為在同一個 p1 分支與 worktree 上，**依序**每個 Task 派一個新的 subagent（同一時間只有一個），每個 subagent 結束前更新 `$R/handoff-p1.md`；Codex 審查仍以整個階段為單位。這與 git-branch-workflow skill 第 4 節「每個階段派一個 subagent」不同，記入 `trial-log.md`。
+**執行方式（使用者已同意，待試跑觀察）**：p1 工作量大（53 個案例、兩支腳本），一個 subagent 做完整個階段的 context 風險高。改為在同一個 p1 分支與 worktree 上，**依序**每個 Task 派一個新的 subagent（同一時間只有一個），每個 subagent 結束前更新 `$R/handoff-p1.md`，寫明目前分支頂端 SHA、已完成的項目、待處理的問題；下一個 subagent 從這份交接開始。Codex 審查仍以整個階段為單位。這與 git-branch-workflow skill 第 4 節「每個階段派一個 subagent」不同，已經使用者同意（2026-12-05），記入 `trial-log.md`。
 
 ## 整合者前置作業（4.1–4.2，本 session 與下一步）
 
-- [ ] **Step 1：commit 規格並推送**（整合 worktree）：`git add bdd-acceptance/tools/acceptance-spec.md && git commit`（`docs(bdd-acceptance): ac-trace 驗收規格`），`git push origin feat/bdd-acceptance`。
-- [ ] **Step 2：請使用者核准規格**，記下原話。核准範圍：情境、案例與預期結果、資料計畫（全部 fake）、人工例外（無）。
-- [ ] **Step 3：寫核准紀錄** `$R/acceptance-approval-v1.md`，格式見下方「檔案格式契約」；`規格 commit` 填 Step 1 的 SHA，`規格雜湊` 填 `git hash-object bdd-acceptance/tools/acceptance-spec.md` 的輸出。
-- [ ] **Step 4：commit 規劃書與核准紀錄**到紀錄分支，打 tag `bdd-acceptance-plan-v1`，推送 `workflow-records` 與 tag。
+- [x] **Step 1：commit 規格並推送**（整合 worktree）：`99fec75`（`docs(bdd-acceptance): ac-trace 驗收規格`），已推送。
+- [x] **Step 2：請使用者核准規格**：2026-12-05 核准，範圍為全部 11 個情境、53 個案例及預期結果、全部 fake 的資料計畫、無人工例外。
+- [x] **Step 3：寫核准紀錄** `$R/acceptance-approval-v1.md`：規格 commit `99fec75a4778960cb783265ef6704702a56b56a7`，規格雜湊 `c2811c62924026e09c3cd41985d7fc84a034574c`。
+- [ ] **Step 4：規劃書經使用者核准後**，commit 到紀錄分支，打 tag `bdd-acceptance-plan-v1`，推送 `workflow-records` 與 tag。
 - [ ] **Step 5：打 base tag**：在整合 worktree `git tag bdd-acceptance-base-v1`（等於 Step 1 的 commit），`git push origin feat/bdd-acceptance bdd-acceptance-plan-v1 bdd-acceptance-base-v1`。
 - [ ] **Step 6：派 p1 Task 1**。
 
@@ -82,7 +83,7 @@ p2 的 `SKILL.md` 要描述 p1 定案的 CLI 與檔案格式，模板也要能�
 - 規格路徑：bdd-acceptance/tools/acceptance-spec.md
 - 規格 commit：<40 碼 SHA>
 - 規格雜湊：<git hash-object 輸出>
-- 核准日期：2026-12-06
+- 核准日期：<使用者實際核准的日期，YYYY-MM-DD>
 - 使用者原話：「……」
 - 核准範圍：情境、案例與預期結果、資料計畫、人工例外
 
@@ -92,14 +93,14 @@ p2 的 `SKILL.md` 要描述 p1 定案的 CLI 與檔案格式，模板也要能�
 |---|---|---|
 | INV_S03_2 | 延後驗證 | …… |
 ```
-- 前五個欄位必填，缺少為格式錯誤。例外種類只接受 `人工`、`延後驗證`。沒有例外時表格保留表頭、不放資料列。撤銷例外 = 在新版本的紀錄中不再列出。
+- 七個欄位（版本、規格路徑、規格 commit、規格雜湊、核准日期、使用者原話、核准範圍）都必填，任一缺少或值為空都是格式錯誤（結束碼 2），報告寫出缺少的欄位名稱。例外種類只接受 `人工`、`延後驗證`。沒有例外時表格保留表頭、不放資料列。撤銷例外 = 在新版本的紀錄中不再列出。
 
 **測試清單**
 - 表格欄位：案例 ID｜測試識別｜原始檔。測試識別為 `<classname>::<name>`，以第一個 `::` 切開；原始檔為相對於 git toplevel 的路徑。第一欄不符合案例 ID 格式的列（表頭、分隔列）略過。
 
 **紅燈報告中的證據區塊**（`--red` 產生，`--run --red-evidence` 讀取）
 - 報告中唯一一個資訊字串為 `json ac-trace-evidence` 的 fenced code block，內容：
-  `{"mode":"red","run_type":"當時執行|事後回放","head":"<SHA>","spec_path":"…","spec_hash":"…","approval_version":"v1","cases":{"<案例 ID>":[{"test":"<classname>::<name>","result":"failure|error","message":"<摘要>"}]},"tool":{"path":"…","commit":"<SHA 或 null>","hash":"…","outside_worktree":true},"external_tools":[{"path":"…","commit":"…","hash":"…"}]}`
+  `{"mode":"red","run_type":"當時執行|事後回放","head":"<SHA>","spec_path":"…","spec_hash":"…","approval_version":"v1","cases":{"<案例 ID>":[{"test":"<classname>::<name>","result":"failure|error","type":"<JUnit type 屬性>","message":"<JUnit message 屬性>"}]},"tool":{"path":"…","commit":"<SHA 或 null>","hash":"…","outside_worktree":true},"external_tools":[{"path":"…","commit":"…","hash":"…"}]}`
 
 **資料來源宣告**：`$AC_RUN_DIR/data-sources.jsonl`，每行 `{"case":"…","test":"<classname>::<name>","mode":"fake|sandbox|real","detail":"…"}`。
 
@@ -119,10 +120,13 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
 
 - `bdd-acceptance/tools/tests/helpers.py`
   - 常數 `TOOLS_DIR`、`AC_TRACE`、`JUNIT_RUNNER`、`FAKE_RUNNER`（`tests/fixtures/fake_runner.py`）
+  - `run_cli(tc, script: Path, args: list[str], cwd: Path, env: dict | None = None) -> subprocess.CompletedProcess`：以 `sys.executable script *args` 執行（`text=True, encoding="utf-8"`），結束後依 Global Constraints「被測腳本缺少時的紅燈」檢查 `script` 存在。所有呼叫 `AC_TRACE`、`JUNIT_RUNNER` 的地方都經過它。
   - `class FixtureProject`：`__init__(self, tc: unittest.TestCase, cases: list[dict], manifest: list[tuple[str, str, str]], exceptions: list[tuple[str, str, str]] = (), dir_name: str = "proj")`；在 `<toplevel>/.scratch/ac-tests/<隨機>/<dir_name>/` 建立 git repo，寫入 `spec.md`、`manifest.md`、測試原始檔（依 manifest 自動產生，含測試名稱與 `AC-ASSERT` 註解）並 commit；核准紀錄 `approval-v1.md` 寫在 repo 外的同層目錄；`tc.addCleanup` 刪除整個暫存目錄。
   - `FixtureProject.cmd(**scenario) -> str`：把情境寫成 repo 外的 JSON 檔，回傳 `python3 <FAKE_RUNNER> --scenario <檔> --out {junit_dir}`（路徑加引號）。
-  - `FixtureProject.ac(*args, env=None) -> subprocess.CompletedProcess`：在 repo 內以 `sys.executable AC_TRACE` 執行，自動補 `--spec/--approval/--manifest/--tests`（呼叫端已給的不重複補）；`text=True, encoding="utf-8"`。
-  - `FixtureProject.commit(msg, paths=None) -> str`、`write(rel, text)`、`head() -> str`、`approve(version, exceptions) -> Path`（寫新版核准紀錄並回傳路徑）、`squash_into_integration(stage_head, phase, reviewed_sha, trailer_gap=False) -> str`（建立整合分支、`merge --squash`、以帶 `Phase`／`Reviewed-SHA` trailer 的訊息 commit，`trailer_gap=True` 時在 trailer 之間插入空行）。
+  - `FixtureProject.ac(*args, env=None, script=AC_TRACE) -> subprocess.CompletedProcess`：在 repo 內經 `run_cli` 執行 `script`，自動補 `--spec/--approval/--manifest/--tests`（呼叫端已給的不重複補）。
+  - `FixtureProject.commit(msg, paths=None, phase="demo-p1") -> str`：訊息最後一段加 `Phase: <phase>` trailer（`phase=None` 時不加），模擬 git-branch-workflow 5.1 的階段 commit。
+  - `write(rel, text)`、`head() -> str`、`approve(version, exceptions, **overrides) -> Path`（寫新版核准紀錄並回傳路徑；`overrides` 以 `None` 表示省略該欄位，供缺欄位測試）。
+  - `squash_into_integration(stage_head, reviewed_sha, phase: str | None = "demo-p1", trailer_gap=False) -> str`：建立整合分支、`merge --squash`、以帶 `Phase`／`Reviewed-SHA` trailer 的訊息 commit；`phase=None` 時不寫 `Phase`；`trailer_gap=True` 時在 `Phase` 與 `Reviewed-SHA` 之間插入空行。
   - `result_of(proc) -> str`：取報告中第一個 `結論：` 行。
 - `bdd-acceptance/tools/tests/fixtures/fake_runner.py`：`--scenario FILE --out DIR`。情境 JSON 欄位：`tests`（`[{classname,name,result:"pass|failure|error|skipped",message}]`，依序寫入一個 JUnit 檔）、`files`（多檔時改用 `[[tests…], …]`）、`no_junit`、`corrupt`、`mtime_offset`（秒，寫完後把檔案時間設為現在減這個值）、`copy_samples`（樣本路徑清單，用 `shutil.copyfile` 複製，不保留原時間）、`data_sources`、`exit_code`（預設：有 failure／error 為 1，否則 0）、`side_effect`（`"commit"`：在 cwd 建立新 commit；`"untracked"`：在 cwd 留下檔案）、`echo_env`（把 `AC_RUN_DIR` 與 `--out` 的值寫到指定檔）。
 - `bdd-acceptance/tools/tests/fixtures/sample_suite/`：S01 用的範例 unittest 模組，檔名 `sample_*.py`（預設 pattern 不會收到），目錄不放 `__init__.py`。
@@ -171,18 +175,21 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
 ### Task 1：測試基礎設施與 S01–S04、S11 的測試
 
 **Files:**
-- Create: `bdd-acceptance/tools/tests/helpers.py`、`tests/fixtures/fake_runner.py`、`tests/fixtures/sample_suite/sample_mixed.py`、`tests/fixtures/sample_suite/sample_pass.py`、`tests/fixtures/junit/{pytest,phpunit,jest,go}.xml`、`tests/fixtures/junit/SOURCES.md`
+- Create: `bdd-acceptance/tools/tests/helpers.py`、`tests/fixtures/fake_runner.py`、`tests/fixtures/sample_suite/sample_mixed.py`、`tests/fixtures/sample_suite/sample_pass.py`、`tests/fixtures/sample_suite/sample_skip.py`、`tests/fixtures/junit/{pytest,phpunit,jest,go}.xml`、`tests/fixtures/junit/SOURCES.md`
 - Create: `tests/test_junit_runner.py`、`tests/test_coverage.py`、`tests/test_run_source.py`、`tests/test_formats.py`
 
 **Interfaces:**
 - Produces：「測試基礎設施介面」一節全部名稱。
 
 - [ ] **Step 1：寫 `fake_runner.py` 與 `helpers.py`**，介面照上一節。`FixtureProject` 產生的測試原始檔放在 fixture repo 的 `tests/test_fixture.py`，每個 manifest 測試識別產生一個 `def <name>(self):` 與一行 `# AC-ASSERT: <案例 ID> 範例斷言`。
-- [ ] **Step 2：寫 S01 測試**（`JunitRunnerTests`）。`test_ACT_S01_1_mixed_results_written_to_junit`：對 `sample_suite` 以 `--pattern 'sample_*.py'` 執行，解析輸出目錄唯一的 XML，斷言 `sample_mixed.MixedTests::test_pass` 無子元素、`::test_fail` 有 `failure`、`::test_error` 有 `error`、`::test_skip` 有 `skipped` 且 `message` 等於範例模組中的 skip 訊息（`AC-MISSING: demo token`）。`test_ACT_S01_2_exit_code_nonzero_on_failure`、`test_ACT_S01_2_exit_code_zero_when_all_pass`（只跑 `sample_pass.py`）。
-- [ ] **Step 3：寫 S02 測試**（`CoverageOnlyTests`）：一個案例一個測試，命名 `test_ACT_S02_<n>_<描述>`；加 Review Focus 2 的 `test_ACT_S02_1_crlf_inputs_parse_same`（把 spec、manifest、approval 轉成 CRLF 後，結論與 LF 相同，且核准紀錄的雜湊以 CRLF 檔重算）。`ACT_S02_6`：執行前後以 `os.walk` 比對 fixture repo 的檔案清單完全相同。
+- [ ] **Step 2：寫 S01 測試**（`JunitRunnerTests`）。`test_ACT_S01_1_mixed_results_written_to_junit`：對 `sample_suite` 以 `--pattern 'sample_*.py'` 執行，解析輸出目錄唯一的 XML，斷言 `sample_mixed.MixedTests::test_pass` 無子元素、`::test_fail` 有 `failure`、`::test_error` 有 `error`、`::test_skip` 有 `skipped` 且 `message` 等於範例模組中的 skip 訊息（`AC-MISSING: demo token`）。`sample_mixed.py` 的 `test_error` 以 `raise ValueError("demo error")` 產生錯誤。另斷言 `failure`／`error` 元素的 `type` 屬性為例外類別名稱（`AssertionError`、`ValueError`）、`message` 屬性為例外訊息第一行。S01_2 三個測試：
+  - `test_ACT_S01_2_exit_code_nonzero_on_failure`（`sample_mixed.py`）：先斷言輸出目錄有 XML 且其中有 `failure` 元素，證明非 0 來自測試失敗，再斷言結束碼非 0。
+  - `test_ACT_S01_2_exit_code_zero_when_all_pass`（只跑 `sample_pass.py`）：結束碼 0。
+  - `test_ACT_S01_2_exit_code_zero_when_all_skipped`（只跑 `sample_skip.py`，全部 `skipTest`）：結束碼 0，XML 中每個 testcase 都有 `skipped`。
+- [ ] **Step 3：寫 S02 測試**（`CoverageOnlyTests`）：一個案例一個測試，命名 `test_ACT_S02_<n>_<描述>`；加 Review Focus 2 的 `test_ACT_S02_1_crlf_inputs_parse_same`（把 spec、manifest、approval 轉成 CRLF 後，結論與 LF 相同，且核准紀錄的雜湊以 CRLF 檔重算）。`ACT_S02_6`：執行前後以 `os.walk` 比對 fixture repo 的檔案清單完全相同。另在 `ACT_S02_4`（核准紀錄的有效性）下加 `test_ACT_S02_4_approval_missing_required_field`：對七個必填欄位逐一用 `subTest` 以 `approve(..., <欄位>=None)` 產生缺欄位的紀錄，斷言結束碼 2、輸出含該欄位名稱；依據是規格「共同約定」的使用錯誤結束碼與本計畫的核准紀錄格式契約。
 - [ ] **Step 4：寫 S03、S04 測試**（`RunSourceTests`、`IntegrityTests`）。`ACT_S03_1` 用 `echo_env` 取得兩次執行的目錄，斷言兩者不同、都在 `.scratch/ac-runs/` 下、`AC_RUN_DIR` 等於 `--out`、fixture 的 `.git/info/exclude` 含 `.scratch/`；加 Review Focus 1 的 `test_ACT_S03_1_junit_dir_with_space_in_path`（`dir_name="proj with space"`）。`ACT_S03_5` 拆成 `..._one_second_early_accepted`（`mtime_offset=1`，結論通過）與 `..._three_seconds_early_rejected`（`mtime_offset=3`）。`ACT_S03_4` 另加 Review Focus 4 的 `test_ACT_S03_4_multiple_files_merged`（兩檔不同測試 → 通過）與 `test_ACT_S03_4_duplicate_across_files`。S03、S04 一律用 `--run --regression`，避免紅燈證據干擾；`ACT_S04_3` 斷言報告含 `HEAD` SHA、`spec.md` 的雜湊、`v1`、`platform.system()` 的值與 `ac_trace.py` 的 `git hash-object` 值。
 - [ ] **Step 5：準備 S11 樣本並寫測試**（`FormatTests`）。樣本內每種格式都要有通過、失敗、skip 各一筆，測試名稱含 `INV_S01_1`、`INV_S01_2`、`INV_S01_3`。能在本機產生就實際產生：pytest、Jest、`gotestsum` 可以裝在 `.scratch/junit-samples/`（不 commit）；PHPUnit 本機沒有 `php`，依官方格式手寫。`SOURCES.md` 每個樣本寫明「實際產生（工具與版本）」或「手寫（依據的文件網址）」，手寫的列為未驗證。安裝套件需要網路，做不到時一律手寫並在交接紀錄說明。PHPUnit 樣本要有巢狀 `testsuite`。測試用 `copy_samples` 把樣本放進 `{junit_dir}`，`--run --regression`，斷言報告中三個 `INV_S01_*` 的結果分別為通過、失敗、skip。
-- [ ] **Step 6：確認這批測試全部失敗**：`python3 -m unittest discover -v bdd-acceptance/tools/tests`（在 p1 worktree 根目錄）。預期：每個測試各自 FAIL 或 ERROR（找不到被測腳本），沒有 `ImportError` 造成的整檔 `_FailedTest`、沒有 OK。
+- [ ] **Step 6：確認這批測試全部失敗**：`python3 -m unittest discover -v bdd-acceptance/tools/tests`（在 p1 worktree 根目錄）。預期：每個測試各自 FAIL，訊息為「被測腳本不存在：<路徑>」。出現任何 ERROR、其他失敗訊息、`ImportError` 造成的整檔 `_FailedTest` 或 OK，都代表測試準備有錯，修正後才能 commit。
 - [ ] **Step 7：commit**（`test: ac-trace S01–S04、S11 驗收測試`）並推送。不 commit 任何實作。
 
 ### Task 2：S05–S10 的測試、測試清單、「當時執行」紅燈紀錄
@@ -193,16 +200,30 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
 
 **Interfaces:**
 - Consumes：Task 1 的 `helpers.py`、`fake_runner.py`。
-- Produces：測試清單（53 個案例全部登記）；紅燈 commit `T`（本 Task 最後一個 commit）。
+- Produces：測試清單（53 個案例全部登記）；斷言對照表；紅燈 commit `T`（整合者閘門通過時的 p1 分支頂端）。
 
 - [ ] **Step 1：寫 S05、S06 測試**。`ACT_S05_1` 斷言報告五個段落依設計 6.6 的順序出現（以各段標題在報告中的位置比較）。`ACT_S05_6` 用一個規格含 `INV_S03_1`、`INV_S03_12` 的 fixture，結果中放 `XINV_S03_1`、`testINV_S03_12` 等名稱，斷言 `INV_S03_1` 標「未執行」且 `XINV_S03_1` 不算未登記；再用 `testINV_S03_1`、`TestINV_S03_1`、`INV_S03_1RejectsOverdue` 三個名稱各跑一次，斷言都被視為 `INV_S03_1` 的測試（未登記時標「未登記」，證明有配對到）。需要紅燈證據的 `--run` 測試，在 fixture 中先以 `--red` 產生紅燈報告（Task 5 完成前這一步就會失敗，屬預期）。
-- [ ] **Step 2：寫 S07 測試**。`ACT_S07_5`：把 `ac_trace.py` 複製到 fixture repo 外的目錄並在該處 `git init`、commit，從那裡執行，加 `--external-tool <FAKE_RUNNER>`；斷言報告含 `事後回放`、證據區塊的 `tool.outside_worktree` 為 `true`、`tool.commit` 等於那個外部 repo 的 HEAD、`external_tools[0].hash` 等於 `git hash-object <FAKE_RUNNER>`。另一個測試斷言從 repo 內執行時為 `當時執行`。
-- [ ] **Step 3：寫 S08 測試**。`ACT_S08_4/5` 用 `squash_into_integration` 模擬：階段分支上先 commit 測試 → `--red` → 實作 commit → 以階段頂端為 `Reviewed-SHA` squash 到整合分支 → 在整合分支 `--run`。`_5` 在 squash 後於整合分支修改測試原始檔並 commit。`ACT_S08_6` 兩個測試：`..._no_trailer` 與 `..._trailer_after_blank_line`（`trailer_gap=True`）。加 Review Focus 5 的 `test_ACT_S08_6_reviewed_sha_object_missing`：squash 後刪除階段分支並 `git reflog expire --expire=now --all && git gc --prune=now`，斷言結束碼 1、stderr 沒有 `Traceback`。`ACT_S08_7` 斷言沒給 `--red-evidence` 也能通過。
+- [ ] **Step 2：寫 S07 測試**。`test_ACT_S07_5_replay_records_external_tools` 的順序固定：
+  1. 先以 `fx.ac("--red", …)` 從預定位置呼叫 CLI（經 `run_cli`）。腳本不存在時測試在這裡就以「被測腳本不存在」失敗，不會走到複製。
+  2. 腳本存在後，才把 `AC_TRACE` 複製到 fixture repo 外的目錄（`<暫存>/ext-tool/`），在該處 `git init`、commit。
+  3. 以 `fx.ac(…, script=<複製後的路徑>)`、加 `--external-tool <FAKE_RUNNER>` 執行。
+  4. 斷言：報告含 `事後回放`；證據區塊 `run_type` 為 `事後回放`；`tool.path` 等於複製後的絕對路徑、`tool.commit` 等於 `ext-tool` repo 的 HEAD、`tool.hash` 等於複製檔的 `git hash-object`、`tool.outside_worktree` 為 `true`；`external_tools[0].path` 等於 `FAKE_RUNNER` 的絕對路徑、`.commit` 等於 `git -C <FAKE_RUNNER 所在目錄> rev-parse HEAD`、`.hash` 等於 `git hash-object <FAKE_RUNNER>`。
+  
+  另一個測試 `test_ACT_S07_1_in_repo_run_type` 斷言從 repo 內執行時為 `當時執行`、`tool.outside_worktree` 為 `false`。fixture 的紅燈 commit 一律用 `commit(..., phase="demo-p1")`。
+- [ ] **Step 3：寫 S08 測試**。`ACT_S08_4/5` 用 `squash_into_integration` 模擬：階段分支上先 commit 測試 → `--red` → 實作 commit → 以階段頂端為 `Reviewed-SHA` squash 到整合分支 → 在整合分支 `--run`。`_5` 在 squash 後於整合分支修改測試原始檔並 commit。`ACT_S08_6` 四個測試：
+  - `..._no_trailer`：整合分支的 commit 完全沒有 trailer。
+  - `..._trailer_after_blank_line`（`trailer_gap=True`）：`Reviewed-SHA` 被空行隔開，不在有效 trailer 段。
+  - `test_ACT_S08_6_phase_missing`（`phase=None`）：有效 trailer 段只有 `Reviewed-SHA`、沒有 `Phase`，即使 `Reviewed-SHA` 可追溯到紅燈 commit，也判定失敗。
+  - `test_ACT_S08_6_phase_mismatch`：squash commit 的 `Phase` 為 `demo-p2`，紅燈 commit 的 `Phase` 為 `demo-p1`，判定失敗。加 Review Focus 5 的 `test_ACT_S08_6_reviewed_sha_object_missing`：squash 後刪除階段分支並 `git reflog expire --expire=now --all && git gc --prune=now`，斷言結束碼 1、stderr 沒有 `Traceback`。`ACT_S08_7` 斷言沒給 `--red-evidence` 也能通過。
 - [ ] **Step 4：寫 S09、S10 測試**。`ACT_S09_3` 用 `approve("v2", [])` 撤銷 v1 的例外。加 Review Focus 3 的 `test_ACT_S10_3_non_utf8_console`。`ACT_S10_1` 斷言證據表中的行號等於 fixture 測試原始檔中 `AC-ASSERT` 的行號。
 - [ ] **Step 5：寫測試清單** `bdd-acceptance/tools/test-manifest.md`：每個測試一列，測試識別為 `<模組>.<類別>::<方法>`（`junit_runner.py` 從 `tests/` 探索時的 classname，例如 `test_red.RedModeTests::test_ACT_S07_1_all_selected_fail`）。用一次性指令從原始碼產生後人工核對，不要 commit 產生它的腳本。
 - [ ] **Step 6：確認全部失敗**：同 Task 1 Step 6。
-- [ ] **Step 7：commit**（`test: ac-trace S05–S10 驗收測試與測試清單`）並推送。這個 commit 是紅燈 commit `T`。
-- [ ] **Step 8：「當時執行」紅燈紀錄**（設計第 7 節啟動方式第 1 步）。在 p1 worktree 根目錄、`HEAD` 等於 `T` 時執行下列指令，輸出整份寫入 `$R/ac-trace-red-bootstrap.txt`（之後不得覆寫）：
+- [ ] **Step 7：寫斷言對照表** `$R/assert-map-p1.md`：規格每個案例的「預期結果」拆成子項（以分號、頓號、「並」、「且」分隔的每一項；例如 ACT_S01_2 拆成「有 failure 或 error 時非 0」「全部通過時 0」「全部 skip 時 0」），每個子項對應到測試識別與斷言所在行號。沒有對應斷言的子項標「缺」。
+- [ ] **Step 8：commit**（`test: ac-trace S05–S10 驗收測試與測試清單`）並推送，回報整合者後**結束**，不做紅燈紀錄。
+
+**整合者閘門（凍結測試名稱前）**：整合者逐案例核對 `assert-map-p1.md` 與規格。有「缺」或對應不實時，派新的 subagent 補測試、更新測試清單與對照表，再 commit；重複到沒有缺口。通過後，p1 分支頂端就是紅燈 commit `T`，此後測試名稱與測試清單凍結。
+
+- [ ] **Step 9（閘門通過後，由新的 subagent 執行）：「當時執行」紅燈紀錄**（設計第 7 節啟動方式第 1 步）。在 p1 worktree 根目錄、`HEAD` 等於 `T` 時執行下列指令，輸出整份寫入 `$R/ac-trace-red-bootstrap.txt`（之後不得覆寫）：
   ```bash
   { echo "記錄時間：$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "HEAD：$(git rev-parse HEAD)"
@@ -214,14 +235,14 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
     echo "結束：$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   } > /Users/eason/playground/workflow-records/bdd-acceptance/ac-trace-red-bootstrap.txt
   ```
-  預期：`git status` 段為空；每個測試 FAIL 或 ERROR；結束碼非 0。若 `git status` 不為空，停止並回報，不得重寫紀錄。
+  預期：`git status` 段為空；每個測試 FAIL，訊息為「被測腳本不存在：<路徑>」；結束碼非 0。若 `git status` 不為空或出現 ERROR，停止並回報，不得重寫紀錄。
 
 ### Task 3：`junit_runner.py`
 
 **Files:** Create `bdd-acceptance/tools/junit_runner.py`
 
 **Interfaces:**
-- Produces：`junit_runner.py --out DIR [--pattern GLOB] START_DIR`；在 `DIR` 寫 `junit.xml`；`classname` 為 unittest test id 去掉最後一段，`name` 為最後一段；skip 訊息寫在 `<skipped message="…">`；結束碼依 ACT_S01_2。
+- Produces：`junit_runner.py --out DIR [--pattern GLOB] START_DIR`；在 `DIR` 寫 `junit.xml`；`classname` 為 unittest test id 去掉最後一段，`name` 為最後一段；skip 訊息寫在 `<skipped message="…">`；`failure`／`error` 元素的 `type` 為例外類別名稱、`message` 為例外訊息第一行、元素內文為完整 traceback；結束碼依 ACT_S01_2。
 
 - [ ] **Step 1：跑 S01 測試確認失敗**：`python3 -m unittest -v bdd-acceptance/tools/tests/test_junit_runner.py`（從 `bdd-acceptance/tools/tests` 目錄執行，或以 `discover -p 'test_junit_runner.py'`）。
 - [ ] **Step 2：實作**：用 `unittest.TestLoader().discover(start_dir, pattern, top_level_dir=start_dir)` 與自訂 `TestResult` 收集結果；XML 以 `xml.etree.ElementTree` 寫出，`encoding="utf-8"`。
@@ -250,7 +271,7 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
 
 - [ ] **Step 1：跑 S03、S04、S07、S11 測試確認失敗**（S03、S04、S11 用 `--regression`，Task 6 前結論仍可能失敗，只確認目前是 FAIL）。
 - [ ] **Step 2：實作 `execute`**：執行前檢查 `HEAD` 與 `git status --porcelain --untracked-files=all`；`.scratch/` 未被 ignore（`git check-ignore -q .scratch/`）時加進 `.git/info/exclude`（worktree 用 `git rev-parse --git-path info/exclude`）；以 `secrets.token_hex(4)` 建執行目錄，確認原本不存在、建立後是空的；`{junit_dir}` 替換為加引號的絕對路徑；`subprocess.run(cmd, shell=True, env={…, "AC_RUN_DIR": …})`；執行後再檢查一次。時間檢查：檔案 `st_mtime < started - 2` 即拒絕。
-- [ ] **Step 3：實作 `judge_red`、執行型態判定**（`ac_trace.py` 的實際路徑不在 git toplevel 之下 → `事後回放`）、工具與外部工具資訊（`git -C <工具目錄> rev-parse HEAD`，不在 git repo 時為 `null`；內容雜湊用 `git hash-object`）、證據區塊。
+- [ ] **Step 3：實作 `judge_red`、執行型態判定**（`ac_trace.py` 的實際路徑不在 git toplevel 之下 → `事後回放`）、工具與外部工具資訊（`git -C <工具目錄> rev-parse HEAD`，不在 git repo 時為 `null`；內容雜湊用 `git hash-object`）、證據區塊（每個測試的 `type`、`message` 直接取自 JUnit 的同名屬性）。
 - [ ] **Step 4：跑 S03、S04、S07 測試確認通過**；S11 在 Task 6 完成後確認。
 - [ ] **Step 5：commit**（`feat: ac_trace 執行測試與紅燈模式`）。
 
@@ -280,7 +301,12 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
 - [ ] **Step 2：實作**，依設計 6.5「紅燈證據的綁定」：
   - 需要證據的案例 = 行為狀態「新增」且不在目前核准例外中；每個測試都要在某份紅燈報告的 `cases[案例]` 中，且該報告 `spec_hash` 等於目前核准紀錄的 `spec_hash`。
   - 紅燈 commit `R` 與 `HEAD`：`git merge-base --is-ancestor R HEAD` 成立 → 列出 `git diff --stat R HEAD -- <這些測試的原始檔>`，不判定失敗。
-  - 否則讀 `git log --format='%H%x00%(trailers:key=Reviewed-SHA,valueonly,separator=%x00)' HEAD`，找出 `R` 是其祖先的 `Reviewed-SHA`（`cat-file -e` 不存在的略過並記下原因）；找到 → `git diff --quiet <Reviewed-SHA> HEAD -- <原始檔>`，不同就失敗並列出檔案。`Phase` 一併記在報告。
+  - 否則逐一檢查 `HEAD` 歷史中的 commit，從**同一個 commit 的有效 trailer 段**同時取 `Phase` 與 `Reviewed-SHA`：`git log --format='%H%x1f%(trailers:key=Phase,valueonly,separator=%x1e)%x1f%(trailers:key=Reviewed-SHA,valueonly,separator=%x1e)%x1d' HEAD`（`%(trailers)` 只讀最後一段，被空行隔開的不算）。一個 commit 能作為追溯依據的條件全部成立：
+    - `Phase` 與 `Reviewed-SHA` 各剛好一個值，且都不為空；缺少 `Phase` 的 commit 不能沿這條路徑放行，報告記下原因。
+    - `Reviewed-SHA` 的 commit 在本機存在（`git cat-file -e <SHA>^{commit}`），且 `R` 是它的祖先。
+    - 紅燈 commit `R` 自己的有效 trailer 段有 `Phase` 時，必須等於 squash commit 的 `Phase`；`R` 沒有 `Phase` 時不能沿這條路徑放行。
+    
+    找到 → `git diff --quiet <Reviewed-SHA> HEAD -- <原始檔>`，不同就失敗並列出檔案；報告寫出採用的 squash commit、`Phase`、`Reviewed-SHA`。
   - 都找不到 → 失敗。git 指令失敗一律轉成 `Finding`，不讓例外冒出。
   - `--regression`：跳過整段綁定，標題換成回歸執行。
 - [ ] **Step 3：跑全部測試**：`python3 -m unittest discover -v bdd-acceptance/tools/tests`。預期全部 OK。
@@ -291,7 +317,7 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
 **Files:**
 - Create（紀錄 worktree，不 commit）：`$R/red-p1-replay.md`、`$R/acceptance-run-p1.md`；更新 `$R/handoff-p1.md`
 
-- [ ] **Step 1：事後回放**（設計第 7 節第 2 步）。p1 worktree 必須乾淨、已推送，令 `P=/Users/eason/playground/workflow-bdd-p1`、`T` 為 Task 2 的紅燈 commit：
+- [ ] **Step 1：事後回放**（設計第 7 節第 2 步）。p1 worktree 必須乾淨、已推送，令 `P=/Users/eason/playground/workflow-bdd-p1`、`T` 為整合者閘門通過時定下的紅燈 commit：
   ```bash
   git -C "$P" worktree add --detach /Users/eason/playground/workflow-bdd-replay <T>
   cd /Users/eason/playground/workflow-bdd-replay
@@ -305,14 +331,18 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
     --report /Users/eason/playground/workflow-records/bdd-acceptance/red-p1-replay.md
   ```
   `T` 裡沒有 `ac_trace.py`、`junit_runner.py`，所以受測的測試會各自找不到被測腳本而失敗；JUnit 由外部的 `junit_runner.py` 產生。預期：結束碼 0、報告含 `事後回放`、證據區塊的 `head` 等於 `T`、`tool.commit` 與 `external_tools[0].commit` 等於 p1 目前頂端。完成後 `git -C "$P" worktree remove /Users/eason/playground/workflow-bdd-replay`。
-- [ ] **Step 2：比對兩份紅燈紀錄**：`ac-trace-red-bootstrap.txt` 中每個測試的 FAIL／ERROR 與 `red-p1-replay.md` 證據區塊的 `result` 一一對應（數量相同、測試名稱相同）。不一致時停止並回報，不得重跑覆寫任何一份。兩份紀錄分開保留，不合併。
+- [ ] **Step 2：逐筆比對兩份紅燈紀錄的失敗原因**。寫 `$R/compare-red.py`（只用標準函式庫，保留在紀錄分支），輸入兩份原始紀錄，輸出比對結果 `$R/red-compare-p1.md`；兩份原始紀錄都不修改。
+  - 從 `ac-trace-red-bootstrap.txt` 的 `unittest -v` 輸出，取每個測試的結果（FAIL／ERROR）、例外類型（traceback 最後一行冒號前）、例外訊息（冒號後）；從 `red-p1-replay.md` 的證據區塊取 `result`、`type`、`message`。
+  - 正規化只做兩件事：把 p1 worktree 與回放 worktree 的絕對路徑都換成 `<WT>`；時間戳不參與比對。其他文字原樣比較。
+  - 逐測試核對四項：結果類型（FAIL 對 `failure`、ERROR 對 `error`）、例外類型、缺少的腳本路徑（正規化後必須是 `<WT>/bdd-acceptance/tools/ac_trace.py` 或 `<WT>/bdd-acceptance/tools/junit_runner.py`）、主要錯誤內容（正規化後的訊息全文）。另核對兩邊的測試集合與測試清單完全相同。
+  - 輸出每個測試一列（測試識別、兩邊的四項值、相符與否），最後一行 `比對結論：一致` 或 `比對結論：不一致（N 筆）`。不一致時停止並回報，不得重跑覆寫任何一份紀錄。
 - [ ] **Step 3：自我完整驗收**：在 p1 worktree 根目錄執行階段驗證指令（下方「驗證指令」1、2、3）。預期全部通過；`acceptance-run-p1.md` 結論通過，紅燈綁定走「階段內」路徑並列出 `T` 之後被修改的測試檔（沒有就寫無）。
 - [ ] **Step 4：寫交接紀錄** `$R/handoff-p1.md`（模板 A），回報分支頂端 SHA、`T`、三份紀錄檔路徑。
 
 ### p1 完成條件
 - `git diff bdd-acceptance-base-v1..HEAD --stat` 只包含 `bdd-acceptance/tools/` 下的檔案，且不含 `acceptance-spec.md`。
-- Task 2 Step 7 之後沒有任何 commit 新增或改名測試方法、沒有修改 `test-manifest.md`（測試內容的修正允許，`--run` 會列出 diff 交給審查）。需要新增測試時停止並回報整合者，由整合者問使用者如何補紅燈證據。
-- 驗證指令全部通過；`$R` 下有 `ac-trace-red-bootstrap.txt`、`red-p1-replay.md`、`acceptance-run-p1.md`、`handoff-p1.md`。
+- 紅燈 commit `T` 之後沒有任何 commit 新增或改名測試方法、沒有修改 `test-manifest.md`（測試內容的修正允許，`--run` 會列出 diff 交給審查）。需要新增測試時停止並回報整合者，由整合者問使用者如何補紅燈證據。
+- 驗證指令全部通過；`$R` 下有 `assert-map-p1.md`、`ac-trace-red-bootstrap.txt`、`red-p1-replay.md`、`compare-red.py`、`red-compare-p1.md`（結論一致）、`acceptance-run-p1.md`、`handoff-p1.md`。
 
 ---
 
@@ -375,9 +405,10 @@ p2 執行者回報後、送 Codex 審查前，由整合者依 superpowers `writi
 ## 送審（4.4）額外要求
 
 整合者呼叫 Codex 時，在 skill 第 5 節的 prompt 後加：載入 `$bdd-acceptance`（p2 前尚未安裝時改為讀 `bdd-acceptance/bdd-acceptance-design.md` 6.2–6.7 與本計畫），並審查設計 6.2 列出的七個項目，以及下列高風險點：
-- 「當時執行」與「事後回放」兩份紅燈紀錄的失敗內容是否一致，失敗原因是否都是「找不到被測腳本」而不是測試本身寫錯。
+- `red-compare-p1.md` 的逐筆比對是否涵蓋全部測試、正規化是否只換掉 worktree 路徑；失敗原因是否都是「被測腳本不存在」而不是測試準備有錯。
+- `assert-map-p1.md` 是否把每個預期結果子項都對應到實際斷言。
 - `execute` 的完整性檢查是否真的在執行前後各做一次，`.scratch/` 以外的檔案變動是否都會被擋下。
-- 紅燈綁定讀 trailer 的方式，在 trailer 被空行隔開時是否確實讀不到（對應 ACT_S08_6）。
+- 紅燈綁定是否從同一個 commit 的有效 trailer 段同時取 `Phase` 與 `Reviewed-SHA`；trailer 被空行隔開、缺少 `Phase`、`Phase` 不符時是否確實不放行（ACT_S08_6）。
 - Windows 相容：`shell=True` 下的引號、路徑分隔符號、主控台編碼；本機無法驗證的部分列為未驗證。
 - Codex 可在唯讀模式執行 `ac_trace.py --coverage-only`（不給 `--report`），輸出只代表 ID 對照。
 
@@ -393,3 +424,10 @@ p2 執行者回報後、送 Codex 審查前，由整合者依 superpowers `writi
 
 ## 修訂紀錄
 - v1（2026-12-05）：初版。
+- v2（2026-12-05）：依使用者對 `982a469` 的審查修訂（規格內容未變，核准仍有效）。
+  1. 紅燈可能驗證到測試準備錯誤：新增 `run_cli` 規則，先呼叫 CLI、再確認被測腳本存在，紅燈一律是「被測腳本不存在」的 FAIL；S07_5 改為先呼叫 CLI、腳本存在後才複製；S01_2 結束碼非 0 的測試先確認 XML 有 `failure`（Global Constraints、Task 1、Task 2 Step 2）。
+  2. 回放比對改為逐筆比對結果類型、例外類型、缺少的腳本路徑與主要錯誤內容，只正規化 worktree 路徑與時間戳，保存原始紀錄與比對結果；`junit_runner` 與證據區塊補 `type`／`message`（格式契約、Task 3、Task 5、Task 8 Step 2）。
+  3. 凍結前補齊分支：S01_2 加全部 skip 的測試；S07_5 核對工具與外部工具的路徑、commit、雜湊；新增斷言對照表與整合者閘門，閘門通過後才定 `T`、做「當時執行」紀錄（Task 1 Step 2、Task 2 Step 2、7–9）。
+  4. squash 追溯改為從同一個 commit 的有效 trailer 段同時取 `Phase` 與 `Reviewed-SHA`，缺少或不符都不放行；ACT_S08_6 加 `phase_missing`、`phase_mismatch`（Task 2 Step 3、Task 7 Step 2）。
+  5. 核准紀錄七個欄位都必填，缺欄位為格式錯誤；在 ACT_S02_4 下加缺欄位測試（格式契約、Task 1 Step 3）。
+  - 文字修正：`.scratch/` 由本機 `.git/info/exclude` 排除，repo 沒有 `.gitignore`；核准日期改為填實際日期。前置作業 Step 1–3 標為完成。
