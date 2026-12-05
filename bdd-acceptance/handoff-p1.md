@@ -1,6 +1,6 @@
 # 交接紀錄：bdd-acceptance-p1-ac-trace
 
-- **目前狀態**：Task 1 完成，進行中（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`cdc90f0f26b268b40be6566fda67e8649063ce67`，已推送，本機與遠端一致）
+- **目前狀態**：Task 1、Task 2 Step 1–8 完成，進行中，等待整合者閘門（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`f9a3dd38d8c0a4bfde15357006a5c29b78d403aa`，已推送，本機與遠端一致；Task 1 的 commit 為 `cdc90f0`）
 - **基準起點**：`bdd-acceptance-base-v1`（`99fec75`）
 - **相關連結**：規劃書 tag `bdd-acceptance-plan-v1`（`78035e3`）｜核准紀錄 `/Users/eason/playground/workflow-records/bdd-acceptance/acceptance-approval-v1.md`｜審查紀錄：尚無
 - worktree：`/Users/eason/playground/workflow-bdd-p1`
@@ -57,3 +57,59 @@
 - 完整測試目前 37 個測試約 27–31 秒（每個測試建一個 fixture git repo）；後續 Task 加到約 100 個測試後預期超過 1.5 分鐘，Task 8 的 `--run` 還會再跑一輪，要留意時間。
 - 草案 4.3 的 `git worktree add -b … <base tag>` 指令照抄可用；`git push -u` 照常；commit 訊息用 `git commit -F <git 目錄內的檔案>` 並確認 trailer，流程無卡點。
 - 規劃書沒寫到、我自行補的決定：上列「已做的決定」中的輔助函式與報告文字約定；未更動規格或規劃書。
+
+---
+
+# Task 2（Step 1–8）追加紀錄
+
+## T2-1. 已做的決定與完成項目
+- 頂端 SHA：`f9a3dd38d8c0a4bfde15357006a5c29b78d403aa`（commit `test: ac-trace S05–S10 驗收測試與測試清單`，trailer `Refs`／`Phase`／`Co-Authored-By` 連續，已用 `git interpret-trailers --parse` 確認），已推送。
+- 新增：`test_run_matching.py`（`MatchingTests` S05、`DataSourceTests` S06）、`test_red.py`（`RedModeTests` S07）、`test_red_binding.py`（`RedBindingTests` S08）、`test_exceptions.py`（`ExceptionTests` S09）、`test_report.py`（`ReportTests` S10）、`bdd-acceptance/tools/test-manifest.md`（86 列：Task 1 的 37 個加 Task 2 的 49 個；由一次性指令用 `ast` 掃描產生，未 commit 產生腳本）。
+- 紀錄分支檔（未 commit）：`assert-map-p1.md`（53 個案例全部列出，唯一的「缺」是 `ACT_S04_3` 的「規格路徑」）。
+- 不使用 `subTest`；沒有寫任何實作。
+- **helper 只擴充、沒有改既有介面**（`helpers.py`）：
+  - `FixtureProject.squash_into_integration(..., with_trailers=True)` 新增關鍵字；`False` 時訊息完全沒有 trailer（S08_6 無 trailer）。
+  - `FixtureProject.install_tool(rel="tools/ac_trace.py")`：把被測腳本複製進 fixture repo 並 commit（模擬腳本在受測工作目錄之內）。**必須在第一次 `run_cli` 之後才能呼叫**。
+  - 模組函式：`REPORT_FOOTER`（固定結尾句）、`section(text, title)`（取 `## <title>` 段落）、`evidence_block(text)`（取唯一的 `json ac-trace-evidence` 區塊並解析）、`mark_red_commit(fx)`（在初始 commit 之後加「紅燈基準」commit）、`implement(fx)`（模擬實作 commit，不碰測試檔）、`red_evidence(fx, case_ids=None)`（以 `--red` 產生紅燈報告，寫在 repo 外，回傳路徑）、`stage_with_red(fx, case_ids=None)`（紅燈基準 commit → 紅燈報告 → 實作 commit，回傳 `(報告路徑, 紅燈 SHA, 實作 SHA)`）、`run_full(fx, red=None, regression=False, extra=(), **scenario)`、`add_test(fx, case_id, classname, name)`（事後新增已登記的測試，不 commit）。
+- **整合分支流程的設計**：`squash_into_integration` 從 fixture 初始 commit 起算，所以 S08 的紅燈 commit 一律是初始 commit 之後的 `mark_red_commit`（否則紅燈 commit 會是整合分支 `HEAD` 的祖先，測不到 squash 追溯）。
+- **S07 執行型態的決定**：腳本位於 fixture repo 之外就是「事後回放」，之內是「當時執行」。所以 S07_1 的主測試與 `test_ACT_S07_1_in_repo_run_type` 先以預定路徑呼叫一次 `--coverage-only`（讓腳本缺少時在這裡紅燈），再用 `install_tool()` 把腳本放進 repo 後從 repo 內執行；其他測試（含 S08 用的紅燈報告）從預定路徑執行，紅燈報告是「事後回放」型態，`--run` 必須接受。
+- **`--red-evidence` 的呼叫方式**：`--red-evidence <路徑> [<路徑>…]`（一個旗標接多個值，測試只傳一個）。
+- **`--run` 的需要紅燈證據的測試**都先用 `--red` 在 fixture 內產生紅燈報告（Task 5 完成前這一步就會紅燈）。
+
+## T2-2. 新增的報告文字約定（Task 4–7 的實作必須滿足；測試寫死的字串）
+- 標題行（整行）：`# 完整驗收（--run）`、`# 紅燈證據（--red）`、`# 回歸執行（未核對紅燈證據）`（用 `splitlines()` 比對整行）。
+- `--run` 報告的四個段落標題行（以 `## ` 開頭，後綴可自由）：`## 結論與執行資訊`、`## 未通過案例`、`## 核准例外`、`## 逐案例證據表`，依此順序出現；固定結尾句（`REPORT_FOOTER`）在最後一行，位於證據表之後。`section()` 以 `## ` 標題切段，所以逐案例證據表內的「以 fake 通過」「以 sandbox／real 通過」**不能**用 `## ` 開頭（用 `###` 或粗體），且 fake 區在前。
+- 測試層級的標記放在**含測試識別（`classname::name`）的同一行**：`未執行`、`未登記`；`原因未說明` 與 AC-MISSING 的缺少內容也在含測試識別的行。案例層級（`孤兒 ID`、`缺少測試`）在含案例 ID 的行。
+- 資料來源：`來源未確認` 與資料模式不符分別在含案例 ID 的行（不符的行同時含 `資料模式` 與 `不符`）。
+- 紅燈證據缺漏：含案例 ID 的行出現 `紅燈證據`（S08_2、S08_6 無 trailer、S09_3）；紅燈之後才新增的測試：含該測試識別的行出現 `紅燈`（S08_3）。
+- `Reviewed-SHA` 的 commit 已不存在：含該 SHA（完整 40 碼）的行出現 `找不到`；結束碼 1、stderr 不得有 `Traceback`。
+- 核准例外區（`## 核准例外`）：例外案例 ID、例外種類與剩餘風險文字在同一行；被 skip 的例外案例也要在此區出現。
+- 階段內紅燈到 `HEAD` 之間的測試檔差異：報告含 `git diff --stat` 輸出（含 `<測試檔路徑> |` 一行與 `1 file changed`）。
+- 證據表每個案例的**同一行**含：`<原始檔>:<AC-ASSERT 註解所在行號>`、該註解行的內容（例如 `AC-ASSERT: INV_S01_1 範例斷言`）、紅燈報告路徑（與 `--red-evidence` 傳入的字串相同）、紅燈 commit 的完整 SHA；沒有標記的案例該行含 `缺少關鍵斷言標記`。
+- `--report` 的檔案內容與 stdout 相同（容許結尾空白與 CRLF 差異），最後一行為 `REPORT_FOOTER`。
+- 紅燈報告的證據區塊欄位依規劃書「檔案格式契約」；`type`、`message` 取自 JUnit 的 `type`、`message` 屬性；`tool.outside_worktree` 為 JSON 布林值。
+
+## T2-3. 已驗證／未驗證
+- **已驗證**（受測 SHA `f9a3dd3`，內容與 commit 前相同）：
+  - Step 6：p1 worktree 根目錄 `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -v bdd-acceptance/tools/tests`：`Ran 86 tests`、`FAILED (failures=86)`；`... FAIL` 86 行、`... ERROR` 0、`... ok` 0；`_FailedTest`／`ImportError` 0 次；訊息「被測腳本不存在：<路徑>」82 筆 `ac_trace.py`、4 筆 `junit_runner.py`；跑完 `git status --porcelain --untracked-files=all` 只有待 commit 的檔案，沒有 `__pycache__`。測試輸出存在 worktree 的 `.scratch/step6-task2.txt`（被排除）。
+  - 測試清單：86 個測試方法、86 列、識別逐列對得到實際方法（`ast` 比對）、原始檔都存在、沒有重複、規格 53 個案例全部有至少一列、沒有孤兒 ID。
+  - `git diff bdd-acceptance-base-v1..HEAD --stat`：20 個檔案全在 `bdd-acceptance/tools/` 下，不含 `acceptance-spec.md`。
+  - 輔助驗證（臨時，已刪除）：用一支「印出 stub、結束碼 0」的暫時腳本複製整個 `tests/` 到 `.scratch/stubcheck/` 執行：86 個測試中 84 個在斷言失敗（FAIL），2 個 ERROR 都是 stub 沒有寫報告檔或 echo 檔造成的預期錯誤（S10_3_report_file_equals_stdout、S03_1_run_dir_created_and_exposed）；沒有 `NameError` 或 helper 內部錯誤。這只能證明 helper 的紅燈前置流程（`--red` 產生報告、`fx.cmd`、squash 等）本身能跑到呼叫 CLI。
+- **未驗證**：
+  - S05–S10 的斷言邏輯對真正的 `ac_trace.py` 完全未跑過：報告段落順序、`section()` 切段、`evidence_block()` 解析、整合分支追溯（`squash_into_integration` 的實際 git 狀態、`git gc` 後 commit 確實消失的檢查 `cat-file -e`）、`install_tool` 之後的 `--red`、`PYTHONIOENCODING=ascii`，都只經過「第一次 `run_cli` 就失敗」的紅燈。
+  - `test_ACT_S08_6_trailer_after_blank_line`：`trailer_gap=True` 時 `Reviewed-SHA` 仍在最後一段、被空行隔開的是 `Refs`／`Phase`，所以 git 實際讀得到的是 `Reviewed-SHA` 而沒有 `Phase`；預期結果同為失敗，但測試描述的情境與 git 的實際解析不完全一致（Task 1 的 helper 即如此，未改）。
+  - `ACT_S04_3` 的「規格路徑」沒有斷言（`assert-map-p1.md` 標「缺」；Task 1 測試的缺口）；開始與結束時間只檢查「開始」「結束」字樣，沒有檢查時間值。
+  - Windows 未測。
+
+## T2-4. 給 Task 3 以後的注意事項
+- `junit_runner.py` 探索 `tests/` 時 classname 為 `<模組>.<類別>`（模組不含目錄），測試清單的識別格式與此一致。
+- 閘門通過前不要改測試名稱與測試清單；閘門之後補測試需整合者決定（p1 完成條件）。
+- 完整測試 86 個約 20 秒（腳本不存在時每個測試只建 fixture 就失敗）；有實作後每個測試多跑 1–3 次 CLI，預期 1–2 分鐘。
+- `PYTHONDONTWRITEBYTECODE=1` 要讓子程序繼承（`helpers.GIT_ENV` 已帶入）；`.scratch/` 內既有的 `__pycache__`（junit 樣本的 venv 與 pytest）不影響乾淨檢查，不要刪。
+- `test_ACT_S07_1_*` 與 `S07_5` 會把腳本複製到 fixture repo 或 `ext-tool/`；腳本必須是單一檔案、不得 `import` 同目錄的其他模組。
+
+## T2-5. 試跑觀察
+- Task 2 測試執行時間：Step 6 最終一次 `Ran 86 tests in 20.349s`（`time` 顯示約 20.5 秒）。
+- 草案指令照抄可用；`git commit -F` 訊息檔放 `git rev-parse --git-dir`（此 worktree 為共用 `.git/worktrees/...` 目錄）內並刪除；無卡點。
+- 派工條件「發現既有 `__pycache__` 就停止」寫得過寬（`.scratch/` 內本來就有 venv 的快取），已由整合者澄清為只看 `.scratch/` 以外與 `git status`；記入試跑紀錄請整合者轉記。
+- 規劃書沒寫到、我自行補的決定：見 T2-1、T2-2；未更動規格或規劃書。
