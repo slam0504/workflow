@@ -17,3 +17,9 @@
 ## 未核對
 - 新斷言對真正的 `ac_trace.py`、`junit_runner.py` 都沒有跑過。
 - Windows 未測。
+
+## 使用者審查：Step 9 正式失敗紀錄（2026-12-06）
+- 結論：審查通過。使用者直接解析已提交的紀錄（遠端紀錄分支 `b0e5137`），確認檔案雜湊 `94b9739c37d0c113c42523ae3293840f94fffdac`、環境設定、執行前乾淨、`HEAD` = `T`；89 個測試與清單集合一致，89 FAIL／0 ERROR／0 ok，全部因缺少腳本失敗（`ac_trace.py` 83、`junit_runner.py` 6）；結束碼 1，16:54:31Z–16:54:51Z；p1 工作目錄乾淨；`bdd-acceptance-plan-v3` 指向 `1354969`。
+- 放行：只有 Task 3 Step 1–4（實作 `junit_runner.py`、確認 S01 六個測試通過，依流程提交、推送並更新交接後停止），在新 session 派工。
+- 未放行：Task 4 以後。測試名稱與測試清單維持凍結；正式失敗紀錄 `ac-trace-red-bootstrap.txt` 不得覆寫。
+- 使用者本次未重跑測試；新斷言對真正腳本的驗證與 Windows 實測仍待完成。
