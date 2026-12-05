@@ -1,6 +1,6 @@
 # 交接紀錄：bdd-acceptance-p1-ac-trace
 
-- **目前狀態**：Task 1、Task 2 Step 1–8 完成，進行中，等待整合者閘門（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`f9a3dd38d8c0a4bfde15357006a5c29b78d403aa`，已推送，本機與遠端一致；Task 1 的 commit 為 `cdc90f0`）
+- **目前狀態**：Task 3 Step 1–4 完成（`junit_runner.py`），Task 4 起未放行（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`2b81d1375608e2c7eeb71db795156530216a04b4`，已推送，本機與遠端一致；測試凍結點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`）
 - **基準起點**：`bdd-acceptance-base-v1`（`99fec75`）
 - **相關連結**：規劃書 tag `bdd-acceptance-plan-v1`（`78035e3`）｜核准紀錄 `/Users/eason/playground/workflow-records/bdd-acceptance/acceptance-approval-v1.md`｜審查紀錄：尚無
 - worktree：`/Users/eason/playground/workflow-bdd-p1`
@@ -168,3 +168,50 @@
 - 紀錄檔 `git hash-object`：`94b9739c37d0c113c42523ae3293840f94fffdac`
 - 未驗證：Windows 未測；新斷言對真正的 `ac_trace.py` 未跑（腳本尚不存在）
 - 未在紀錄 worktree commit
+
+# Task 3（Step 1–4）：junit_runner.py
+
+- 新頂端完整 SHA：`2b81d1375608e2c7eeb71db795156530216a04b4`（commit `feat: junit_runner 以標準函式庫輸出 JUnit`，base `0b6ec79`；trailer `Refs`／`Phase`／`Co-Authored-By` 連續，`git interpret-trailers --parse` 三行都讀得到）；已推送，本機與 origin 一致。
+
+## T3-1. 做了什麼
+- 只新增 `bdd-acceptance/tools/junit_runner.py`（125 行）；沒有改測試、helper、fixture、清單、規格、規劃書。`git diff 0b6ec79..HEAD --stat` 只有這一個檔。
+- 介面：`junit_runner.py --out DIR [--pattern GLOB] START_DIR`，在 DIR 寫 `junit.xml`；以 `TestLoader().discover(start_dir, pattern, top_level_dir=start_dir)` 加自訂 `TestResult`，XML 用 `xml.etree.ElementTree`、`encoding="utf-8"`。
+
+## T3-2. 已做的決定（含規劃書沒寫到的細節）
+- 不在腳本內設 `sys.dont_write_bytecode`（依規劃書 v4.3 Global Constraints），由呼叫端帶 `PYTHONDONTWRITEBYTECODE=1`；本次所有執行都帶了。
+- `--pattern` 預設 `test*.py`（unittest 預設）；`start_dir` 先 `resolve()`；`--out` 目錄不存在時建立。
+- XML 結構：`<testsuites><testsuite name="unittest" tests failures errors skipped time>`，每個 testcase 有 `classname`、`name`、`time`。`classname` = test id 去掉最後一段，`name` = 最後一段（`rsplit(".", 1)`）。
+- failure／error：`type` = 例外類別 `__name__`，`message` = 例外訊息第一行（空訊息為空字串），內文為完整 traceback。skipped：`message` = skip 原因。
+- 規劃書沒寫到、自行補的：
+  - expectedFailure 視為 pass；unexpectedSuccess 記為 failure（type `UnexpectedSuccess`），並計入非 0 結束碼。
+  - 實作了 `addSubTest`（出錯時各記一筆）；本專案測試不使用 subTest，這只是防護，未實測。
+  - 探索階段匯入失敗的模組會是 `unittest.loader._FailedTest`，記為 error，結束碼 1。
+  - stdout 印一行摘要 `Ran N tests: X failure(s), Y error(s), Z skipped`；不印 traceback（都在 XML）。
+  - 結束碼：有任一 failure 或 error（或 unexpected success）為 1，否則 0。
+  - 用 `ET.indent`（需要 Python 3.9 以上）；本機為 3.15.2。
+
+## T3-3. 已驗證
+- 受測 SHA：未提交內容與 `2b81d13` 相同（commit 前已跑）。以下所有 Python 都帶 `PYTHONDONTWRITEBYTECODE=1`（環境變數）。
+- Step 1（實作前）：`python3 -m unittest discover -v -s bdd-acceptance/tools/tests -p 'test_junit_runner.py'`：`Ran 6 tests`、`FAILED (failures=6)`；`... FAIL` 6、`... ERROR` 0；`AssertionError: 被測腳本不存在` 6 筆；`git status --porcelain --untracked-files=all` 為空。
+- Step 3（實作後）：同一指令 `Ran 6 tests in 0.515s`、`OK`，6 個全部 `... ok`。
+- 完整開發中檢查：`python3 -m unittest discover -v bdd-acceptance/tools/tests`：`Ran 89 tests in 20.104s`、`FAILED (failures=83)`；`... ok` 6、`... FAIL` 83、`... ERROR` 0；`AssertionError: 被測腳本不存在` 83 筆（皆 `ac_trace.py`）。這不是正式證據。
+- 跑完 `git status --porcelain --untracked-files=all`：只有 `?? bdd-acceptance/tools/junit_runner.py`（commit 前）；commit 與推送後為空。
+- 手動抽查：`python3 bdd-acceptance/tools/junit_runner.py --out .scratch/t3-manual --pattern 'sample_*.py' bdd-acceptance/tools/tests/fixtures/sample_suite`：結束碼 1；12 個 testcase（2 failure、2 error、3 skipped）；`sample_mixed.MixedTests` 的 `test_fail` 為 `failure`／`AssertionError`／`demo failure`、`test_error` 為 `error`／`ValueError`／`demo error`、`test_skip` 為 `skipped` message `AC-MISSING: demo token`；通過的測試無子元素；failure 內文是完整 traceback；XML 宣告為 `encoding='utf-8'`。輸出在 `.scratch/t3-manual/`（被排除）。
+
+## T3-4. 未驗證
+- Windows 未測（路徑處理用 `pathlib`，編碼用 ET 寫 UTF-8 位元組，但沒有實際在 Windows 執行）。
+- S01 只對 fixture（`sample_suite`）驗證；沒有對真實專案的測試目錄、巢狀套件（有 `__init__.py`）或 `ac_trace.py` 的實際呼叫方式驗證。
+- `addSubTest`、expectedFailure、unexpectedSuccess、探索時匯入失敗的路徑沒有專屬測試，沒有實際跑過。
+- 這份腳本被複製到 fixture repo 或 `ext-tool/` 後的執行（S07_1、S07_5）要等 Task 5 的 `ac_trace.py` 才會跑到；腳本本身沒有 import 同目錄模組，應可複製，但未實測複製後執行。
+
+## T3-5. 給 Task 4 以後的注意事項
+- `ac_trace.py --run` 若以 `junit_runner.py` 當預設測試指令，輸出檔固定為 `<DIR>/junit.xml`；其他 JUnit 讀取（S11）仍要處理 jest／PHPUnit／Go 格式差異，與本腳本無關。
+- 呼叫端（`--cmd` 的 shell 與其子程序）必須繼承 `PYTHONDONTWRITEBYTECODE=1`，否則探索 `tests/` 會在受測 worktree 產生 `bdd-acceptance/tools/tests/__pycache__/`，使 `git status` 乾淨檢查失敗（本腳本不會自己防止，依 v4.3 Global Constraints）。這取代本檔第 3 節「建議在腳本內設 `sys.dont_write_bytecode`」的較早建議。
+- 腳本 stdout 有一行摘要，結束碼 1 代表有 failure／error；`ac_trace.py` 判定結果應以 XML 為準，不要解析 stdout。
+- 測試名稱與清單仍凍結（自 `T` 起）；Task 3 沒有更動。
+
+## T3-6. 試跑觀察
+- 草案 4.3 之後的指令與 5.1 格式照抄可用；`git commit -F` 訊息檔放 `git rev-parse --git-dir` 內，commit 後刪除；無卡點。
+- Step 1 約 0.3 秒、Step 3 的 S01 約 0.5 秒；完整 89 個測試約 20 秒（83 個仍在紅燈，ac_trace.py 實作後預期變長）。
+- 規劃書 Task 3 Step 1 寫 `python3 -m unittest -v <檔案路徑>`，實際用 `discover -s … -p …` 才能讓 `helpers` 以同目錄匯入，已依派工指示使用 `discover`（等效）。
+
