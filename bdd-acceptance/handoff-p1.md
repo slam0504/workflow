@@ -113,3 +113,24 @@
 - 草案指令照抄可用；`git commit -F` 訊息檔放 `git rev-parse --git-dir`（此 worktree 為共用 `.git/worktrees/...` 目錄）內並刪除；無卡點。
 - 派工條件「發現既有 `__pycache__` 就停止」寫得過寬（`.scratch/` 內本來就有 venv 的快取），已由整合者澄清為只看 `.scratch/` 以外與 `git status`；記入試跑紀錄請整合者轉記。
 - 規劃書沒寫到、我自行補的決定：見 T2-1、T2-2；未更動規格或規劃書。
+
+---
+
+# 閘門第 1 輪修正（`gate-p1-r1.md`，缺口 1–13）
+
+## G1-1. 做了什麼
+- 頂端 SHA：`5cdace9bcee0f1f30d7d24b5cbe484867c69030d`（commit `test: ac-trace 閘門第 1 輪修正（S01–S11 斷言補強）`，base 為 `f9a3dd38d8c0a4bfde15357006a5c29b78d403aa`；trailer `Refs`／`Phase`／`Co-Authored-By` 連續，已用 `git interpret-trailers --parse` 確認），已推送，本機與 `origin/feat/bdd-acceptance-p1-ac-trace` 一致。
+- 只改測試、helper 與清單：`helpers.py`、`test_run_source.py`、`test_red_binding.py`、`test_run_matching.py`、`test_coverage.py`、`test_junit_runner.py`、`test_formats.py`、新增 `fixtures/sample_suite/sample_fail_only.py`、`sample_error_only.py`、`test-manifest.md`（86 → 89 列）。沒有寫 `ac_trace.py`、`junit_runner.py`；沒有改規格與規劃書。
+- 缺口 1–13 的修法見整合者收到的逐項回報；對照表 `assert-map-p1.md` 已更新到新 SHA（檔頭對照的 commit、各子項行號、ACT_S04_3「規格路徑」不再是「缺」、S09 段落順序註明採 ACT_S05_1）。
+- helper 只擴充：`squash_into_integration(..., reviewed_gap=False)`；`True` 時 `Reviewed-SHA` 單獨成段、被空行隔在最後一段 `Refs`／`Phase` 之前。
+
+## G1-2. 已驗證／未驗證
+- **已驗證**（受測 SHA `5cdace9`）：p1 worktree 根目錄 `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -v bdd-acceptance/tools/tests`：`Ran 89 tests`、`FAILED (failures=89)`；`... FAIL` 89、`... ERROR` 0、`... ok` 0、`_FailedTest`／`ImportError` 0；失敗訊息皆為「被測腳本不存在」（83 筆 `ac_trace.py`、6 筆 `junit_runner.py`）。commit 前後各跑一次結果相同；commit 後 `git status --porcelain --untracked-files=all` 為空。這是開發中檢查，不是正式紅燈證據。
+- 測試清單 89 列與實際 `test_` 方法集合相同（`ast` 比對）。對照表所有 `行 N` 都落在對應方法內（S11 經 `check_sample` 的一列指向輔助函式，已註明）。
+- 臨時驗證（不 commit）：`reviewed_gap=True` 時 `git interpret-trailers --parse` 結果只有 `Refs`、`Phase`、沒有 `Reviewed-SHA`；ISO 時間解析輔助能處理 `Z`、`+0800`、無時區、小數秒；兩個新樣本單獨以 unittest 執行，各自只有 failure、只有 error。
+- **未驗證**：所有新斷言對真正的 `ac_trace.py` 都沒跑過（S04_3 的時間／時區假設、`是／否` 判斷方式、S05_6 的未登記判定、S08_6 新情境的實際結果，都要等實作）；S08_6 新測試的前提檢查在腳本缺少時不會執行到（`red_evidence` 先在第一次 `run_cli` 失敗）；S01_2 新測試對真正 `junit_runner.py` 未跑；Windows 未測。
+
+## G1-3. 給下一步的提醒
+- S04_3 的 `開始`／`結束` 解析：行中要有 `YYYY-MM-DD[T 空白]hh:mm:ss[.小數][Z|±hh[:]mm]`；沒有時區時視為本機時間。`受測工作目錄之外` 之後的文字要含「是」且不含「否」（標籤若寫成「是否位於受測工作目錄之外」沒問題，因為只看標籤之後）。
+- S05_6：`INV_S03_12` 開頭的未登記測試不得標未登記，`INV_S03_1` 的測試標未執行；實作的 ID 邊界比對要擋下前綴配對。
+- 規劃書沒寫到、我自行決定的事見回報（交整合者送使用者核准）。
