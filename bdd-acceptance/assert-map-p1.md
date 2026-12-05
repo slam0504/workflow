@@ -1,8 +1,8 @@
 # 斷言對照表：bdd-acceptance-p1（ac-trace，S01–S11 全部 53 個案例）
 
-規格每個案例的「預期結果」拆成子項，對應到測試識別與斷言所在行號（行號指向 `AC-ASSERT` 註解行，緊接其後的敘述為斷言；沒有註解的以敘述所在行為準）。沒有對應斷言的子項標「缺」。
+規格每個案例的「預期結果」拆成子項，對應到測試識別與斷言所在行號（行號指向 `AC-ASSERT` 註解行，緊接其後的敘述為斷言；沒有註解的以敘述所在行為準）。沒有對應斷言的子項標「缺」。一個方法只有一個標記、斷言在輔助函式內時（S02_4 的 `_check_missing_field`、S11 的 `check_sample`），每個子項同時列標記行與輔助函式內實際斷言的行號（規劃書 v4.3）。
 
-- 對照的 commit：`5cdace9bcee0f1f30d7d24b5cbe484867c69030d`（行號以該 commit 的檔案為準）
+- 對照的 commit：`0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`（行號以該 commit 的檔案為準）
 - 測試識別格式：`<模組>.<類別>::<方法>`
 
 
@@ -12,7 +12,7 @@
 
 | 子項 | 測試識別與行號 |
 |---|---|
-| classname 為「模組.類別」、name 為方法名 | `test_junit_runner.JunitRunnerTests::test_ACT_S01_1_mixed_results_written_to_junit` 行 27 |
+| classname 為「模組.類別」、name 為方法名 | `test_junit_runner.JunitRunnerTests::test_ACT_S01_1_mixed_results_written_to_junit` 行 26 |
 | 通過為無子元素（輔助） | `test_junit_runner.JunitRunnerTests::test_ACT_S01_1_mixed_results_written_to_junit` 行 31 |
 | 失敗為 failure | `test_junit_runner.JunitRunnerTests::test_ACT_S01_1_mixed_results_written_to_junit` 行 33 |
 | 錯誤為 error | `test_junit_runner.JunitRunnerTests::test_ACT_S01_1_mixed_results_written_to_junit` 行 38 |
@@ -65,19 +65,26 @@
 
 預期結果：失敗；報告寫出兩個雜湊
 
-（分兩區：先列原案例要求，再列補充格式檢查；補充區七個測試各一列）
+（分兩區：先列原案例要求，再列補充格式檢查；補充區七個測試各兩列：結束碼、欄位名稱）
 
 | 子項 | 測試識別與行號 |
 |---|---|
 | 【原案例要求】規格雜湊不符 → 結束碼 1（失敗） | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_spec_changed_after_approval` 行 101 |
 | 【原案例要求】報告寫出兩個雜湊 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_spec_changed_after_approval` 行 104 |
-| 【補充格式檢查】必填欄位「版本」缺少或空白 → 結束碼 2，輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_version` 行 122（標記在方法內，斷言經 _check_missing_field，結束碼與欄位名稱合併為一個標記） |
-| 【補充格式檢查】必填欄位「規格路徑」缺少或空白 → 結束碼 2，輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_spec_path` 行 126（標記在方法內，斷言經 _check_missing_field，結束碼與欄位名稱合併為一個標記） |
-| 【補充格式檢查】必填欄位「規格 commit」缺少或空白 → 結束碼 2，輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_spec_commit` 行 130（標記在方法內，斷言經 _check_missing_field，結束碼與欄位名稱合併為一個標記） |
-| 【補充格式檢查】必填欄位「規格雜湊」缺少或空白 → 結束碼 2，輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_spec_hash` 行 134（標記在方法內，斷言經 _check_missing_field，結束碼與欄位名稱合併為一個標記） |
-| 【補充格式檢查】必填欄位「核准日期」缺少或空白 → 結束碼 2，輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_approved_on` 行 138（標記在方法內，斷言經 _check_missing_field，結束碼與欄位名稱合併為一個標記） |
-| 【補充格式檢查】必填欄位「使用者原話」缺少或空白 → 結束碼 2，輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_user_quote` 行 142（標記在方法內，斷言經 _check_missing_field，結束碼與欄位名稱合併為一個標記） |
-| 【補充格式檢查】必填欄位「核准範圍」缺少或空白 → 結束碼 2，輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_scope` 行 146（標記在方法內，斷言經 _check_missing_field，結束碼與欄位名稱合併為一個標記） |
+| 【補充格式檢查】必填欄位「版本」缺少或空白 → 結束碼 2 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_version` 標記行 122；斷言在 `_check_missing_field` 行 115（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「版本」缺少或空白 → 輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_version` 標記行 122；斷言在 `_check_missing_field` 行 116（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「規格路徑」缺少或空白 → 結束碼 2 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_spec_path` 標記行 126；斷言在 `_check_missing_field` 行 115（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「規格路徑」缺少或空白 → 輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_spec_path` 標記行 126；斷言在 `_check_missing_field` 行 116（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「規格 commit」缺少或空白 → 結束碼 2 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_spec_commit` 標記行 130；斷言在 `_check_missing_field` 行 115（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「規格 commit」缺少或空白 → 輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_spec_commit` 標記行 130；斷言在 `_check_missing_field` 行 116（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「規格雜湊」缺少或空白 → 結束碼 2 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_spec_hash` 標記行 134；斷言在 `_check_missing_field` 行 115（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「規格雜湊」缺少或空白 → 輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_spec_hash` 標記行 134；斷言在 `_check_missing_field` 行 116（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「核准日期」缺少或空白 → 結束碼 2 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_approved_on` 標記行 138；斷言在 `_check_missing_field` 行 115（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「核准日期」缺少或空白 → 輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_approved_on` 標記行 138；斷言在 `_check_missing_field` 行 116（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「使用者原話」缺少或空白 → 結束碼 2 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_user_quote` 標記行 142；斷言在 `_check_missing_field` 行 115（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「使用者原話」缺少或空白 → 輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_user_quote` 標記行 142；斷言在 `_check_missing_field` 行 116（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「核准範圍」缺少或空白 → 結束碼 2 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_scope` 標記行 146；斷言在 `_check_missing_field` 行 115（省略與空白各執行一次） |
+| 【補充格式檢查】必填欄位「核准範圍」缺少或空白 → 輸出指出欄位名稱 | `test_coverage.CoverageOnlyTests::test_ACT_S02_4_approval_missing_scope` 標記行 146；斷言在 `_check_missing_field` 行 116（省略與空白各執行一次） |
 
 ## ACT_S02_5
 
@@ -167,16 +174,16 @@
 
 | 子項 | 測試識別與行號 |
 |---|---|
-| 指令（含 `FAKE_RUNNER` 路徑） | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 178 |
-| 開始與結束時間（各自同一行有 ISO 8601 時間，解析後開始 ≤ 結束，且在呼叫前後的時間範圍內，容許 2 秒誤差） | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 180 |
-| `HEAD` SHA | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 184 |
-| 規格路徑（同一行含 `規格` 與本次輸入的 `spec.md`） | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 187 |
-| 規格雜湊 | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 184 |
-| 核准紀錄版本（同一行含 `核准紀錄版本` 與核准紀錄的版本欄位值） | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 189 |
-| Python 版本 | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 191 |
-| 作業系統 | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 191 |
-| `ac_trace.py` 的路徑與內容雜湊 | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 194 |
-| 是否位於受測工作目錄之外（同一行含 `受測工作目錄之外`，其後為「是」不含「否」） | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 197 |
+| 指令（含 `FAKE_RUNNER` 路徑） | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 181 |
+| 開始與結束時間（各自同一行有 ISO 8601 時間，解析後開始 ≤ 結束，且在呼叫前後的時間範圍內，容許 2 秒誤差） | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 183 |
+| `HEAD` SHA | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 187 |
+| 規格路徑（同一行含 `規格` 與本次輸入的 `spec.md`） | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 190 |
+| 規格雜湊 | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 187 |
+| 核准紀錄版本（同一行含 `核准紀錄版本` 與核准紀錄的版本欄位值 `r-ac7`；fixture 檔名為 `approval-v1.md`，只印檔名不會通過） | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 192 |
+| Python 版本 | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 194 |
+| 作業系統 | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 194 |
+| `ac_trace.py` 的路徑與內容雜湊 | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 197 |
+| 是否位於受測工作目錄之外（每一行標籤後的值去除排版符號後精確等於「是」，至少一行） | `test_run_source.IntegrityTests::test_ACT_S04_3_execution_info_in_report` 行 200 |
 
 ## ACT_S05_1
 
@@ -494,10 +501,10 @@
 
 | 子項 | 測試識別與行號 |
 |---|---|
-| 測試識別正確（沒有未執行、未登記） | `test_formats.FormatTests::test_ACT_S11_1_pytest_sample` 行 41（經 check_sample） |
-| 通過辨識為通過 | `test_formats.FormatTests::test_ACT_S11_1_pytest_sample` 行 54（標記 `ACT_S11_1` 在方法內，斷言經 check_sample） |
-| 失敗辨識為失敗 | `test_formats.FormatTests::test_ACT_S11_1_pytest_sample` 行 54（標記 `ACT_S11_1` 在方法內，斷言經 check_sample） |
-| skip 辨識為 skip | `test_formats.FormatTests::test_ACT_S11_1_pytest_sample` 行 54（標記 `ACT_S11_1` 在方法內，斷言經 check_sample） |
+| 測試識別正確（沒有未執行、未登記） | `test_formats.FormatTests::test_ACT_S11_1_pytest_sample` 標記行 54；斷言在 `check_sample` 行 40（未執行）、行 41（未登記） |
+| 通過辨識為通過 | `test_formats.FormatTests::test_ACT_S11_1_pytest_sample` 標記行 54；斷言在 `check_sample` 行 45 |
+| 失敗辨識為失敗 | `test_formats.FormatTests::test_ACT_S11_1_pytest_sample` 標記行 54；斷言在 `check_sample` 行 47 |
+| skip 辨識為 skip | `test_formats.FormatTests::test_ACT_S11_1_pytest_sample` 標記行 54；斷言在 `check_sample` 行 49 |
 
 ## ACT_S11_2
 
@@ -505,10 +512,10 @@
 
 | 子項 | 測試識別與行號 |
 |---|---|
-| 測試識別正確（沒有未執行、未登記） | `test_formats.FormatTests::test_ACT_S11_2_phpunit_sample_nested_testsuite` 行 41（經 check_sample） |
-| 通過辨識為通過 | `test_formats.FormatTests::test_ACT_S11_2_phpunit_sample_nested_testsuite` 行 58（標記 `ACT_S11_2` 在方法內，斷言經 check_sample） |
-| 失敗辨識為失敗 | `test_formats.FormatTests::test_ACT_S11_2_phpunit_sample_nested_testsuite` 行 58（標記 `ACT_S11_2` 在方法內，斷言經 check_sample） |
-| skip 辨識為 skip | `test_formats.FormatTests::test_ACT_S11_2_phpunit_sample_nested_testsuite` 行 58（標記 `ACT_S11_2` 在方法內，斷言經 check_sample） |
+| 測試識別正確（沒有未執行、未登記） | `test_formats.FormatTests::test_ACT_S11_2_phpunit_sample_nested_testsuite` 標記行 58；斷言在 `check_sample` 行 40（未執行）、行 41（未登記） |
+| 通過辨識為通過 | `test_formats.FormatTests::test_ACT_S11_2_phpunit_sample_nested_testsuite` 標記行 58；斷言在 `check_sample` 行 45 |
+| 失敗辨識為失敗 | `test_formats.FormatTests::test_ACT_S11_2_phpunit_sample_nested_testsuite` 標記行 58；斷言在 `check_sample` 行 47 |
+| skip 辨識為 skip | `test_formats.FormatTests::test_ACT_S11_2_phpunit_sample_nested_testsuite` 標記行 58；斷言在 `check_sample` 行 49 |
 
 ## ACT_S11_3
 
@@ -516,10 +523,10 @@
 
 | 子項 | 測試識別與行號 |
 |---|---|
-| 測試識別正確（沒有未執行、未登記） | `test_formats.FormatTests::test_ACT_S11_3_jest_sample` 行 41（經 check_sample） |
-| 通過辨識為通過 | `test_formats.FormatTests::test_ACT_S11_3_jest_sample` 行 62（標記 `ACT_S11_3` 在方法內，斷言經 check_sample） |
-| 失敗辨識為失敗 | `test_formats.FormatTests::test_ACT_S11_3_jest_sample` 行 62（標記 `ACT_S11_3` 在方法內，斷言經 check_sample） |
-| skip 辨識為 skip | `test_formats.FormatTests::test_ACT_S11_3_jest_sample` 行 62（標記 `ACT_S11_3` 在方法內，斷言經 check_sample） |
+| 測試識別正確（沒有未執行、未登記） | `test_formats.FormatTests::test_ACT_S11_3_jest_sample` 標記行 62；斷言在 `check_sample` 行 40（未執行）、行 41（未登記） |
+| 通過辨識為通過 | `test_formats.FormatTests::test_ACT_S11_3_jest_sample` 標記行 62；斷言在 `check_sample` 行 45 |
+| 失敗辨識為失敗 | `test_formats.FormatTests::test_ACT_S11_3_jest_sample` 標記行 62；斷言在 `check_sample` 行 47 |
+| skip 辨識為 skip | `test_formats.FormatTests::test_ACT_S11_3_jest_sample` 標記行 62；斷言在 `check_sample` 行 49 |
 
 ## ACT_S11_4
 
@@ -527,10 +534,10 @@
 
 | 子項 | 測試識別與行號 |
 |---|---|
-| 測試識別正確（沒有未執行、未登記） | `test_formats.FormatTests::test_ACT_S11_4_go_sample` 行 41（經 check_sample） |
-| 通過辨識為通過 | `test_formats.FormatTests::test_ACT_S11_4_go_sample` 行 66（標記 `ACT_S11_4` 在方法內，斷言經 check_sample） |
-| 失敗辨識為失敗 | `test_formats.FormatTests::test_ACT_S11_4_go_sample` 行 66（標記 `ACT_S11_4` 在方法內，斷言經 check_sample） |
-| skip 辨識為 skip | `test_formats.FormatTests::test_ACT_S11_4_go_sample` 行 66（標記 `ACT_S11_4` 在方法內，斷言經 check_sample） |
+| 測試識別正確（沒有未執行、未登記） | `test_formats.FormatTests::test_ACT_S11_4_go_sample` 標記行 66；斷言在 `check_sample` 行 40（未執行）、行 41（未登記） |
+| 通過辨識為通過 | `test_formats.FormatTests::test_ACT_S11_4_go_sample` 標記行 66；斷言在 `check_sample` 行 45 |
+| 失敗辨識為失敗 | `test_formats.FormatTests::test_ACT_S11_4_go_sample` 標記行 66；斷言在 `check_sample` 行 47 |
+| skip 辨識為 skip | `test_formats.FormatTests::test_ACT_S11_4_go_sample` 標記行 66；斷言在 `check_sample` 行 49 |
 
 ## 缺口彙整
 

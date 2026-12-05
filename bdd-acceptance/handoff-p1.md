@@ -134,3 +134,17 @@
 - S04_3 的 `開始`／`結束` 解析：行中要有 `YYYY-MM-DD[T 空白]hh:mm:ss[.小數][Z|±hh[:]mm]`；沒有時區時視為本機時間。`受測工作目錄之外` 之後的文字要含「是」且不含「否」（標籤若寫成「是否位於受測工作目錄之外」沒問題，因為只看標籤之後）。
 - S05_6：`INV_S03_12` 開頭的未登記測試不得標未登記，`INV_S03_1` 的測試標未執行；實作的 ID 邊界比對要擋下前綴配對。
 - 規劃書沒寫到、我自行決定的事見回報（交整合者送使用者核准）。
+
+# 閘門第 2 輪修正（`gate-p1-r2.md` 第 2、3 項）
+
+- 新頂端完整 SHA：`0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`（分支 `feat/bdd-acceptance-p1-ac-trace`，已推送，本機與 origin 一致；上一個頂端 `5cdace9bcee0f1f30d7d24b5cbe484867c69030d`）
+- 改了什麼（只改 `bdd-acceptance/tools/tests/test_run_source.py` 的 `test_ACT_S04_3_execution_info_in_report`）：
+  - 第 3 項（版本）：測試內呼叫 `fx.approval_path = fx.approve("v1", [], version="r-ac7")`（檔名仍為 `approval-v1.md`），從該檔讀出版本欄位並斷言等於 `r-ac7`、檔名等於 `approval-v1.md`；報告斷言為同一行含 `核准紀錄版本` 與 `r-ac7`。
+  - 第 2 項（受測工作目錄之外）：對每一行含 `受測工作目錄之外` 的行取標籤後文字，去除空白、`：` `:` `|` `*` 反引號後，要求至少一行且每一行的值精確等於 `是`；失敗訊息印出值清單。
+  - 時間格式、容差 2 秒、開始 ≤ 結束、呼叫範圍檢查未動。
+- 已驗證：
+  - `python3 -m unittest discover -v bdd-acceptance/tools/tests`：commit 前後各跑一次，皆 Ran 89、`... FAIL` 89、`... ERROR` 0、`... ok` 0；失敗訊息皆為「被測腳本不存在」（ac_trace.py 83、junit_runner.py 6）。
+  - 臨時驗證值擷取邏輯：`是`、`| ... | **是** |` 通過；`否`、`不是`、`是（否）`、空值、兩行分別為是與否、無此行都不通過。
+  - commit 後 `git status --porcelain --untracked-files=all` 為空；`git diff 5cdace9..HEAD --stat` 只有 test_run_source.py（10 增 7 減）；`git interpret-trailers --parse` 讀到 Refs、Phase、Co-Authored-By。
+- 未驗證：新斷言未對真正的 ac_trace.py 跑過（腳本尚不存在）；Windows 未測。
+- 整合者核對（閘門第 3 輪，見 `gate-p1-r3.md`）：差異只在核定範圍；整合者重跑結果相同，`T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`，測試名稱與測試清單自此凍結。更正：本節第 2、3 項的編號原本寫反，已依 `gate-p1-r2.md` 更正。
