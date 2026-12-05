@@ -1,6 +1,6 @@
 # 交接紀錄：bdd-acceptance-p1-ac-trace
 
-- **目前狀態**：Task 5 Step 1–5 完成（`ac_trace.py` 執行測試、JUnit 讀取、完整性檢查與 `--red`），Task 6 起未放行（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`f6f10a84d067306d0bd953b3cbb944efd3f2012b`，已推送，本機與遠端一致；測試凍結點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`）
+- **目前狀態**：Task 6 Step 1–5 完成（`ac_trace.py` 的 `--run` 逐筆核對、資料來源、例外、報告，`--regression` 逐案例核對），Task 7 未放行（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`d418e2a0dc6deb47e6aedf0b5f895b194e78e45d`，已推送，本機與遠端一致；測試凍結點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`）
 - **基準起點**：`bdd-acceptance-base-v1`（`99fec75`）
 - **相關連結**：規劃書 tag `bdd-acceptance-plan-v1`（`78035e3`）｜核准紀錄 `/Users/eason/playground/workflow-records/bdd-acceptance/acceptance-approval-v1.md`｜審查紀錄：尚無
 - worktree：`/Users/eason/playground/workflow-bdd-p1`
@@ -331,3 +331,64 @@
 - `PYTHONDONTWRITEBYTECODE=1` 下：S03／S04（`test_run_source.py`）Ran 14 OK、S07（`test_red.py`）Ran 9 OK、S02 Ran 15 OK、S01 Ran 6 OK。對真實規格跑 `--coverage-only`：結束碼 0、`結論：通過`；執行後工作目錄乾淨。
 - 整合者沒有重跑完整 89 個測試；subagent 回報 46 ok／43 FAIL／0 ERROR 屬於開發中檢查。
 - 給 Task 6 的必做提醒：T5-2 提到「測試指令結束碼非 0 但 JUnit 全過」目前不擋。這在 `--red` 符合 ACT_S07_1（結束碼不影響），但 `--run` 必須依 ACT_S05_7 與設計 6.5（第 233–234 行，例外也不豁免）判定失敗。
+
+## T6-1. 做了什麼
+- 只修改 `bdd-acceptance/tools/ac_trace.py`（+314／−28），沒有改測試、helper、fixture、清單、規格、規劃書、`junit_runner.py`。
+- 新增 `load_red_evidence`、`case_views`（逐案例整理本次結果，判定與報告共用）、`judge_run(ctx, run, views=None)`、`render_run_report`、`_evidence_row`，與資料類別 `TestView`、`CaseView`。
+- `render_report` 新增 `run` 模式；`regression` 改為與 `run` 共用同一個版面（標題為 `# 回歸執行（未核對紅燈證據）`，證據表紅燈欄寫「未核對（回歸執行）」）。原本 Task 5 的 `## 執行資訊`／`## 執行結果` 段落已移除（沒有測試依賴它們）。`--red` 報告版面不變。
+- `run()`：`--run` 未加 `--regression` 的 stub 已換掉。
+
+## T6-2. 已做的決定（含規劃書沒寫到、自行決定的細節）
+- **測試指令結束碼非 0（T5-7 必做）**：`judge_run` 在 `run.exit_code != 0` 時加一筆失敗發現，`--run` 與 `--run --regression` 都適用，核准例外也不豁免。`--red` 沒有呼叫 `judge_run`，結束碼仍不影響判定（ACT_S07_1）。
+- 案例判定：任一測試 failure／error → 失敗；否則任一 skip 或未執行 → 未通過；清單中全部通過才通過。無測試列 = 缺少測試。
+- **人工案例**（規劃書沒寫）：自動化手段為「人工」且不在核准例外時，當作缺少測試並失敗，訊息加註「人工案例須列入核准例外」。真實規格沒有人工案例，此路徑無測試。
+- **核准例外**：例外案例的缺少測試、未執行、skip 不算失敗；實際失敗仍失敗（訊息註明例外不豁免）；資料來源規則仍適用於實際執行的測試。例外案例一律列在 `## 核准例外`，附「本次結果」；核准紀錄列了規格沒有的案例 ID 時，該行標「規格沒有這個案例」，不判定失敗（規劃書沒寫）。
+- **未登記**：JUnit 結果中，測試識別不在清單，且測試 `name` 部分（`id_in_name`）命中任一規格案例 ID。比對只看 `::` 之後的 name，不看 classname。
+- **孤兒 ID**：清單中案例 ID 不在規格，同一（案例, 測試）只報一次。
+- **skip 原因**：訊息去掉前後空白後，若是空字串或只有 `AC-MISSING:` 沒有內容，標「原因未說明」；有 `AC-MISSING: 內容` 則整段訊息顯示；訊息非空但沒有 `AC-MISSING:` 前綴時，顯示該訊息、不標「原因未說明」（規劃書沒寫，因為它確實有寫原因）。
+- **資料來源**：用測試識別（`test` 欄位）對應宣告；`case` 欄位不使用。只檢查本次有結果且不是 skip 的測試。規格資料計畫為 fake／sandbox／real 以外的值時不檢查。無宣告：sandbox／real 計畫為失敗（`來源未確認`），fake 計畫只在證據表標「來源未確認」，不失敗。宣告模式與計畫不相等為失敗（`資料模式不符`；規劃書表示不符即失敗，所以 sandbox 計畫宣告 real 也算不符）。
+- 證據表分區：通過且本次實際宣告含 sandbox／real 者放「以 sandbox／real 通過」，其餘通過者放「以 fake 通過」（含 fake 計畫未宣告），未通過與核准例外放第三區 `### 未通過或核准例外（不計入通過）`。三區標題以 `###` 開頭。
+- 證據表每案例一列（案例 ID、狀態、預期、`<原始檔>:<AC-ASSERT 行號> <該行內容>` 或 `缺少關鍵斷言標記`、紅燈證據欄、規格資料計畫、實際資料模式），之後每個測試一個縮排子行（測試識別、`原始檔:定義行號`、結果、資料模式；找不到定義行時行號顯示「？」）。測試層級標記因此各自在含測試識別的獨立行，不與其他測試混在同一行（S05_3、S05_4 的反向斷言需要）。AC-ASSERT 取案例的測試原始檔中第一個符合 `AC-ASSERT:\s*<ID>(?![0-9])` 的行，顯示整行去前後空白。
+- 紅燈證據欄：`--run` 非回歸時，取第一份在 `cases[<ID>]` 有非空陣列的紅燈報告，列出報告路徑（與 `--red-evidence` 傳入字串相同）、紅燈 commit（取證據區塊的 `head`）與規格雜湊，另有子行列失敗訊息摘要；找不到寫「紅燈證據：無」；核准例外寫「核准例外，免填」；行為狀態不是「新增」寫「既有案例，免填」。失敗與 skip 訊息在報告中截成單行、最多 160 字（紅燈報告證據區塊仍存完整訊息）。
+- `## 未通過案例`：列出所有致命發現（每個失敗／skip／未執行的測試各一行並含案例 ID，加上未登記、孤兒、資料來源、規格雜湊、非正式證據、JUnit 問題、結束碼），沒有時寫「- 無」。
+- `## 結論與執行資訊` 內含結論行、必驗案例統計與 Task 5 的 `execution_info_lines`（「受測工作目錄之外」標籤仍只出現一次）。
+- **`--red-evidence` 的處理（偏離規劃書字面）**：規劃書寫「`--run` 必填」，但 ACT_S08_2_no_red_report 要求不給 `--red-evidence` 時結束碼 1、有報告，所以**不丟使用錯誤（2）**。目前行為：`--run` 非回歸時，檔案不存在是使用錯誤（2，`load_red_evidence` 內的 `read_text`）；檔案沒有唯一的證據區塊或格式不對，記為致命發現（`red-evidence-invalid`，訊息含路徑）。
+- **暫行規則（Task 7 要取代）**：`--run` 非回歸、完全沒傳 `--red-evidence` 時，每個「行為狀態為新增且不在核准例外」的案例各加一筆致命發現「缺少紅燈證據（沒有提供 --red-evidence）」（含案例 ID 與 `紅燈證據`）。目的是在逐案例綁定完成前，不讓「完全沒有紅燈報告」的驗收通過。有傳 `--red-evidence` 時，目前**完全不核對**證據內容（規格雜湊、案例是否涵蓋、commit 關係都沒檢查），這是 Task 7 的範圍。
+- 暫時缺口已在規劃書範圍內：`--run` 沒有逐案例核對紅燈證據，所以目前**不能**當成完整驗收使用。
+
+## T6-3. 已驗證
+- 以下 Python 全部帶 `PYTHONDONTWRITEBYTECODE=1`；開發中檢查，不是正式證據。
+- Step 1（實作前）：`test_run_matching.py` Ran 19、FAILED (failures=19)；`test_exceptions.py` Ran 4、failures=4；`test_report.py` Ran 4、failures=3（`test_ACT_S10_3_non_utf8_console` 已會過）；`test_formats.py` Ran 4、failures=4；ERROR 皆為 0。
+- Step 4（實作後）：`test_run_matching.py` Ran 19 OK；`test_report.py` Ran 4 OK；`test_formats.py` Ran 4 OK；`test_exceptions.py` Ran 4、failures=1（`test_ACT_S09_3_exception_revoked_in_new_version`，需要紅燈綁定，Task 7）。
+- 完整套件 `python3 -m unittest discover -v bdd-acceptance/tools/tests`：Ran 89，FAILED (failures=11)；`... ok` 78、`... FAIL` 11、`... ERROR` 0。Task 5 結束時 46 ok／43 FAIL，本 Task 新增 32 個通過。S01、S02、S03、S04、S07 全部 ok，沒有退步。
+- 11 個 FAIL 全部屬 Task 7（紅燈證據綁定）：`test_ACT_S09_3_exception_revoked_in_new_version`（回 0，撤銷例外後該案例沒有紅燈證據卻通過）；S08：`_1_stage_ancestor_with_test_diff`（報告沒有 `git diff --stat`）、`_2_red_spec_hash_differs`、`_3_test_added_after_red`、`_5_integration_test_file_changed`、`_6_no_trailer`、`_6_phase_mismatch`、`_6_phase_missing`、`_6_reviewed_sha_after_blank_line`、`_6_reviewed_sha_object_missing`、`_6_trailer_after_blank_line`（皆為預期失敗卻回 0）。沒有其他原因的失敗。S08_2_no_red_report 與 S08_7 兩個測試已通過。
+- 測試指令結束碼非 0 的覆蓋：`test_ACT_S05_7_command_exit_code_nonzero` 覆蓋「全部通過、無例外、結束碼 1」。**核准例外加結束碼非 0** 沒有專屬測試，我用 `.scratch/` 的一次性腳本（已刪除）以 `test_exceptions.ready` 建 fixture、`run_full(..., exit_code=1)` 驗證：回傳 1、`結論：不通過`。這是未納入測試套件的臨時驗證。
+- 對真實規格跑 `--coverage-only`（指令見 T4-3）：結束碼 0。
+- commit 前後 `git status --porcelain --untracked-files=all` 只有 `ac_trace.py`，沒有 `__pycache__`；commit 後為空；`git ls-remote` 頂端 = 本機 HEAD `d418e2a0dc6deb47e6aedf0b5f895b194e78e45d`；`git interpret-trailers --parse` 讀到 `Refs`、`Phase`、`Co-Authored-By` 三行。
+
+## T6-4. 未驗證
+- Windows 未測。
+- 核准例外加測試指令結束碼非 0 沒有納入測試套件（僅一次性驗證，見 T6-3）；建議整合者決定是否補測試（需解除測試凍結）。
+- 人工案例未列例外、核准紀錄列了規格沒有的案例 ID、skip 訊息非空但沒有 `AC-MISSING:` 前綴、資料來源 `case` 欄位與清單不一致、紅燈報告格式錯誤的發現訊息，皆無專屬測試。
+- 紅燈證據欄只是顯示，內容正確性未核對（Task 7）。
+- 真實規格的完整 `--run`（53 案例）沒有跑，只跑了 `--coverage-only`。
+
+## T6-5. 給 Task 7 的注意事項
+- `bind_red_evidence(ctx, evidence)` 的輸入可直接用 `run()` 內已讀好的 `evidence`（`[(傳入路徑字串, dict)]`）；`load_red_evidence` 已存在，會在檔案不存在時丟 `UsageError`、區塊格式不對時丟 `ValueError`，Task 7 可擴充。
+- 要取代 `run()` 裡標「暫行」的那段（`red-evidence-missing`）。
+- 報告要顯示 `git diff --stat`：`render_run_report` 目前沒有地方放，請在 `## 逐案例證據表` 之前或之內新增（S08_1 要求報告含 `<測試檔路徑> |` 與 `1 file changed`），可透過 `extra` 傳入。
+- 「紅燈證據」關鍵字需出現在含案例 ID 的行；致命發現會自動列在 `## 未通過案例`。`--regression` 路徑不呼叫綁定。
+- 紅燈報告若缺案例，`_evidence_row` 顯示「紅燈證據：無」；綁定改成逐測試核對後，請一併調整這欄的語意。
+
+## T6-6. 試跑觀察
+- 草案 5.1 的 commit 與 `git commit -F <git 目錄內訊息檔>` 照抄可用，無卡點。
+- 規劃書與測試不一致一處：規劃書的 CLI 說明寫 `--red-evidence` 在 `--run` 必填，ACT_S08_2_no_red_report 卻要求缺少時回報失敗（1）而不是使用錯誤（2）。我依測試處理（見 T6-2），請整合者確認，必要時修訂規劃書文字。
+- worktree 沿用，無環境準備；完整套件約 52 秒。
+
+## T6-7. 整合者核對（2026-12-06）
+- 放行依據：使用者在新 session 回覆「請開始」，授權 Task 6 Step 1–5（本次討論結果）；Task 7 起未放行。
+- 整合者重跑：`HEAD` 與 `origin` 皆為 `d418e2a0dc6deb47e6aedf0b5f895b194e78e45d`，工作目錄乾淨；`git diff f6f10a8..HEAD --stat` 只有 `ac_trace.py`（+314／−28），`0b6ec79..HEAD` 只有 `ac_trace.py`、`junit_runner.py`，測試仍凍結；trailer `Refs`／`Phase`／`Co-Authored-By` 三行可解析；兩支腳本都沒有設定 `sys.dont_write_bytecode`。
+- `PYTHONDONTWRITEBYTECODE=1` 下：`test_run_matching` Ran 19 OK、`test_report` Ran 4 OK、`test_formats` Ran 4 OK、`test_exceptions` Ran 4 failures=1（`ACT_S09_3`，依規劃書屬 Task 7）。完整套件 Ran 89、failures=11、0 ERROR；11 個 FAIL 為 `ACT_S09_3` 與 S08 的 10 個，與 subagent 回報一致，全屬 Task 7。對真實規格跑 `--coverage-only`：結束碼 0；執行後工作目錄乾淨。
+- 規劃書與規格不一致：規劃書「CLI」段（plan.md 第 151 行）寫 `--red-evidence` 為 `--run` 必填，但規格 ACT_S08_2 與 `test_ACT_S08_2_no_red_report` 要求沒給時結束碼 1、產出報告。整合者採規格與測試（較具體且有測試），規劃書第 151 行列為待修訂文字，下次規劃書修訂時處理。
+- 給 Task 7 的提醒：T6-2 的暫行規則（沒傳 `--red-evidence` 時每個非例外「新增」案例各記一筆致命發現；有傳時內容完全不核對）必須由 `bind_red_evidence` 取代，不得兩套並存。
+- 待使用者決定：「核准例外 + 測試指令結束碼非 0」沒有專屬測試（subagent 以一次性腳本驗過回 1），補測試需要解除測試凍結。
