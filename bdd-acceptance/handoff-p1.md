@@ -1,6 +1,6 @@
 # 交接紀錄：bdd-acceptance-p1-ac-trace
 
-- **目前狀態**：Task 4 Step 1–4 完成（`ac_trace.py` 解析與 `--coverage-only`），Task 5 起未放行（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`ac314a51b97a1d26a5b0d8d3f37cc352c36b847b`，已推送，本機與遠端一致；測試凍結點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`）
+- **目前狀態**：Task 5 Step 1–5 完成（`ac_trace.py` 執行測試、JUnit 讀取、完整性檢查與 `--red`），Task 6 起未放行（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`f6f10a84d067306d0bd953b3cbb944efd3f2012b`，已推送，本機與遠端一致；測試凍結點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`）
 - **基準起點**：`bdd-acceptance-base-v1`（`99fec75`）
 - **相關連結**：規劃書 tag `bdd-acceptance-plan-v1`（`78035e3`）｜核准紀錄 `/Users/eason/playground/workflow-records/bdd-acceptance/acceptance-approval-v1.md`｜審查紀錄：尚無
 - worktree：`/Users/eason/playground/workflow-bdd-p1`
@@ -270,3 +270,64 @@
 - 整合者重跑：`HEAD` 與 `origin` 皆為 `ac314a51b97a1d26a5b0d8d3f37cc352c36b847b`，執行前工作目錄乾淨；`git diff 2b81d13..HEAD --stat` 只有 `ac_trace.py`（+350），`0b6ec79..HEAD` 只有 `ac_trace.py`、`junit_runner.py`，測試仍凍結；trailer `Refs`／`Phase`／`Co-Authored-By` 三行可解析。
 - `PYTHONDONTWRITEBYTECODE=1` 下 S02：Ran 15、OK。對真實規格跑 `--coverage-only`：結束碼 0、`結論：通過`、案例 53、清單 89 列、發現「無」；執行後工作目錄乾淨。`ac_trace.py` 未設定 `sys.dont_write_bytecode`。
 - 本次 commit 的內容就是上述測試的對象，所以 T4-6 提到的「檔案曾被外部改動」不影響這些結果。整合者沒有重跑完整 89 個測試；subagent 回報 21 ok／68 FAIL／0 ERROR 屬於開發中檢查。
+
+## T5-1. 做了什麼
+- 只修改 `bdd-acceptance/tools/ac_trace.py`（單一檔案、標準函式庫），沒有改測試、helper、fixture、清單、規格、規劃書。
+- 新增 `execute`、`read_junit`、`JunitError`、`judge_red`、`execution_findings`、`tool_info`、`red_evidence_block`、`ensure_scratch_excluded`、`make_run_dir`，與資料類別 `TestResult`、`RunResult`；`render_report` 增加 `red`、`regression` 兩種模式；`run()` 改為 `--coverage-only`、`--red`、`--run --regression` 三條路徑。
+- Task 4 的「尚未實作」stub 只剩 `--run`（未加 `--regression`）一種，仍以結束碼 2 回應，訊息「--run（未加 --regression）尚未實作」。
+
+## T5-2. 已做的決定（含規劃書沒寫到、自行決定的細節）
+- `RunResult` 比規劃書多了兩個欄位：`errors`（JUnit 讀取、重複識別、資料來源宣告格式的問題）與 `head`、`cmd`（報告用）。`integrity` 專放執行前後的 HEAD 與工作目錄問題，非空時報告每項以「非正式證據：」開頭。兩者分開是為了讓「非正式證據」只在完整性出問題時出現。
+- 完整性有問題時仍照常執行測試、讀 JUnit，只是結論為不通過並標示非正式證據（規劃書沒寫「是否仍執行」）。
+- 測試指令以 `cwd=<git toplevel>`、`shell=True` 執行，stdout 與 stderr 一律擷取、不轉印（避免子程序的輸出混進報告、搶走第一個「結論：」行）；沒有 JUnit 時才把輸出末 10 行附在該項發現後面。
+- 測試指令的結束碼只記在報告（「測試指令結束碼」），不單獨判定失敗；結束碼非 0 但 JUnit 全部通過的情況目前不會被擋下。
+- `read_junit` 讀 `run_dir` 下所有 `*.xml`（遞迴）；`classname` 缺少時以空字串組成 `::name`；同一個 `testcase` 同時有多個子元素時，`failure`／`error` 優先於 `skipped`；`type`、`message` 缺少時為空字串。測試識別重複不丟 `JunitError`，而是保留第一筆並把次數記在 `TestResult.count`，由 `execute` 轉成「<識別>：重複的測試識別」的發現。
+- `data-sources.jsonl` 已在 `execute` 讀入 `RunResult.data_sources`；某行不是 JSON 物件時記入 `errors`（Task 6 若要改成別的處理方式可直接調整）。
+- `--red` 指定的案例 ID 不在規格中：結束碼 2（使用錯誤），在執行測試之前就停止。`--red`、`--run` 缺 `--cmd`：結束碼 2。不強制 `--cmd` 含 `{junit_dir}`。
+- `--red` 與 `--regression` 也會比對規格雜湊與核准紀錄（不符為失敗發現）。
+- 紅燈報告只有結論為通過時才附 `json ac-trace-evidence` 區塊，避免不通過的報告被當成證據。證據區塊 `cases` 只列失敗或錯誤的測試；`head` 取執行前的 HEAD；`spec_path` 是 `--spec` 傳入的字串；`tool.path` 是解析後的絕對路徑。
+- 執行型態：`ac_trace.py` 的解析後路徑在受測 git toplevel 之內為「當時執行」，否則「事後回放」；`outside_worktree` 同一判定。工具與 `--external-tool` 的 commit 取 `git -C <檔案所在目錄> rev-parse HEAD`，失敗為 `null`；雜湊用 `git hash-object`。`--external-tool` 檔案不存在為使用錯誤（2）。
+- 報告段落：紅燈與回歸模式用 `## 執行資訊`、`## 紅燈結果`（僅紅燈）、`## 執行結果`（僅回歸，只有筆數）、`## 發現`、`## 證據區塊`（僅紅燈且通過）。`## 執行資訊` 每行一項；「受測工作目錄之外」標籤只出現一次、放在行尾，值為「是」或「否」。`## 結論與執行資訊` 等 `--run` 的段落名稱留給 Task 6、7，目前沒有預先套用。
+- `--red`、`--run` 的 `--tests`、`--exclude` 仍只檢查或接受，不使用；`--regression` 目前不做逐筆核對（見 T5-5）。
+- `.scratch/` 的 ignore 檢查用 `git check-ignore -q .scratch/`；未被 ignore 時寫入 `git rev-parse --git-path info/exclude` 指出的檔案（已存在則不重複加）。執行目錄用 `secrets.token_hex(4)`，以 `mkdir` 不允許已存在的方式建立並確認為空。
+
+## T5-3. 已驗證
+- 以下 Python 全部帶環境變數 `PYTHONDONTWRITEBYTECODE=1`；開發中檢查，不是正式證據。
+- Step 1（實作前）：S03、S04（`test_run_source.py`）`Ran 14`、`FAILED (failures=14)`；S07（`test_red.py`）`Ran 9`、`FAILED (failures=9)`；S11（`test_formats.py`）`Ran 4`、`FAILED (failures=4)`；三者 ERROR 都是 0；工作目錄乾淨。
+- Step 4（實作後）：`test_run_source.py` `Ran 14`、`OK`；`test_red.py` `Ran 9`、`OK`；`test_formats.py` `Ran 4`、`FAILED (failures=4)`（S11，規劃書說明 Task 6 後才確認）。
+- 完整套件 `python3 -m unittest discover -v bdd-acceptance/tools/tests`：`Ran 89`、`FAILED (failures=43)`；`... ok` 46、`... FAIL` 43、`... ERROR` 0。Task 4 時為 21 ok／68 FAIL，Task 5 新增 25 個通過：S03、S04、S07 共 23 個，另加 `test_ACT_S08_7_regression_skips_red_evidence` 與 `test_ACT_S10_3_non_utf8_console` 兩個（前者只要求 `--regression` 執行成功，後者只看編碼）；S01、S02 共 21 個仍全部 ok，沒有退步。
+- 43 個 FAIL 的分類：
+  - 38 個：`--run`（未加 `--regression`）stub 回應結束碼 2（27 個 `2 != 1`、11 個 `2 != 0`）；涵蓋 S05（14）、S06（5）、S08（12，另 1 個見下）、S09（4）、S10（3）的全部。屬 Task 6、7。
+  - 5 個：`--regression` 已能執行，但沒有逐案例核對，所以是 `0 != 1`：S11 4 個，加 `test_ACT_S08_7_regression_other_rules_apply` 1 個。屬 Task 6（S11）與 Task 7（S08_7）。
+  - 沒有 ERROR，沒有「被測腳本不存在」。
+- 另用 `read_junit` 直接讀四份真實樣本（pytest、phpunit、jest、go）：每份都正確辨識出通過、失敗、skip 各 1 筆，測試識別與 `test_formats.py` 的 `SAMPLE_IDS` 一致（含 jest 的 classname 與 name 相同、go 順序與原始碼不同）；暫時檔放在 `.scratch/` 內，已刪除。
+- `--coverage-only` 對真實規格（指令見 T4-3 最後一項）：結束碼 0、`結論：通過`。
+- 執行完上述全部測試後，`git status --porcelain --untracked-files=all` 只有 `ac_trace.py` 的修改（commit 前）；commit 與推送後為空，`git ls-remote` 頂端等於本機 HEAD `f6f10a84d067306d0bd953b3cbb944efd3f2012b`；`git interpret-trailers --parse` 讀到 `Refs`、`Phase`、`Co-Authored-By` 三行。
+- 本次沒有發現 `ac_trace.py` 在磁碟上被外部改動（沒有 Edit 提示變更，commit 前的 `git diff --stat` 與我寫入的內容一致）。
+
+## T5-4. 未驗證
+- Windows 未測（`quote_path` 的 Windows 分支、`shell=True` 在 cmd.exe 的行為）。
+- 測試指令結束碼非 0 但 JUnit 全部通過、`data-sources.jsonl` 格式錯誤、`--external-tool` 檔案不存在、`--red` 指定規格外 ID 的路徑沒有專屬測試，只憑程式讀過。
+- `.scratch/` 已被 `.gitignore` 涵蓋的路徑（`check-ignore` 回 0）沒有專屬測試。
+- 同一個 `testcase` 同時帶 `failure` 與 `skipped` 的優先順序未用樣本驗證。
+- S11 逐案例結果、S08_7 的 `--regression` 規則都尚未驗證（Task 6、7）。
+
+## T5-5. 給 Task 6 以後的注意事項
+- `run()` 內 `--run`（未加 `--regression`）的 stub 要由 Task 6 換掉；`--regression` 目前只輸出「JUnit 共 N 筆」的筆數，Task 6 的 `judge_run` 要加上逐案例核對（S11 需要含案例 ID 的行出現 `通過`／`失敗`／`skip`）。
+- 報告用的 `execution_info_lines`、`RunResult.data_sources`、`RunResult.errors` 已備好；`execution_findings(run)` 會把完整性與 JUnit 問題轉成 `Finding`（`informal-evidence`、`junit`），`--run` 可直接重用。
+- `render_report` 的 `red`、`regression` 兩個分支可以抽出共用部分給 `--run`；`--run` 的段落名稱（`## 結論與執行資訊` 等）依 Global Constraints 另行建立。
+- S04_3 的測試要求「受測工作目錄之外」標籤的每一行都精確為「是」，擴充執行資訊時不要在其他行再出現這個標籤。
+- 執行中子程序輸出被擷取、不轉印；若 Task 6 要在失敗時顯示輸出，記得縮排，不要讓行首出現「結論：」。
+- 規格雜湊比對目前在 `run()` 內為 `--red`、`--regression` 各自加一次（同一段程式），Task 6 擴充 `--run` 時請沿用。
+
+## T5-6. 試跑觀察
+- 草案 5.1 的 commit 與 `git commit -F <git 目錄內訊息檔>` 照抄可用；無卡點。
+- 規劃書沒寫到、我自行決定的細節：見 T5-2；未更動規格或規劃書。
+- worktree 環境準備：沿用 Task 4 的 worktree，不需要額外準備；一次完整套件約 45 秒。
+
+## T5-7. 整合者核對（2026-12-06）
+- 放行依據：使用者在新 session 回覆「請開始」，授權 Task 5 Step 1–5（本次討論結果）；Task 6 起未放行。
+- 整合者重跑：`HEAD` 與 `origin` 皆為 `f6f10a84d067306d0bd953b3cbb944efd3f2012b`，工作目錄乾淨；`git diff ac314a5..HEAD --stat` 只有 `ac_trace.py`（+348／−25），`0b6ec79..HEAD` 只有 `ac_trace.py`、`junit_runner.py`，測試仍凍結；trailer `Refs`／`Phase`／`Co-Authored-By` 三行可解析；`ac_trace.py` 未設定 `sys.dont_write_bytecode`。
+- `PYTHONDONTWRITEBYTECODE=1` 下：S03／S04（`test_run_source.py`）Ran 14 OK、S07（`test_red.py`）Ran 9 OK、S02 Ran 15 OK、S01 Ran 6 OK。對真實規格跑 `--coverage-only`：結束碼 0、`結論：通過`；執行後工作目錄乾淨。
+- 整合者沒有重跑完整 89 個測試；subagent 回報 46 ok／43 FAIL／0 ERROR 屬於開發中檢查。
+- 給 Task 6 的必做提醒：T5-2 提到「測試指令結束碼非 0 但 JUnit 全過」目前不擋。這在 `--red` 符合 ACT_S07_1（結束碼不影響），但 `--run` 必須依 ACT_S05_7 與設計 6.5（第 233–234 行，例外也不豁免）判定失敗。
