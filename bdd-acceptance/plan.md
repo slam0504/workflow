@@ -126,7 +126,7 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
   - `FixtureProject.cmd(**scenario) -> str`：把情境寫成 repo 外的 JSON 檔，回傳 `python3 <FAKE_RUNNER> --scenario <檔> --out {junit_dir}`（路徑加引號）。
   - `FixtureProject.ac(*args, env=None, script=AC_TRACE) -> subprocess.CompletedProcess`：在 repo 內經 `run_cli` 執行 `script`，自動補 `--spec/--approval/--manifest/--tests`（呼叫端已給的不重複補）。
   - `FixtureProject.commit(msg, paths=None, phase="demo-p1") -> str`：訊息最後一段加 `Phase: <phase>` trailer（`phase=None` 時不加），模擬 git-branch-workflow 5.1 的階段 commit。
-  - `write(rel, text)`、`head() -> str`、`approve(version, exceptions, **overrides) -> Path`（寫新版核准紀錄並回傳路徑；`overrides` 的鍵為 `version`、`spec_path`、`spec_commit`、`spec_hash`、`approved_on`、`user_quote`、`scope`，值為 `None` 表示省略該欄位、`""` 表示值空白，供缺欄位測試）。
+  - `write(rel, text)`、`head() -> str`、`approve(record_version, exceptions, **overrides) -> Path`（寫新版核准紀錄並回傳路徑；第一個參數刻意不叫 `version`，避免與覆寫鍵 `version` 衝突而產生 `TypeError`；`overrides` 的鍵為 `version`、`spec_path`、`spec_commit`、`spec_hash`、`approved_on`、`user_quote`、`scope`，值為 `None` 表示省略該欄位、`""` 表示值空白，供缺欄位測試）。
   - `squash_into_integration(stage_head, reviewed_sha, phase: str | None = "demo-p1", trailer_gap=False) -> str`：建立整合分支、`merge --squash`、以帶 `Phase`／`Reviewed-SHA` trailer 的訊息 commit；`phase=None` 時不寫 `Phase`；`trailer_gap=True` 時在 `Phase` 與 `Reviewed-SHA` 之間插入空行。
   - `result_of(proc) -> str`：取報告中第一個 `結論：` 行。
 - `bdd-acceptance/tools/tests/fixtures/fake_runner.py`：`--scenario FILE --out DIR`。情境 JSON 欄位：`tests`（`[{classname,name,result:"pass|failure|error|skipped",message}]`，依序寫入一個 JUnit 檔）、`files`（多檔時改用 `[[tests…], …]`）、`no_junit`、`corrupt`、`mtime_offset`（秒，寫完後把檔案時間設為現在減這個值）、`copy_samples`（樣本路徑清單，用 `shutil.copyfile` 複製，不保留原時間）、`data_sources`、`exit_code`（預設：有 failure／error 為 1，否則 0）、`side_effect`（`"commit"`：在 cwd 建立新 commit；`"untracked"`：在 cwd 留下檔案）、`echo_env`（把 `AC_RUN_DIR` 與 `--out` 的值寫到指定檔）。
@@ -433,3 +433,4 @@ p2 執行者回報後、送 Codex 審查前，由整合者依 superpowers `writi
   5. 核准紀錄七個欄位都必填，缺欄位為格式錯誤；在 ACT_S02_4 下加缺欄位測試（格式契約、Task 1 Step 3）。
   - 文字修正：`.scratch/` 由本機 `.git/info/exclude` 排除，repo 沒有 `.gitignore`；核准日期改為填實際日期。前置作業 Step 1–3 標為完成。
 - v3（2026-12-05）：依使用者對 `2f79822` 的複審修訂。缺欄位測試原本用 `subTest`，腳本不存在時一個方法會產生多筆子測試失敗（使用者實測：`testsRun=1`、兩筆失敗、走 `addSubTest`），與「一個測試識別一筆結果」的 JUnit、測試清單、回放比對不相容。改為七個獨立方法，每個方法同時檢查欄位省略與值空白；Global Constraints 明定不使用 `subTest`；`approve` 的覆寫鍵名定案；斷言對照表的 ACT_S02_4 分「原案例要求」與「補充格式檢查」兩區。
+- v3.1（2026-12-05）：依使用者對 `aefea4f` 的複審修訂。`approve` 第一個參數原名 `version`，與覆寫鍵 `version` 同名，`approve("v1", [], version=None)` 會產生 `TypeError: got multiple values for argument 'version'`，版本欄位測試在呼叫被測腳本前就成為 ERROR。第一個參數改名為 `record_version`，覆寫鍵 `version` 仍表示紀錄中的版本欄位；既有位置參數呼叫不變（Task 1 輔助函式）。
