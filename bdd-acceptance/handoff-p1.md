@@ -1,6 +1,6 @@
 # 交接紀錄：bdd-acceptance-p1-ac-trace
 
-- **目前狀態**：Task 6 Step 1–5 完成（`ac_trace.py` 的 `--run` 逐筆核對、資料來源、例外、報告，`--regression` 逐案例核對），Task 7 未放行（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`d418e2a0dc6deb47e6aedf0b5f895b194e78e45d`，已推送，本機與遠端一致；測試凍結點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`）
+- **目前狀態**：Task 7 Step 1–4 完成（`ac_trace.py` 紅燈證據綁定 `bind_red_evidence` 與 `--regression` 跳過綁定），Task 8 未放行（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`838d74622974815e942fd71ddd246269412bcfe0`，已推送，本機與遠端一致；測試凍結點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`）
 - **基準起點**：`bdd-acceptance-base-v1`（`99fec75`）
 - **相關連結**：規劃書 tag `bdd-acceptance-plan-v1`（`78035e3`）｜核准紀錄 `/Users/eason/playground/workflow-records/bdd-acceptance/acceptance-approval-v1.md`｜審查紀錄：尚無
 - worktree：`/Users/eason/playground/workflow-bdd-p1`
@@ -392,3 +392,60 @@
 - 規劃書與規格不一致：規劃書「CLI」段（plan.md 第 151 行）寫 `--red-evidence` 為 `--run` 必填，但規格 ACT_S08_2 與 `test_ACT_S08_2_no_red_report` 要求沒給時結束碼 1、產出報告。整合者採規格與測試（較具體且有測試），規劃書第 151 行列為待修訂文字，下次規劃書修訂時處理。
 - 給 Task 7 的提醒：T6-2 的暫行規則（沒傳 `--red-evidence` 時每個非例外「新增」案例各記一筆致命發現；有傳時內容完全不核對）必須由 `bind_red_evidence` 取代，不得兩套並存。
 - 待使用者決定：「核准例外 + 測試指令結束碼非 0」沒有專屬測試（subagent 以一次性腳本驗過回 1），補測試需要解除測試凍結。
+
+## T7-1. 做了什麼
+- 只修改 `bdd-acceptance/tools/ac_trace.py`（+152／−11），沒有改測試、helper、fixture、清單、規格、規劃書、`junit_runner.py`。
+- 新增 `bind_red_evidence(ctx, evidence)`（回傳 `(發現清單, 綁定說明行)`）與輔助 `_git`、`_single`、`_covers`、`SHA_RE`、`TRAILER_LOG_FORMAT`。`load_red_evidence` 沿用 Task 6 版本，未更動。
+- `run()`：`--run`（非回歸）讀完紅燈報告後呼叫 `bind_red_evidence`，說明行放進 `extra["bind_notes"]`，由 `render_run_report` 在 `## 逐案例證據表` 內以 `### 紅燈證據綁定` 呈現（位於 fake／sandbox／real 分區之前）。`--regression` 不呼叫綁定。
+- **Task 6 暫行規則已移除**：`run()` 中原「沒傳 `--red-evidence` 時每個非例外新增案例各記一筆致命發現」的區塊（`red-evidence-missing` 暫行段）已刪除；現在沒傳 `--red-evidence` 時由 `bind_red_evidence` 對每個需要證據的測試記「找不到紅燈紀錄（紅燈證據缺漏：沒有提供 --red-evidence）」。兩套並存的情況不存在。
+
+## T7-2. 已做的決定（含規劃書沒寫到、自行決定的細節）
+- 需要證據的測試 = 行為狀態「新增」且不在核准例外的案例，在測試清單中的每個不重複測試識別。比對以「報告 `cases[案例 ID]` 內有 `test` 等於該識別」判定。
+- 發現訊息分三類（都含案例 ID 與「紅燈證據」或「找不到紅燈紀錄」）：沒有任何紅燈報告含此測試（`找不到紅燈紀錄`）；有報告含此測試但規格雜湊都與核准紀錄不符（`找不到有效的紅燈紀錄`，列出雜湊）；證據區塊 `head` 不是 40／64 碼十六進位（`red-evidence-invalid`）。同一測試被多份報告涵蓋時取第一份規格雜湊相符者。
+- 以紅燈 commit `R`（證據 `head`）分組核對，一組內所有案例共用結果；失敗時**每個案例各一筆**發現，行內含案例 ID、「紅燈證據」與原因。
+- `R` 是 `HEAD` 祖先：列 `git diff --stat R HEAD -- <這組測試的原始檔>`，放進綁定說明（沒有差異寫「無差異」），不判定失敗。
+- `R` 不是祖先（或 `R` 在本機找不到）：掃 `git log --format=<規劃書格式> HEAD`。只有「有 Reviewed-SHA trailer 值」的 commit 才視為候選的 squash commit；沒有 Reviewed-SHA 的 commit 靜默略過。每個候選依序檢查：`Phase` 剛好一個非空值（否則記原因）；`Reviewed-SHA` 剛好一個且為有效 SHA；`Reviewed-SHA` 的 commit 存在（`cat-file -e <SHA>^{commit}`，否則記「<完整 SHA> 找不到（該 commit 已不存在）」）；`R` 存在；`R` 是它的祖先（不是就略過該候選，不記原因）；`R` 自己有唯一 `Phase` 且等於 squash commit 的 `Phase`。第一個全部成立的候選即採用，再 `git diff --quiet <Reviewed-SHA> HEAD -- <原始檔>`：相同則在說明列出 squash commit、`Phase`、`Reviewed-SHA`；不同則失敗並以 `git diff --name-only` 列出差異檔（行內含「差異」）。沒有候選成立則失敗，原因彙總成一行。採用第一個成立的候選後不再往後找（即使該候選的差異檢查失敗）。
+- git 呼叫一律走新的 `_git`（回傳結束碼、stdout、stderr，`OSError` 轉成結束碼 127），並加全域 `--literal-pathspecs`；SHA 傳給 git 前先以正則驗證，避免 trailer 值被當成 git 選項。stderr 不會出現 Traceback。
+- 證據表的「紅燈證據」欄改為只採用規格雜湊相符、且涵蓋該案例**每個**測試的第一份紅燈報告，否則寫「紅燈證據：無（沒有規格雜湊相符、且涵蓋此案例每個測試的紅燈報告）」（T6-5 要求一併調整語意）。
+- 沒給 `--red-evidence` 仍是結束碼 1 並產出報告（規格 ACT_S08_2；規劃書第 151 行「必填」文字待修訂，未動規劃書）。`--red-evidence` 檔案不存在仍是使用錯誤（2）；區塊格式錯誤仍是 `red-evidence-invalid` 致命發現。
+- 檔頭 docstring 的「尚未實作」說明已更新。
+
+## T7-3. 已驗證
+- 以下 Python 全部帶 `PYTHONDONTWRITEBYTECODE=1`；開發中檢查，不是正式證據。
+- Step 1（實作前）：`test_red_binding.py` Ran 14、`FAILED (failures=10)`；`test_exceptions.py` Ran 4、`FAILED (failures=1)`；與預期（S08 10 個、S09_3 1 個）相同；工作目錄乾淨。
+- 實作後：`test_red_binding.py` Ran 14 OK；`test_exceptions.py` Ran 4 OK；`test_report.py` Ran 4 OK。
+- 完整套件 `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -v bdd-acceptance/tools/tests`：`Ran 89 tests`、`OK`；`... ok` 89 行、FAIL／ERROR 0。
+- 對真實規格 `--coverage-only`（指令見 T4-3）：結束碼 0。
+- commit 前 `git status --porcelain --untracked-files=all` 只有 `ac_trace.py`；commit 與推送後為空；`git ls-remote` 頂端 = 本機 HEAD `838d74622974815e942fd71ddd246269412bcfe0`；`git interpret-trailers --parse` 讀到 `Refs`、`Phase`、`Co-Authored-By` 三行；`git diff d418e2a..HEAD --stat` 只有 `ac_trace.py`（152 insertions、11 deletions）。
+
+## T7-4. 未驗證
+- Windows 未測（`--literal-pathspecs`、路徑分隔符、`%x1e` 格式化在 Windows git 的行為）。
+- 沒有專屬測試的路徑：證據區塊 `head` 格式不正確、`R` 自己沒有 `Phase`、`git log`／`merge-base` 本身失敗、多份紅燈報告分屬不同 `R`、同一 squash 歷史有多個候選 commit、`R` 在本機不存在但 `Reviewed-SHA` 存在。僅憑程式閱讀。
+- 真實規格的完整 `--run`（53 案例，含真實紅燈報告綁定）沒有跑，留給 Task 8。
+- 綁定的核對只針對「新增且非例外」案例；「既有」案例即使有證據也不核對。
+
+## T7-5. 給 Task 8 的注意事項
+- 事後回放的紅燈報告（`run_type` 為事後回放）與當時執行報告都走同一個綁定；綁定只看 `head`、`spec_hash`、`cases`，不看 `run_type`。
+- 回放時 `head` 是回放當下的 HEAD；若回放在紅燈 commit `T` 上執行，之後 p1 分支頂端的 `T` 是祖先，會走「祖先」路徑並列 `git diff --stat T HEAD -- <測試檔>`（測試凍結後預期無差異）。
+- `--run` 的完整驗收必須先讓 `git status --porcelain --untracked-files=all` 為空；Task 8 不得在工作目錄留下 `__pycache__`（所有 Python 都要帶 `PYTHONDONTWRITEBYTECODE=1`）。
+- 綁定說明（`### 紅燈證據綁定`）是 `## 逐案例證據表` 的子段，審查時請核對其中的 `git diff --stat` 是否空白或只含預期檔案。
+
+## T7-6. 試跑觀察
+- 草案 5.1 的 commit 與 `git commit -F <git 目錄內訊息檔>` 照抄可用；無卡點。
+- 工具提醒：Bash 工具的 shell 是 zsh，`PIPESTATUS` 要寫 `pipestatus`；一次 `$?` 沒取到，已改為獨立重跑取得結束碼 0。
+- 規劃書與測試不一致仍是第 151 行「必填」（見 T6-6、T6-7），未處理。
+- worktree 沿用，無環境準備；完整套件約 54 秒。
+
+
+## T7-0. Task 6 審查結果（使用者，2026-12-06）
+- 審查結論：通過（僅適用 Task 6，不代表 p1 驗收完成）。基準 SHA `99fec75a4778960cb783265ef6704702a56b56a7`，受審 SHA `d418e2a0dc6deb47e6aedf0b5f895b194e78e45d`。
+- 審查者隔離副本重跑 89 測：78 通過、11 失敗（S08 10 個與 ACT_S09_3，屬 Task 7）、0 錯誤；補驗「核准例外＋指令結束碼 1」完整與回歸執行都回 1、不通過；真實規格 `--coverage-only` 回 0。
+- 同意缺少 `--red-evidence` 時回 1 並產出報告；規劃書第 151 行仍須修正文義。
+- 放行 Task 7 Step 1–4：以正式綁定取代暫行規則，逐測試核對證據、規格雜湊與 commit 關係，全部測試通過後送審，停在 Task 8 前。維持測試凍結，本輪不新增永久測試。
+- 仍未驗證：Windows、T6-4 其餘未覆蓋情況、真實規格完整 `--run`。
+
+## T7-7. 整合者核對（2026-12-06）
+- 整合者重跑：`HEAD` 與 `origin` 皆為 `838d74622974815e942fd71ddd246269412bcfe0`，工作目錄乾淨；`git diff d418e2a..HEAD --stat` 只有 `ac_trace.py`（+152／−11）；`0b6ec79..HEAD` 對測試目錄、清單、規格無差異，測試仍凍結；trailer `Refs`／`Phase`／`Co-Authored-By` 三行可解析；腳本沒有設定 `sys.dont_write_bytecode`。
+- `PYTHONDONTWRITEBYTECODE=1` 下完整套件 Ran 89、OK（0 FAIL、0 ERROR）；真實規格 `--coverage-only` 結束碼 0；執行後工作目錄乾淨。這些仍是開發中檢查，正式證據待 Task 8。
+- 暫行規則已移除：`run()` 改呼叫 `bind_red_evidence`（第 1068 行）；剩下的 `red-evidence-missing` 發現位於 `bind_red_evidence` 內（第 558、562 行），屬正式判定，不是 Task 6 的暫行區塊。
+- 整合者閱讀程式時注意到、未有測試覆蓋的行為：同一測試有多份規格雜湊相符的紅燈報告時，只取第一份（`valid[0]`）的 `head`；紅燈 commit 在本機不存在時不直接判定失敗，而是繼續嘗試 trailer 追溯（追溯要求它是 `Reviewed-SHA` 的祖先，所以實際上仍會失敗）。送審時請一併檢視。
