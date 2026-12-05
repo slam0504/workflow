@@ -1,0 +1,1672 @@
+PYTHONDONTWRITEBYTECODE=1
+記錄時間：2026-12-05T16:54:31Z
+HEAD：0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f
+git status --porcelain --untracked-files=all（應為空）：
+python3：Python 3.15.2
+開始：2026-12-05T16:54:31Z
+test_ACT_S02_1_all_match (test_coverage.CoverageOnlyTests.test_ACT_S02_1_all_match) ... FAIL
+test_ACT_S02_1_crlf_inputs_parse_same (test_coverage.CoverageOnlyTests.test_ACT_S02_1_crlf_inputs_parse_same) ... FAIL
+test_ACT_S02_2_case_without_manifest_row (test_coverage.CoverageOnlyTests.test_ACT_S02_2_case_without_manifest_row) ... FAIL
+test_ACT_S02_3_name_not_in_source (test_coverage.CoverageOnlyTests.test_ACT_S02_3_name_not_in_source) ... FAIL
+test_ACT_S02_3_source_file_missing (test_coverage.CoverageOnlyTests.test_ACT_S02_3_source_file_missing) ... FAIL
+test_ACT_S02_4_approval_missing_approved_on (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_approved_on) ... FAIL
+test_ACT_S02_4_approval_missing_scope (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_scope) ... FAIL
+test_ACT_S02_4_approval_missing_spec_commit (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_spec_commit) ... FAIL
+test_ACT_S02_4_approval_missing_spec_hash (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_spec_hash) ... FAIL
+test_ACT_S02_4_approval_missing_spec_path (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_spec_path) ... FAIL
+test_ACT_S02_4_approval_missing_user_quote (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_user_quote) ... FAIL
+test_ACT_S02_4_approval_missing_version (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_version) ... FAIL
+test_ACT_S02_4_spec_changed_after_approval (test_coverage.CoverageOnlyTests.test_ACT_S02_4_spec_changed_after_approval) ... FAIL
+test_ACT_S02_5_orphan_id_in_manifest (test_coverage.CoverageOnlyTests.test_ACT_S02_5_orphan_id_in_manifest) ... FAIL
+test_ACT_S02_6_read_only_without_report (test_coverage.CoverageOnlyTests.test_ACT_S02_6_read_only_without_report) ... FAIL
+test_ACT_S09_1_deferred_case_without_test_or_red (test_exceptions.ExceptionTests.test_ACT_S09_1_deferred_case_without_test_or_red) ... FAIL
+test_ACT_S09_2_exception_case_test_fails (test_exceptions.ExceptionTests.test_ACT_S09_2_exception_case_test_fails) ... FAIL
+test_ACT_S09_3_exception_revoked_in_new_version (test_exceptions.ExceptionTests.test_ACT_S09_3_exception_revoked_in_new_version) ... FAIL
+test_ACT_S09_4_exception_case_skipped (test_exceptions.ExceptionTests.test_ACT_S09_4_exception_case_skipped) ... FAIL
+test_ACT_S11_1_pytest_sample (test_formats.FormatTests.test_ACT_S11_1_pytest_sample) ... FAIL
+test_ACT_S11_2_phpunit_sample_nested_testsuite (test_formats.FormatTests.test_ACT_S11_2_phpunit_sample_nested_testsuite) ... FAIL
+test_ACT_S11_3_jest_sample (test_formats.FormatTests.test_ACT_S11_3_jest_sample) ... FAIL
+test_ACT_S11_4_go_sample (test_formats.FormatTests.test_ACT_S11_4_go_sample) ... FAIL
+test_ACT_S01_1_mixed_results_written_to_junit (test_junit_runner.JunitRunnerTests.test_ACT_S01_1_mixed_results_written_to_junit) ... FAIL
+test_ACT_S01_2_exit_code_nonzero_on_error_only (test_junit_runner.JunitRunnerTests.test_ACT_S01_2_exit_code_nonzero_on_error_only) ... FAIL
+test_ACT_S01_2_exit_code_nonzero_on_failure (test_junit_runner.JunitRunnerTests.test_ACT_S01_2_exit_code_nonzero_on_failure) ... FAIL
+test_ACT_S01_2_exit_code_nonzero_on_failure_only (test_junit_runner.JunitRunnerTests.test_ACT_S01_2_exit_code_nonzero_on_failure_only) ... FAIL
+test_ACT_S01_2_exit_code_zero_when_all_pass (test_junit_runner.JunitRunnerTests.test_ACT_S01_2_exit_code_zero_when_all_pass) ... FAIL
+test_ACT_S01_2_exit_code_zero_when_all_skipped (test_junit_runner.JunitRunnerTests.test_ACT_S01_2_exit_code_zero_when_all_skipped) ... FAIL
+test_ACT_S07_1_all_selected_fail (test_red.RedModeTests.test_ACT_S07_1_all_selected_fail) ... FAIL
+test_ACT_S07_1_error_result_counts_as_red (test_red.RedModeTests.test_ACT_S07_1_error_result_counts_as_red) ... FAIL
+test_ACT_S07_1_in_repo_run_type (test_red.RedModeTests.test_ACT_S07_1_in_repo_run_type) ... FAIL
+test_ACT_S07_2_one_test_not_executed (test_red.RedModeTests.test_ACT_S07_2_one_test_not_executed) ... FAIL
+test_ACT_S07_2_one_test_passes (test_red.RedModeTests.test_ACT_S07_2_one_test_passes) ... FAIL
+test_ACT_S07_2_one_test_skipped (test_red.RedModeTests.test_ACT_S07_2_one_test_skipped) ... FAIL
+test_ACT_S07_3_other_cases_without_tests (test_red.RedModeTests.test_ACT_S07_3_other_cases_without_tests) ... FAIL
+test_ACT_S07_4_selected_case_has_no_manifest_row (test_red.RedModeTests.test_ACT_S07_4_selected_case_has_no_manifest_row) ... FAIL
+test_ACT_S07_5_replay_records_external_tools (test_red.RedModeTests.test_ACT_S07_5_replay_records_external_tools) ... FAIL
+test_ACT_S08_1_stage_ancestor_with_test_diff (test_red_binding.RedBindingTests.test_ACT_S08_1_stage_ancestor_with_test_diff) ... FAIL
+test_ACT_S08_2_no_red_report (test_red_binding.RedBindingTests.test_ACT_S08_2_no_red_report) ... FAIL
+test_ACT_S08_2_red_spec_hash_differs (test_red_binding.RedBindingTests.test_ACT_S08_2_red_spec_hash_differs) ... FAIL
+test_ACT_S08_3_test_added_after_red (test_red_binding.RedBindingTests.test_ACT_S08_3_test_added_after_red) ... FAIL
+test_ACT_S08_4_integration_traced_through_squash (test_red_binding.RedBindingTests.test_ACT_S08_4_integration_traced_through_squash) ... FAIL
+test_ACT_S08_5_integration_test_file_changed (test_red_binding.RedBindingTests.test_ACT_S08_5_integration_test_file_changed) ... FAIL
+test_ACT_S08_6_no_trailer (test_red_binding.RedBindingTests.test_ACT_S08_6_no_trailer) ... FAIL
+test_ACT_S08_6_phase_mismatch (test_red_binding.RedBindingTests.test_ACT_S08_6_phase_mismatch) ... FAIL
+test_ACT_S08_6_phase_missing (test_red_binding.RedBindingTests.test_ACT_S08_6_phase_missing) ... FAIL
+test_ACT_S08_6_reviewed_sha_after_blank_line (test_red_binding.RedBindingTests.test_ACT_S08_6_reviewed_sha_after_blank_line) ... FAIL
+test_ACT_S08_6_reviewed_sha_object_missing (test_red_binding.RedBindingTests.test_ACT_S08_6_reviewed_sha_object_missing) ... FAIL
+test_ACT_S08_6_trailer_after_blank_line (test_red_binding.RedBindingTests.test_ACT_S08_6_trailer_after_blank_line) ... FAIL
+test_ACT_S08_7_regression_other_rules_apply (test_red_binding.RedBindingTests.test_ACT_S08_7_regression_other_rules_apply) ... FAIL
+test_ACT_S08_7_regression_skips_red_evidence (test_red_binding.RedBindingTests.test_ACT_S08_7_regression_skips_red_evidence) ... FAIL
+test_ACT_S10_1_evidence_table_with_ac_assert (test_report.ReportTests.test_ACT_S10_1_evidence_table_with_ac_assert) ... FAIL
+test_ACT_S10_2_no_ac_assert_marker (test_report.ReportTests.test_ACT_S10_2_no_ac_assert_marker) ... FAIL
+test_ACT_S10_3_non_utf8_console (test_report.ReportTests.test_ACT_S10_3_non_utf8_console) ... FAIL
+test_ACT_S10_3_report_file_equals_stdout (test_report.ReportTests.test_ACT_S10_3_report_file_equals_stdout) ... FAIL
+test_ACT_S06_1_declarations_match_plan (test_run_matching.DataSourceTests.test_ACT_S06_1_declarations_match_plan) ... FAIL
+test_ACT_S06_2_declared_mode_differs_from_plan (test_run_matching.DataSourceTests.test_ACT_S06_2_declared_mode_differs_from_plan) ... FAIL
+test_ACT_S06_3_sandbox_plan_declared_fake (test_run_matching.DataSourceTests.test_ACT_S06_3_sandbox_plan_declared_fake) ... FAIL
+test_ACT_S06_3_sandbox_plan_without_declaration (test_run_matching.DataSourceTests.test_ACT_S06_3_sandbox_plan_without_declaration) ... FAIL
+test_ACT_S06_4_fake_plan_without_declaration (test_run_matching.DataSourceTests.test_ACT_S06_4_fake_plan_without_declaration) ... FAIL
+test_ACT_S05_10_orphan_id_in_manifest (test_run_matching.MatchingTests.test_ACT_S05_10_orphan_id_in_manifest) ... FAIL
+test_ACT_S05_1_full_pass_report_sections (test_run_matching.MatchingTests.test_ACT_S05_1_full_pass_report_sections) ... FAIL
+test_ACT_S05_2_all_skipped (test_run_matching.MatchingTests.test_ACT_S05_2_all_skipped) ... FAIL
+test_ACT_S05_3_test_not_in_results (test_run_matching.MatchingTests.test_ACT_S05_3_test_not_in_results) ... FAIL
+test_ACT_S05_4_one_of_two_tests_missing (test_run_matching.MatchingTests.test_ACT_S05_4_one_of_two_tests_missing) ... FAIL
+test_ACT_S05_5_unregistered_test (test_run_matching.MatchingTests.test_ACT_S05_5_unregistered_test) ... FAIL
+test_ACT_S05_6_capital_test_prefix_matches (test_run_matching.MatchingTests.test_ACT_S05_6_capital_test_prefix_matches) ... FAIL
+test_ACT_S05_6_id_does_not_match_longer_id (test_run_matching.MatchingTests.test_ACT_S05_6_id_does_not_match_longer_id) ... FAIL
+test_ACT_S05_6_id_followed_by_words_matches (test_run_matching.MatchingTests.test_ACT_S05_6_id_followed_by_words_matches) ... FAIL
+test_ACT_S05_6_lowercase_test_prefix_matches (test_run_matching.MatchingTests.test_ACT_S05_6_lowercase_test_prefix_matches) ... FAIL
+test_ACT_S05_6_x_prefix_not_matched (test_run_matching.MatchingTests.test_ACT_S05_6_x_prefix_not_matched) ... FAIL
+test_ACT_S05_7_command_exit_code_nonzero (test_run_matching.MatchingTests.test_ACT_S05_7_command_exit_code_nonzero) ... FAIL
+test_ACT_S05_8_skip_reasons (test_run_matching.MatchingTests.test_ACT_S05_8_skip_reasons) ... FAIL
+test_ACT_S05_9_spec_modified_after_approval (test_run_matching.MatchingTests.test_ACT_S05_9_spec_modified_after_approval) ... FAIL
+test_ACT_S04_1_uncommitted_modification (test_run_source.IntegrityTests.test_ACT_S04_1_uncommitted_modification) ... FAIL
+test_ACT_S04_1_untracked_file (test_run_source.IntegrityTests.test_ACT_S04_1_untracked_file) ... FAIL
+test_ACT_S04_2_commit_created_during_run (test_run_source.IntegrityTests.test_ACT_S04_2_commit_created_during_run) ... FAIL
+test_ACT_S04_2_file_left_in_worktree (test_run_source.IntegrityTests.test_ACT_S04_2_file_left_in_worktree) ... FAIL
+test_ACT_S04_3_execution_info_in_report (test_run_source.IntegrityTests.test_ACT_S04_3_execution_info_in_report) ... FAIL
+test_ACT_S03_1_junit_dir_with_space_in_path (test_run_source.RunSourceTests.test_ACT_S03_1_junit_dir_with_space_in_path) ... FAIL
+test_ACT_S03_1_run_dir_created_and_exposed (test_run_source.RunSourceTests.test_ACT_S03_1_run_dir_created_and_exposed) ... FAIL
+test_ACT_S03_2_no_junit_file (test_run_source.RunSourceTests.test_ACT_S03_2_no_junit_file) ... FAIL
+test_ACT_S03_3_corrupt_junit (test_run_source.RunSourceTests.test_ACT_S03_3_corrupt_junit) ... FAIL
+test_ACT_S03_4_duplicate_across_files (test_run_source.RunSourceTests.test_ACT_S03_4_duplicate_across_files) ... FAIL
+test_ACT_S03_4_duplicate_in_one_file (test_run_source.RunSourceTests.test_ACT_S03_4_duplicate_in_one_file) ... FAIL
+test_ACT_S03_4_multiple_files_merged (test_run_source.RunSourceTests.test_ACT_S03_4_multiple_files_merged) ... FAIL
+test_ACT_S03_5_one_second_early_accepted (test_run_source.RunSourceTests.test_ACT_S03_5_one_second_early_accepted) ... FAIL
+test_ACT_S03_5_three_seconds_early_rejected (test_run_source.RunSourceTests.test_ACT_S03_5_three_seconds_early_rejected) ... FAIL
+
+======================================================================
+FAIL: test_ACT_S02_1_all_match (test_coverage.CoverageOnlyTests.test_ACT_S02_1_all_match)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 36, in test_ACT_S02_1_all_match
+    proc = fx.ac("--coverage-only")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_1_crlf_inputs_parse_same (test_coverage.CoverageOnlyTests.test_ACT_S02_1_crlf_inputs_parse_same)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 47, in test_ACT_S02_1_crlf_inputs_parse_same
+    lf = fx.ac("--coverage-only")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_2_case_without_manifest_row (test_coverage.CoverageOnlyTests.test_ACT_S02_2_case_without_manifest_row)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 62, in test_ACT_S02_2_case_without_manifest_row
+    proc = fx.ac("--coverage-only")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_3_name_not_in_source (test_coverage.CoverageOnlyTests.test_ACT_S02_3_name_not_in_source)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 85, in test_ACT_S02_3_name_not_in_source
+    proc = fx.ac("--coverage-only")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_3_source_file_missing (test_coverage.CoverageOnlyTests.test_ACT_S02_3_source_file_missing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 73, in test_ACT_S02_3_source_file_missing
+    proc = fx.ac("--coverage-only")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_4_approval_missing_approved_on (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_approved_on)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 139, in test_ACT_S02_4_approval_missing_approved_on
+    self._check_missing_field("approved_on")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 113, in _check_missing_field
+    proc = fx.ac("--coverage-only", "--approval", approval)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_4_approval_missing_scope (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_scope)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 147, in test_ACT_S02_4_approval_missing_scope
+    self._check_missing_field("scope")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 113, in _check_missing_field
+    proc = fx.ac("--coverage-only", "--approval", approval)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_4_approval_missing_spec_commit (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_spec_commit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 131, in test_ACT_S02_4_approval_missing_spec_commit
+    self._check_missing_field("spec_commit")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 113, in _check_missing_field
+    proc = fx.ac("--coverage-only", "--approval", approval)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_4_approval_missing_spec_hash (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_spec_hash)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 135, in test_ACT_S02_4_approval_missing_spec_hash
+    self._check_missing_field("spec_hash")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 113, in _check_missing_field
+    proc = fx.ac("--coverage-only", "--approval", approval)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_4_approval_missing_spec_path (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_spec_path)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 127, in test_ACT_S02_4_approval_missing_spec_path
+    self._check_missing_field("spec_path")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 113, in _check_missing_field
+    proc = fx.ac("--coverage-only", "--approval", approval)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_4_approval_missing_user_quote (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_user_quote)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 143, in test_ACT_S02_4_approval_missing_user_quote
+    self._check_missing_field("user_quote")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 113, in _check_missing_field
+    proc = fx.ac("--coverage-only", "--approval", approval)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_4_approval_missing_version (test_coverage.CoverageOnlyTests.test_ACT_S02_4_approval_missing_version)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 123, in test_ACT_S02_4_approval_missing_version
+    self._check_missing_field("version")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 113, in _check_missing_field
+    proc = fx.ac("--coverage-only", "--approval", approval)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_4_spec_changed_after_approval (test_coverage.CoverageOnlyTests.test_ACT_S02_4_spec_changed_after_approval)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 100, in test_ACT_S02_4_spec_changed_after_approval
+    proc = fx.ac("--coverage-only")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_5_orphan_id_in_manifest (test_coverage.CoverageOnlyTests.test_ACT_S02_5_orphan_id_in_manifest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 153, in test_ACT_S02_5_orphan_id_in_manifest
+    proc = fx.ac("--coverage-only")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S02_6_read_only_without_report (test_coverage.CoverageOnlyTests.test_ACT_S02_6_read_only_without_report)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_coverage.py", line 163, in test_ACT_S02_6_read_only_without_report
+    proc = fx.ac("--coverage-only")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S09_1_deferred_case_without_test_or_red (test_exceptions.ExceptionTests.test_ACT_S09_1_deferred_case_without_test_or_red)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_exceptions.py", line 34, in test_ACT_S09_1_deferred_case_without_test_or_red
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_exceptions.py", line 19, in ready
+    red, _, _ = stage_with_red(fx, ["INV_S01_1"])
+                ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S09_2_exception_case_test_fails (test_exceptions.ExceptionTests.test_ACT_S09_2_exception_case_test_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_exceptions.py", line 44, in test_ACT_S09_2_exception_case_test_fails
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_exceptions.py", line 19, in ready
+    red, _, _ = stage_with_red(fx, ["INV_S01_1"])
+                ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S09_3_exception_revoked_in_new_version (test_exceptions.ExceptionTests.test_ACT_S09_3_exception_revoked_in_new_version)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_exceptions.py", line 51, in test_ACT_S09_3_exception_revoked_in_new_version
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_exceptions.py", line 19, in ready
+    red, _, _ = stage_with_red(fx, ["INV_S01_1"])
+                ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S09_4_exception_case_skipped (test_exceptions.ExceptionTests.test_ACT_S09_4_exception_case_skipped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_exceptions.py", line 60, in test_ACT_S09_4_exception_case_skipped
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_exceptions.py", line 19, in ready
+    red, _, _ = stage_with_red(fx, ["INV_S01_1"])
+                ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S11_1_pytest_sample (test_formats.FormatTests.test_ACT_S11_1_pytest_sample)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_formats.py", line 55, in test_ACT_S11_1_pytest_sample
+    self.check_sample("pytest.xml")
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_formats.py", line 36, in check_sample
+    proc = fx.ac("--run", "--regression", "--cmd", cmd)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S11_2_phpunit_sample_nested_testsuite (test_formats.FormatTests.test_ACT_S11_2_phpunit_sample_nested_testsuite)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_formats.py", line 59, in test_ACT_S11_2_phpunit_sample_nested_testsuite
+    self.check_sample("phpunit.xml")
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_formats.py", line 36, in check_sample
+    proc = fx.ac("--run", "--regression", "--cmd", cmd)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S11_3_jest_sample (test_formats.FormatTests.test_ACT_S11_3_jest_sample)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_formats.py", line 63, in test_ACT_S11_3_jest_sample
+    self.check_sample("jest.xml")
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_formats.py", line 36, in check_sample
+    proc = fx.ac("--run", "--regression", "--cmd", cmd)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S11_4_go_sample (test_formats.FormatTests.test_ACT_S11_4_go_sample)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_formats.py", line 67, in test_ACT_S11_4_go_sample
+    self.check_sample("go.xml")
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_formats.py", line 36, in check_sample
+    proc = fx.ac("--run", "--regression", "--cmd", cmd)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S01_1_mixed_results_written_to_junit (test_junit_runner.JunitRunnerTests.test_ACT_S01_1_mixed_results_written_to_junit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 24, in test_ACT_S01_1_mixed_results_written_to_junit
+    proc, out = self.run_runner("sample_mixed.py")
+                ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 13, in run_runner
+    proc = run_cli(self, JUNIT_RUNNER,
+                   ["--out", out, "--pattern", pattern, SAMPLE_SUITE], cwd=helpers.TESTS_DIR)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/junit_runner.py
+
+======================================================================
+FAIL: test_ACT_S01_2_exit_code_nonzero_on_error_only (test_junit_runner.JunitRunnerTests.test_ACT_S01_2_exit_code_nonzero_on_error_only)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 73, in test_ACT_S01_2_exit_code_nonzero_on_error_only
+    proc = self._check_exit_nonzero_only("sample_error_only.py", "error", "failure")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 58, in _check_exit_nonzero_only
+    proc, out = self.run_runner(pattern)
+                ~~~~~~~~~~~~~~~^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 13, in run_runner
+    proc = run_cli(self, JUNIT_RUNNER,
+                   ["--out", out, "--pattern", pattern, SAMPLE_SUITE], cwd=helpers.TESTS_DIR)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/junit_runner.py
+
+======================================================================
+FAIL: test_ACT_S01_2_exit_code_nonzero_on_failure (test_junit_runner.JunitRunnerTests.test_ACT_S01_2_exit_code_nonzero_on_failure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 50, in test_ACT_S01_2_exit_code_nonzero_on_failure
+    proc, out = self.run_runner("sample_mixed.py")
+                ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 13, in run_runner
+    proc = run_cli(self, JUNIT_RUNNER,
+                   ["--out", out, "--pattern", pattern, SAMPLE_SUITE], cwd=helpers.TESTS_DIR)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/junit_runner.py
+
+======================================================================
+FAIL: test_ACT_S01_2_exit_code_nonzero_on_failure_only (test_junit_runner.JunitRunnerTests.test_ACT_S01_2_exit_code_nonzero_on_failure_only)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 68, in test_ACT_S01_2_exit_code_nonzero_on_failure_only
+    proc = self._check_exit_nonzero_only("sample_fail_only.py", "failure", "error")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 58, in _check_exit_nonzero_only
+    proc, out = self.run_runner(pattern)
+                ~~~~~~~~~~~~~~~^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 13, in run_runner
+    proc = run_cli(self, JUNIT_RUNNER,
+                   ["--out", out, "--pattern", pattern, SAMPLE_SUITE], cwd=helpers.TESTS_DIR)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/junit_runner.py
+
+======================================================================
+FAIL: test_ACT_S01_2_exit_code_zero_when_all_pass (test_junit_runner.JunitRunnerTests.test_ACT_S01_2_exit_code_zero_when_all_pass)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 78, in test_ACT_S01_2_exit_code_zero_when_all_pass
+    proc, out = self.run_runner("sample_pass.py")
+                ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 13, in run_runner
+    proc = run_cli(self, JUNIT_RUNNER,
+                   ["--out", out, "--pattern", pattern, SAMPLE_SUITE], cwd=helpers.TESTS_DIR)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/junit_runner.py
+
+======================================================================
+FAIL: test_ACT_S01_2_exit_code_zero_when_all_skipped (test_junit_runner.JunitRunnerTests.test_ACT_S01_2_exit_code_zero_when_all_skipped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 85, in test_ACT_S01_2_exit_code_zero_when_all_skipped
+    proc, out = self.run_runner("sample_skip.py")
+                ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_junit_runner.py", line 13, in run_runner
+    proc = run_cli(self, JUNIT_RUNNER,
+                   ["--out", out, "--pattern", pattern, SAMPLE_SUITE], cwd=helpers.TESTS_DIR)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/junit_runner.py
+
+======================================================================
+FAIL: test_ACT_S07_1_all_selected_fail (test_red.RedModeTests.test_ACT_S07_1_all_selected_fail)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 44, in test_ACT_S07_1_all_selected_fail
+    pre = fx.ac("--coverage-only")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S07_1_error_result_counts_as_red (test_red.RedModeTests.test_ACT_S07_1_error_result_counts_as_red)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 79, in test_ACT_S07_1_error_result_counts_as_red
+    proc = red(fx, ["INV_S01_1"], scenario_tests(MANIFEST[:1], "error", "匯入階段的錯誤"))
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 27, in red
+    return fx.ac(*args)
+           ~~~~~^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S07_1_in_repo_run_type (test_red.RedModeTests.test_ACT_S07_1_in_repo_run_type)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 157, in test_ACT_S07_1_in_repo_run_type
+    pre = fx.ac("--coverage-only")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S07_2_one_test_not_executed (test_red.RedModeTests.test_ACT_S07_2_one_test_not_executed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 101, in test_ACT_S07_2_one_test_not_executed
+    proc = red(fx, ["INV_S01_1"], mixed(TWO_TESTS[:1], ["failure"]))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 27, in red
+    return fx.ac(*args)
+           ~~~~~^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S07_2_one_test_passes (test_red.RedModeTests.test_ACT_S07_2_one_test_passes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 87, in test_ACT_S07_2_one_test_passes
+    proc = red(fx, ["INV_S01_1"], mixed(TWO_TESTS, ["failure", "pass"]))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 27, in red
+    return fx.ac(*args)
+           ~~~~~^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S07_2_one_test_skipped (test_red.RedModeTests.test_ACT_S07_2_one_test_skipped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 94, in test_ACT_S07_2_one_test_skipped
+    proc = red(fx, ["INV_S01_1"], mixed(TWO_TESTS, ["failure", "skipped"]))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 27, in red
+    return fx.ac(*args)
+           ~~~~~^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S07_3_other_cases_without_tests (test_red.RedModeTests.test_ACT_S07_3_other_cases_without_tests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 109, in test_ACT_S07_3_other_cases_without_tests
+    proc = red(fx, ["INV_S01_1"], scenario_tests(MANIFEST[:1], "failure", "尚未實作"))
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 27, in red
+    return fx.ac(*args)
+           ~~~~~^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S07_4_selected_case_has_no_manifest_row (test_red.RedModeTests.test_ACT_S07_4_selected_case_has_no_manifest_row)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 116, in test_ACT_S07_4_selected_case_has_no_manifest_row
+    proc = red(fx, ["INV_S01_2"], scenario_tests(MANIFEST[:1], "failure", "尚未實作"))
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 27, in red
+    return fx.ac(*args)
+           ~~~~~^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S07_5_replay_records_external_tools (test_red.RedModeTests.test_ACT_S07_5_replay_records_external_tools)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 126, in test_ACT_S07_5_replay_records_external_tools
+    first = red(fx, ["INV_S01_1"], tests)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red.py", line 27, in red
+    return fx.ac(*args)
+           ~~~~~^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_1_stage_ancestor_with_test_diff (test_red_binding.RedBindingTests.test_ACT_S08_1_stage_ancestor_with_test_diff)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 29, in test_ACT_S08_1_stage_ancestor_with_test_diff
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_2_no_red_report (test_red_binding.RedBindingTests.test_ACT_S08_2_no_red_report)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 43, in test_ACT_S08_2_no_red_report
+    stage_with_red(fx)
+    ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_2_red_spec_hash_differs (test_red_binding.RedBindingTests.test_ACT_S08_2_red_spec_hash_differs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 52, in test_ACT_S08_2_red_spec_hash_differs
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_3_test_added_after_red (test_red_binding.RedBindingTests.test_ACT_S08_3_test_added_after_red)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 64, in test_ACT_S08_3_test_added_after_red
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_4_integration_traced_through_squash (test_red_binding.RedBindingTests.test_ACT_S08_4_integration_traced_through_squash)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 77, in test_ACT_S08_4_integration_traced_through_squash
+    red, _ = integration_run(fx)
+             ~~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 20, in integration_run
+    red, _, stage_head = stage_with_red(fx)
+                         ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_5_integration_test_file_changed (test_red_binding.RedBindingTests.test_ACT_S08_5_integration_test_file_changed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 86, in test_ACT_S08_5_integration_test_file_changed
+    red, _ = integration_run(fx)
+             ~~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 20, in integration_run
+    red, _, stage_head = stage_with_red(fx)
+                         ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_6_no_trailer (test_red_binding.RedBindingTests.test_ACT_S08_6_no_trailer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 106, in test_ACT_S08_6_no_trailer
+    red, _ = integration_run(fx, with_trailers=False)
+             ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 20, in integration_run
+    red, _, stage_head = stage_with_red(fx)
+                         ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_6_phase_mismatch (test_red_binding.RedBindingTests.test_ACT_S08_6_phase_mismatch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 138, in test_ACT_S08_6_phase_mismatch
+    red, _ = integration_run(fx, phase="demo-p2")
+             ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 20, in integration_run
+    red, _, stage_head = stage_with_red(fx)
+                         ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_6_phase_missing (test_red_binding.RedBindingTests.test_ACT_S08_6_phase_missing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 132, in test_ACT_S08_6_phase_missing
+    red, _ = integration_run(fx, phase=None)
+             ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 20, in integration_run
+    red, _, stage_head = stage_with_red(fx)
+                         ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_6_reviewed_sha_after_blank_line (test_red_binding.RedBindingTests.test_ACT_S08_6_reviewed_sha_after_blank_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 119, in test_ACT_S08_6_reviewed_sha_after_blank_line
+    red, _ = integration_run(fx, reviewed_gap=True)
+             ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 20, in integration_run
+    red, _, stage_head = stage_with_red(fx)
+                         ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_6_reviewed_sha_object_missing (test_red_binding.RedBindingTests.test_ACT_S08_6_reviewed_sha_object_missing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 144, in test_ACT_S08_6_reviewed_sha_object_missing
+    red, stage_head = integration_run(fx)
+                      ~~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 20, in integration_run
+    red, _, stage_head = stage_with_red(fx)
+                         ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_6_trailer_after_blank_line (test_red_binding.RedBindingTests.test_ACT_S08_6_trailer_after_blank_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 113, in test_ACT_S08_6_trailer_after_blank_line
+    red, _ = integration_run(fx, trailer_gap=True)
+             ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 20, in integration_run
+    red, _, stage_head = stage_with_red(fx)
+                         ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_7_regression_other_rules_apply (test_red_binding.RedBindingTests.test_ACT_S08_7_regression_other_rules_apply)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 171, in test_ACT_S08_7_regression_other_rules_apply
+    proc = run_full(fx, regression=True, tests=tests)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 359, in run_full
+    return fx.ac(*args)
+           ~~~~~^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S08_7_regression_skips_red_evidence (test_red_binding.RedBindingTests.test_ACT_S08_7_regression_skips_red_evidence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 160, in test_ACT_S08_7_regression_skips_red_evidence
+    proc = run_full(fx, regression=True)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 359, in run_full
+    return fx.ac(*args)
+           ~~~~~^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S10_1_evidence_table_with_ac_assert (test_report.ReportTests.test_ACT_S10_1_evidence_table_with_ac_assert)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_report.py", line 30, in test_ACT_S10_1_evidence_table_with_ac_assert
+    red, red_sha, _ = stage_with_red(fx)
+                      ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S10_2_no_ac_assert_marker (test_report.ReportTests.test_ACT_S10_2_no_ac_assert_marker)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_report.py", line 52, in test_ACT_S10_2_no_ac_assert_marker
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S10_3_non_utf8_console (test_report.ReportTests.test_ACT_S10_3_non_utf8_console)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_report.py", line 76, in test_ACT_S10_3_non_utf8_console
+    proc = fx.ac("--run", "--regression", "--cmd", fx.cmd(tests=scenario_tests(MANIFEST)),
+                 env={"PYTHONIOENCODING": "ascii"})
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S10_3_report_file_equals_stdout (test_report.ReportTests.test_ACT_S10_3_report_file_equals_stdout)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_report.py", line 64, in test_ACT_S10_3_report_file_equals_stdout
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S06_1_declarations_match_plan (test_run_matching.DataSourceTests.test_ACT_S06_1_declarations_match_plan)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 198, in test_ACT_S06_1_declarations_match_plan
+    fx, red = ready(self, cases=SB_CASES)
+              ~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S06_2_declared_mode_differs_from_plan (test_run_matching.DataSourceTests.test_ACT_S06_2_declared_mode_differs_from_plan)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 216, in test_ACT_S06_2_declared_mode_differs_from_plan
+    fx, red = ready(self, cases=SB_CASES)
+              ~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S06_3_sandbox_plan_declared_fake (test_run_matching.DataSourceTests.test_ACT_S06_3_sandbox_plan_declared_fake)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 234, in test_ACT_S06_3_sandbox_plan_declared_fake
+    fx, red = ready(self, cases=SB_CASES)
+              ~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S06_3_sandbox_plan_without_declaration (test_run_matching.DataSourceTests.test_ACT_S06_3_sandbox_plan_without_declaration)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 225, in test_ACT_S06_3_sandbox_plan_without_declaration
+    fx, red = ready(self, cases=SB_CASES)
+              ~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S06_4_fake_plan_without_declaration (test_run_matching.DataSourceTests.test_ACT_S06_4_fake_plan_without_declaration)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 241, in test_ACT_S06_4_fake_plan_without_declaration
+    fx, red = ready(self, cases=SB_CASES)
+              ~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_10_orphan_id_in_manifest (test_run_matching.MatchingTests.test_ACT_S05_10_orphan_id_in_manifest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 179, in test_ACT_S05_10_orphan_id_in_manifest
+    fx, red = ready(self, manifest=manifest)
+              ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_1_full_pass_report_sections (test_run_matching.MatchingTests.test_ACT_S05_1_full_pass_report_sections)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 42, in test_ACT_S05_1_full_pass_report_sections
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_2_all_skipped (test_run_matching.MatchingTests.test_ACT_S05_2_all_skipped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 56, in test_ACT_S05_2_all_skipped
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_3_test_not_in_results (test_run_matching.MatchingTests.test_ACT_S05_3_test_not_in_results)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 63, in test_ACT_S05_3_test_not_in_results
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_4_one_of_two_tests_missing (test_run_matching.MatchingTests.test_ACT_S05_4_one_of_two_tests_missing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 78, in test_ACT_S05_4_one_of_two_tests_missing
+    fx, red = ready(self, manifest=manifest)
+              ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_5_unregistered_test (test_run_matching.MatchingTests.test_ACT_S05_5_unregistered_test)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 88, in test_ACT_S05_5_unregistered_test
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_6_capital_test_prefix_matches (test_run_matching.MatchingTests.test_ACT_S05_6_capital_test_prefix_matches)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 135, in test_ACT_S05_6_capital_test_prefix_matches
+    self._unregistered_matches("TestINV_S01_1")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 124, in _unregistered_matches
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_6_id_does_not_match_longer_id (test_run_matching.MatchingTests.test_ACT_S05_6_id_does_not_match_longer_id)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 115, in test_ACT_S05_6_id_does_not_match_longer_id
+    fx, red = ready(self, cases=[{"id": "INV_S03_1"}], manifest=manifest)
+              ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_6_id_followed_by_words_matches (test_run_matching.MatchingTests.test_ACT_S05_6_id_followed_by_words_matches)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 139, in test_ACT_S05_6_id_followed_by_words_matches
+    self._unregistered_matches("INV_S01_1RejectsOverdue")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 124, in _unregistered_matches
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_6_lowercase_test_prefix_matches (test_run_matching.MatchingTests.test_ACT_S05_6_lowercase_test_prefix_matches)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 131, in test_ACT_S05_6_lowercase_test_prefix_matches
+    self._unregistered_matches("testINV_S01_1")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 124, in _unregistered_matches
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_6_x_prefix_not_matched (test_run_matching.MatchingTests.test_ACT_S05_6_x_prefix_not_matched)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 98, in test_ACT_S05_6_x_prefix_not_matched
+    fx, red = ready(self, cases=[{"id": "INV_S03_1"}, {"id": "INV_S03_12"}], manifest=[
+              ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        ("INV_S03_1", "test_fixture.InvTests::test_INV_S03_1_ok", SRC),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        ("INV_S03_12", "test_fixture.InvTests::test_INV_S03_12_ok", SRC)])
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_7_command_exit_code_nonzero (test_run_matching.MatchingTests.test_ACT_S05_7_command_exit_code_nonzero)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 142, in test_ACT_S05_7_command_exit_code_nonzero
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_8_skip_reasons (test_run_matching.MatchingTests.test_ACT_S05_8_skip_reasons)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 149, in test_ACT_S05_8_skip_reasons
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S05_9_spec_modified_after_approval (test_run_matching.MatchingTests.test_ACT_S05_9_spec_modified_after_approval)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 169, in test_ACT_S05_9_spec_modified_after_approval
+    fx, red = ready(self)
+              ~~~~~^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_matching.py", line 22, in ready
+    red, _, _ = stage_with_red(fx)
+                ~~~~~~~~~~~~~~^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 344, in stage_with_red
+    report = red_evidence(fx, case_ids)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 336, in red_evidence
+    proc = fx.ac("--red", *ids, "--cmd", fx.cmd(tests=tests), "--report", str(path))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S04_1_uncommitted_modification (test_run_source.IntegrityTests.test_ACT_S04_1_uncommitted_modification)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 122, in test_ACT_S04_1_uncommitted_modification
+    proc = regression(fx)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 27, in regression
+    return fx.ac("--run", "--regression", "--cmd", fx.cmd(**scenario))
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S04_1_untracked_file (test_run_source.IntegrityTests.test_ACT_S04_1_untracked_file)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 132, in test_ACT_S04_1_untracked_file
+    proc = regression(fx)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 27, in regression
+    return fx.ac("--run", "--regression", "--cmd", fx.cmd(**scenario))
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S04_2_commit_created_during_run (test_run_source.IntegrityTests.test_ACT_S04_2_commit_created_during_run)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 142, in test_ACT_S04_2_commit_created_during_run
+    proc = regression(fx, side_effect="commit")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 27, in regression
+    return fx.ac("--run", "--regression", "--cmd", fx.cmd(**scenario))
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S04_2_file_left_in_worktree (test_run_source.IntegrityTests.test_ACT_S04_2_file_left_in_worktree)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 152, in test_ACT_S04_2_file_left_in_worktree
+    proc = regression(fx, side_effect="untracked")
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 27, in regression
+    return fx.ac("--run", "--regression", "--cmd", fx.cmd(**scenario))
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S04_3_execution_info_in_report (test_run_source.IntegrityTests.test_ACT_S04_3_execution_info_in_report)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 174, in test_ACT_S04_3_execution_info_in_report
+    proc = fx.ac("--run", "--regression", "--spec", spec_arg,
+                 "--cmd", fx.cmd(tests=scenario_tests(MANIFEST)))
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S03_1_junit_dir_with_space_in_path (test_run_source.RunSourceTests.test_ACT_S03_1_junit_dir_with_space_in_path)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 55, in test_ACT_S03_1_junit_dir_with_space_in_path
+    proc = regression(fx)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 27, in regression
+    return fx.ac("--run", "--regression", "--cmd", fx.cmd(**scenario))
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S03_1_run_dir_created_and_exposed (test_run_source.RunSourceTests.test_ACT_S03_1_run_dir_created_and_exposed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 36, in test_ACT_S03_1_run_dir_created_and_exposed
+    proc = fx.ac("--run", "--regression", "--cmd", cmd)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S03_2_no_junit_file (test_run_source.RunSourceTests.test_ACT_S03_2_no_junit_file)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 62, in test_ACT_S03_2_no_junit_file
+    proc = regression(fx, no_junit=True, exit_code=0)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 27, in regression
+    return fx.ac("--run", "--regression", "--cmd", fx.cmd(**scenario))
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S03_3_corrupt_junit (test_run_source.RunSourceTests.test_ACT_S03_3_corrupt_junit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 69, in test_ACT_S03_3_corrupt_junit
+    proc = regression(fx, corrupt=True, exit_code=0)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 27, in regression
+    return fx.ac("--run", "--regression", "--cmd", fx.cmd(**scenario))
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S03_4_duplicate_across_files (test_run_source.RunSourceTests.test_ACT_S03_4_duplicate_across_files)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 96, in test_ACT_S03_4_duplicate_across_files
+    proc = regression(fx, files=files)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 27, in regression
+    return fx.ac("--run", "--regression", "--cmd", fx.cmd(**scenario))
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S03_4_duplicate_in_one_file (test_run_source.RunSourceTests.test_ACT_S03_4_duplicate_in_one_file)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 78, in test_ACT_S03_4_duplicate_in_one_file
+    proc = regression(fx, tests=tests)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 27, in regression
+    return fx.ac("--run", "--regression", "--cmd", fx.cmd(**scenario))
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S03_4_multiple_files_merged (test_run_source.RunSourceTests.test_ACT_S03_4_multiple_files_merged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 88, in test_ACT_S03_4_multiple_files_merged
+    proc = regression(fx, files=files)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 27, in regression
+    return fx.ac("--run", "--regression", "--cmd", fx.cmd(**scenario))
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S03_5_one_second_early_accepted (test_run_source.RunSourceTests.test_ACT_S03_5_one_second_early_accepted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 105, in test_ACT_S03_5_one_second_early_accepted
+    proc = regression(fx, mtime_offset=1)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 27, in regression
+    return fx.ac("--run", "--regression", "--cmd", fx.cmd(**scenario))
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+======================================================================
+FAIL: test_ACT_S03_5_three_seconds_early_rejected (test_run_source.RunSourceTests.test_ACT_S03_5_three_seconds_early_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 112, in test_ACT_S03_5_three_seconds_early_rejected
+    proc = regression(fx, mtime_offset=3)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_run_source.py", line 27, in regression
+    return fx.ac("--run", "--regression", "--cmd", fx.cmd(**scenario))
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 274, in ac
+    return run_cli(self.tc, script, full, self.root, env)
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/helpers.py", line 77, in run_cli
+    tc.fail(f"被測腳本不存在：{script}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 被測腳本不存在：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+
+----------------------------------------------------------------------
+Ran 89 tests in 20.242s
+
+FAILED (failures=89)
+unittest 結束碼：1
+結束：2026-12-05T16:54:51Z

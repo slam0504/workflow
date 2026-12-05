@@ -148,3 +148,23 @@
   - commit 後 `git status --porcelain --untracked-files=all` 為空；`git diff 5cdace9..HEAD --stat` 只有 test_run_source.py（10 增 7 減）；`git interpret-trailers --parse` 讀到 Refs、Phase、Co-Authored-By。
 - 未驗證：新斷言未對真正的 ac_trace.py 跑過（腳本尚不存在）；Windows 未測。
 - 整合者核對（閘門第 3 輪，見 `gate-p1-r3.md`）：差異只在核定範圍；整合者重跑結果相同，`T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`，測試名稱與測試清單自此凍結。更正：本節第 2、3 項的編號原本寫反，已依 `gate-p1-r2.md` 更正。
+
+# Task 2 Step 9：當時執行紅燈紀錄
+
+- 紀錄檔：`/Users/eason/playground/workflow-records/bdd-acceptance/ac-trace-red-bootstrap.txt`（只執行一次，不得覆寫）
+- `T`：`0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`
+- 記錄時間：`2026-12-05T16:54:31Z`（UTC）；開始 `16:54:31Z`、結束 `16:54:51Z`，開始 ≤ 結束
+- 執行方式：p1 worktree 根目錄，Step 9 bash 區塊一字不改、同一次 Bash 呼叫；未加 `set -e`
+- 執行前檢查：`HEAD` 與 `origin/feat/bdd-acceptance-p1-ac-trace` 皆等於 `T`；`git status --porcelain --untracked-files=all` 為空；紀錄檔原本不存在
+- 核對結果：
+  - 第一行為 `PYTHONDONTWRITEBYTECODE=1`：符合
+  - `HEAD：` 等於 `T`：符合；`git status` 段為空：符合
+  - `python3：Python 3.15.2`
+  - `Ran 89 tests`、`FAILED (failures=89)`：符合
+  - `... FAIL` 89、`... ERROR` 0、`... ok` 0：符合
+  - `AssertionError: 被測腳本不存在` 89 筆（`ac_trace.py` 83、`junit_runner.py` 6）；其他 `AssertionError` 0 筆
+  - `unittest 結束碼：1`（非 0）
+  - 執行後 p1 worktree `git status --porcelain --untracked-files=all` 為空
+- 紀錄檔 `git hash-object`：`94b9739c37d0c113c42523ae3293840f94fffdac`
+- 未驗證：Windows 未測；新斷言對真正的 `ac_trace.py` 未跑（腳本尚不存在）
+- 未在紀錄 worktree commit
