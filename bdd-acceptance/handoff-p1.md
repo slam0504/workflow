@@ -1,6 +1,6 @@
 # 交接紀錄：bdd-acceptance-p1-ac-trace
 
-- **目前狀態**：Task 3 Step 1–4 完成（`junit_runner.py`），Task 4 起未放行（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`2b81d1375608e2c7eeb71db795156530216a04b4`，已推送，本機與遠端一致；測試凍結點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`）
+- **目前狀態**：Task 4 Step 1–4 完成（`ac_trace.py` 解析與 `--coverage-only`），Task 5 起未放行（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`ac314a51b97a1d26a5b0d8d3f37cc352c36b847b`，已推送，本機與遠端一致；測試凍結點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`）
 - **基準起點**：`bdd-acceptance-base-v1`（`99fec75`）
 - **相關連結**：規劃書 tag `bdd-acceptance-plan-v1`（`78035e3`）｜核准紀錄 `/Users/eason/playground/workflow-records/bdd-acceptance/acceptance-approval-v1.md`｜審查紀錄：尚無
 - worktree：`/Users/eason/playground/workflow-bdd-p1`
@@ -215,3 +215,58 @@
 - Step 1 約 0.3 秒、Step 3 的 S01 約 0.5 秒；完整 89 個測試約 20 秒（83 個仍在紅燈，ac_trace.py 實作後預期變長）。
 - 規劃書 Task 3 Step 1 寫 `python3 -m unittest -v <檔案路徑>`，實際用 `discover -s … -p …` 才能讓 `helpers` 以同目錄匯入，已依派工指示使用 `discover`（等效）。
 
+# Task 4（Step 1–4）：ac_trace.py 解析與 --coverage-only
+
+- 新頂端完整 SHA：`ac314a51b97a1d26a5b0d8d3f37cc352c36b847b`（commit `feat: ac_trace 解析與 ID 對照檢查`，base `2b81d13`；trailer `Refs`／`Phase`／`Co-Authored-By` 連續，`git interpret-trailers --parse` 三行都讀得到）；已推送，本機與 origin 一致。
+
+## T4-1. 做了什麼
+- 只新增 `bdd-acceptance/tools/ac_trace.py`（350 行）；`git diff 2b81d13..HEAD --stat` 只有這一個檔。沒有改測試、helper、fixture、清單、規格、規劃書。
+- 依「內部切分」表實作：`parse_spec`、`parse_approval`、`parse_manifest`、`id_in_name`、`coverage_findings`、`render_report`（只有 coverage 模式）、`main`、`Context`、`Finding`（`code, case_id, detail, fatal`）；另有 `Case`、`Spec`、`Approval`、`ManifestRow`、`UsageError`。
+- 單一檔案、只用標準函式庫，不 import 同目錄模組；`main` 開頭 `reconfigure(encoding="utf-8")`；沒有設 `sys.dont_write_bytecode`。
+
+## T4-2. 已做的決定（含規劃書沒寫到、自行決定的細節）
+- **`--red`、`--run`（含 `--regression`）尚未實作**：回應結束碼 2，stderr 為「錯誤：--red 與 --run 尚未實作（目前只支援 --coverage-only）」。Task 5、6 要把這段換掉。
+- 使用錯誤一律以 `UsageError` 丟出、`main` 印 `錯誤：…` 到 stderr 並回傳 2（含 argparse 的缺參數，覆寫 `error()` 避免 argparse 自己印 usage）。`--tests` 目錄不存在也是 2。
+- 核准紀錄：以行首 `- <欄位中文名>：<值>` 讀七個欄位（只在「接受的例外」段之外，取第一次出現）；缺少時輸出「核准紀錄缺少欄位：<名稱>」、值空白時輸出「核准紀錄欄位空白：<名稱>」，每個問題一行，全部列出後結束碼 2。例外表只讀 `## 接受的例外` 段內第一欄符合案例 ID 格式的列，例外種類不是 `人工`／`延後驗證` 時為格式錯誤（2）。`Approval` 另有 `approved_on`、`user_quote`、`scope` 三個欄位（規劃書簽名只列四個）。
+- 規格：`Case.data_plan` 取開頭的 `fake`／`sandbox`／`real`，不符時保留原字串；缺 ID 前綴行、案例 ID 重複皆為 2。
+- 測試清單第一欄只要符合通用案例 ID 格式（`[A-Z0-9]{2,6}_S\d{2}_\d+`，不限規格前綴）就算一列，所以其他前綴的 ID 也會被判為孤兒；不符格式的列（表頭、分隔列）略過。
+- 規格雜湊：`git hash-object <規格檔絕對路徑>`，cwd 為規格檔所在目錄（沿用規劃書「`git hash-object <spec>`」）。不比對核准紀錄的 `spec_commit`、`spec_path`（規劃書 Task 4 沒要求）。
+- 原始碼核對：原始檔 = git toplevel（以目前工作目錄取得）加測試清單的原始檔欄位；`name`（`::` 之後）以前後不接 `[A-Za-z0-9_]` 的邊界比對，不要求是 `def`。人工案例（自動化手段 `人工`）不要求有測試清單列。
+- 報告（coverage）：標題、`結論：通過／不通過`（第一個 `結論：` 行）、一段註明「原始碼層級對照」的說明、`## 對照範圍`（規格路徑、核准紀錄版本、測試清單、規格雜湊）、`## 發現`（每項一行，沒有則「- 無」）、固定結尾句。失敗列格式：`<ID>：缺少測試…`、`<ID>：找不到原始檔 <路徑>…`、`<ID>：找不到測試名稱 <name>（原始檔 <路徑>，測試 <識別>）`、`<ID>：孤兒 ID…`、`規格雜湊不符：核准紀錄 <hash>，目前檔案 <hash>`。
+- `--report`：寫與 stdout 相同的內容（UTF-8、LF），自動建立上層目錄；沒給時不寫任何檔案。`--exclude`、`--external-tool`、`--cmd`、`--red-evidence` 已接受（argparse）但 Task 4 不使用。
+- 所有 findings 目前 `fatal=True`（coverage 沒有警告層級）。
+
+## T4-3. 已驗證
+- 以下 Python 全部帶環境變數 `PYTHONDONTWRITEBYTECODE=1`；開發中檢查，不是正式證據。
+- Step 1（實作前）：`python3 -m unittest discover -v -s bdd-acceptance/tools/tests -p 'test_coverage.py'`：`Ran 15 tests`、`FAILED (failures=15)`；`... FAIL` 15、`... ERROR` 0；`AssertionError: 被測腳本不存在` 15 筆。
+- Step 3（實作後）：同一指令 `Ran 15 tests in 4.797s`、`OK`，15 個全部 `... ok`。
+- 完整開發中檢查：`python3 -m unittest discover -v bdd-acceptance/tools/tests`：`Ran 89 tests in 23.689s`、`FAILED (failures=68)`；`... ok` 21（S01 的 6 個加 S02 的 15 個）、`... FAIL` 68、`... ERROR` 0；`被測腳本不存在` 0 筆。S01、S02 以外沒有任何測試通過，也沒有 ERROR。
+- 68 個 FAIL 分類：
+  - 66 個：stub 回應「--red 與 --run 尚未實作」造成結束碼 2（50 個斷言 `2 != 0`、16 個斷言 `2 != 1`）；涵蓋 S03、S04（除下列兩個）、S05–S11 的其餘測試。
+  - 2 個：`test_ACT_S04_2_commit_created_during_run`（HEAD 前後相同）、`test_ACT_S04_2_file_left_in_worktree`（`False is not true`），原因同樣是 `--run` 根本沒執行測試指令，沒有其他類型的失敗。
+- 對真實規格與核准紀錄執行 `--coverage-only --spec bdd-acceptance/tools/acceptance-spec.md --approval $R/acceptance-approval-v1.md --manifest bdd-acceptance/tools/test-manifest.md --tests bdd-acceptance/tools/tests`：結束碼 0、`結論：通過`、案例 53 個、清單 89 列、規格雜湊 `c2811c62924026e09c3cd41985d7fc84a034574c`、發現「無」。
+- 跑完後 `git status --porcelain --untracked-files=all` 只有 `?? bdd-acceptance/tools/ac_trace.py`（commit 前）；commit 與推送後為空；`git ls-remote` 的遠端頂端等於本機 HEAD。
+
+## T4-4. 未驗證
+- Windows 未測；`--report` 寫入失敗、`--exclude` 等路徑沒有專屬測試。
+- 在受測目錄不是 git repo、規格檔在 repo 之外、規格含 `|` 的儲存格等邊界沒有實際跑過。
+- `--regression`、`--red`、`--run` 與 S03–S11 的斷言對真正實作均未驗證，需 Task 5 起。
+- `--coverage-only` 不使用 `--tests` 目錄內容（只檢查存在）；是否應用它掃描未登記測試，規劃書沒有要求，未實作。
+
+## T4-5. 給 Task 5 以後的注意事項
+- `run()` 內的「尚未實作」stub 要由 Task 5 換成 `--red`、Task 6 換成 `--run`；`render_report` 目前遇到非 `coverage` 模式會丟 `UsageError`，要擴充。
+- `Context` 有額外欄位 `spec_hash`（已算好的目前規格雜湊）與 `extra`；`Approval` 有 `approved_on`／`user_quote`／`scope`。
+- `main()` 的 `UsageError` 路徑只印 stderr，不輸出報告；Task 5 以後若需要在結束碼 2 時仍寫報告要另行處理。
+- 腳本必須維持單一檔案（S07_1、S07_5 會複製）。
+- 測試清單中人工案例目前沒有（規格 53 個案例全為非人工）；人工案例的略過邏輯未實測。
+
+## T4-6. 試跑觀察
+- 草案 5.1 的 commit 與 `git commit -F <git 目錄內訊息檔>` 照抄可用；無卡點。
+- 規劃書沒寫到、我自行決定的細節：見 T4-2；未更動規格或規劃書。
+- 實作期間 `ac_trace.py` 在磁碟上被外部改動過一次（Read 提示「檔案已變更」，非我手動編輯的內容之外的差異；我未檢視差異）。commit 的內容就是最後測試時的內容（commit 前後沒有再編輯，S02 15 個與完整套件都是在該狀態下跑的）；整合者審查時請以 commit 為準。
+
+## T4-7. 整合者核對（2026-12-06）
+- 放行依據：使用者在新 session 回覆「請開始」，授權 Task 4 Step 1–4（本次討論結果）；Task 5 起未放行。
+- 整合者重跑：`HEAD` 與 `origin` 皆為 `ac314a51b97a1d26a5b0d8d3f37cc352c36b847b`，執行前工作目錄乾淨；`git diff 2b81d13..HEAD --stat` 只有 `ac_trace.py`（+350），`0b6ec79..HEAD` 只有 `ac_trace.py`、`junit_runner.py`，測試仍凍結；trailer `Refs`／`Phase`／`Co-Authored-By` 三行可解析。
+- `PYTHONDONTWRITEBYTECODE=1` 下 S02：Ran 15、OK。對真實規格跑 `--coverage-only`：結束碼 0、`結論：通過`、案例 53、清單 89 列、發現「無」；執行後工作目錄乾淨。`ac_trace.py` 未設定 `sys.dont_write_bytecode`。
+- 本次 commit 的內容就是上述測試的對象，所以 T4-6 提到的「檔案曾被外部改動」不影響這些結果。整合者沒有重跑完整 89 個測試；subagent 回報 21 ok／68 FAIL／0 ERROR 屬於開發中檢查。
