@@ -23,7 +23,10 @@
 - **Python 執行環境（2026-12-06 使用者核定，採方案 A）**：本計畫中每一次執行 Python 的入口都要帶環境變數 `PYTHONDONTWRITEBYTECODE=1`，包括各 Task「跑…測試」步驟（沒有寫出指令的也一樣）、Task 2 Step 9 的紅燈紀錄、Task 8 的事後回放、「驗證指令」1–4、送審時的 `--coverage-only`，以及合併後的回歸執行。原因：repo 沒有 `.gitignore`，unittest 匯入 `tests/` 時寫出的 `__pycache__` 是未追蹤檔，會讓 `ac_trace.py` 執行前後的乾淨檢查判定為非正式證據。
   - 必須用**環境變數**，讓子程序繼承（`ac_trace.py` → `--cmd` 的 shell → `junit_runner.py` → 受測測試）。不得用 `python3 -B` 代替，因為 `-B` 只作用在該行程本身，不會傳給子程序。
   - POSIX：在指令前加前綴 `PYTHONDONTWRITEBYTECODE=1 python3 …`，或在同一個 shell 先 `export PYTHONDONTWRITEBYTECODE=1`。Windows PowerShell：`$env:PYTHONDONTWRITEBYTECODE = "1"`；cmd.exe：`set PYTHONDONTWRITEBYTECODE=1`，設定後在同一個主控台執行指令。
-  - 這個設定只防止產生新的快取，**不會清除既有快取**。執行前仍要確認 `git status --porcelain --untracked-files=all` 為空；有未追蹤檔就停止並回報。不新增 `__pycache__/` 排除規則（不改 `.gitignore`，也不改 `.git/info/exclude`），也不自動清理未追蹤檔。`.scratch/` 內被既有排除規則涵蓋的快取不影響乾淨檢查。
+  - 這個設定只防止產生新的快取，**不會清除既有快取**。乾淨要求依用途區分：
+    - **正式證據與驗證**（Task 2 Step 9 的「當時執行」紅燈紀錄、Task 8 的事後回放與自我完整驗收、「驗證指令」1–4 的階段／整合驗證、合併後的回歸執行）：執行前 `git status --porcelain --untracked-files=all` 必須為空；不為空就停止並回報，不得當成正式證據。
+    - **開發中的測試**（各 Task「跑…測試確認失敗／通過」、Task 1／2 的「確認全部失敗」等 commit 之前的步驟）：允許本 Task 預期的未提交變更（本 Task 正在撰寫的測試、清單或實作）；出現本 Task 範圍以外的未追蹤檔或修改（例如 `__pycache__`）時停止並回報。這些執行結果只用來推進開發，不得當成綁定 commit 的正式證據。
+  - 不新增 `__pycache__/` 排除規則（不改 `.gitignore`，也不改 `.git/info/exclude`），也不自動清理未追蹤檔。`.scratch/` 內被既有排除規則涵蓋的快取不影響乾淨檢查。
   - 失敗判定與證據保存規則不變，不以放寬乾淨檢查處理快取問題。`ac_trace.py` 與 `junit_runner.py` 的行為也不因此改變（不在腳本內設定 `sys.dont_write_bytecode`）。限制：呼叫端必須遵守這項設定，使用者已接受。
 - **被測腳本缺少時的紅燈**：所有對被測腳本的呼叫都經過 `helpers.run_cli`。它先以 `subprocess` 呼叫預定的 CLI，呼叫結束後若被測腳本不存在，就以 `tc.fail(f"被測腳本不存在：{script}")` 結束測試，之後才進行其他斷言。測試在第一次 `run_cli` 之前不得讀取、複製或計算被測腳本的雜湊。因此在只有測試的 commit 上，每個測試都應該是 FAIL（`AssertionError`），訊息為「被測腳本不存在：<路徑>」；出現 ERROR 或其他訊息，代表測試準備本身有錯，要先修正才能 commit。這也避免把 Python「找不到腳本」的結束碼 2 誤當成預期的使用錯誤或「結束碼非 0」。
 - 不使用 `unittest` 的 `subTest`：一個測試方法只能在 JUnit、測試清單與回放比對中對應一筆結果；需要多組輸入時拆成獨立的測試方法。
@@ -82,7 +85,7 @@ p2 的 `SKILL.md` 要描述 p1 定案的 CLI 與檔案格式，模板也要能�
 - [x] **Step 2：請使用者核准規格**：2026-12-05 核准，範圍為全部 11 個情境、53 個案例及預期結果、全部 fake 的資料計畫、無人工例外。
 - [x] **Step 3：寫核准紀錄** `$R/acceptance-approval-v1.md`：規格 commit `99fec75a4778960cb783265ef6704702a56b56a7`，規格雜湊 `c2811c62924026e09c3cd41985d7fc84a034574c`。
 - [x] **Step 4：規劃書經使用者核准後**，commit 到紀錄分支，打 tag `bdd-acceptance-plan-v1`，推送 `workflow-records` 與 tag。
-- [ ] **Step 5：打 base tag**：在整合 worktree `git tag bdd-acceptance-base-v1`（等於 Step 1 的 commit），`git push origin feat/bdd-acceptance bdd-acceptance-plan-v1 bdd-acceptance-base-v1`。
+- [x] **Step 5：打 base tag**：在整合 worktree `git tag bdd-acceptance-base-v1`（等於 Step 1 的 commit），`git push origin feat/bdd-acceptance bdd-acceptance-plan-v1 bdd-acceptance-base-v1`。
 - [x] **Step 6：派 p1 Task 1**。
   - 完成紀錄（2026-12-06）：`bdd-acceptance-plan-v1` = `78035e3`（紀錄分支）、`bdd-acceptance-base-v1` = `99fec75`，皆已推送。
 
@@ -172,7 +175,7 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
 
 ## 階段 p1：ac-trace
 
-本階段所有執行 Python 的步驟都依 Global Constraints「Python 執行環境」帶 `PYTHONDONTWRITEBYTECODE=1`，執行前確認 worktree 乾淨。
+本階段所有執行 Python 的步驟都依 Global Constraints「Python 執行環境」帶 `PYTHONDONTWRITEBYTECODE=1`。正式證據製作、回放與階段／整合驗證執行前 worktree 必須乾淨；開發中的測試允許本 Task 預期的未提交變更，但結果不得當成綁定 commit 的正式證據（同一節的乾淨要求）。
 
 測試檔與案例的分配（Task 1、2 撰寫；每個案例至少一個測試，名稱含案例 ID，類別名稱如表）：
 
@@ -245,7 +248,9 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
 
 - [ ] **Step 9（閘門通過後，由新的 subagent 執行）：「當時執行」紅燈紀錄**（設計第 7 節啟動方式第 1 步）。在 p1 worktree 根目錄、`HEAD` 等於 `T` 時執行下列指令，輸出整份寫入 `$R/ac-trace-red-bootstrap.txt`（之後不得覆寫）：
   ```bash
-  { echo "記錄時間：$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  { export PYTHONDONTWRITEBYTECODE=1
+    echo "PYTHONDONTWRITEBYTECODE=$PYTHONDONTWRITEBYTECODE"
+    echo "記錄時間：$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "HEAD：$(git rev-parse HEAD)"
     echo "git status --porcelain --untracked-files=all（應為空）："; git status --porcelain --untracked-files=all
     echo "python3：$(python3 --version 2>&1)"
@@ -255,7 +260,7 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
     echo "結束：$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   } > /Users/eason/playground/workflow-records/bdd-acceptance/ac-trace-red-bootstrap.txt
   ```
-  `PYTHONDONTWRITEBYTECODE=1` 必須寫在指令中（不能只靠外層 shell 的設定），紀錄才能看出執行條件。預期：`git status` 段為空；每個測試 FAIL，訊息為「被測腳本不存在：<路徑>」；結束碼非 0。若 `git status` 不為空或出現 ERROR，停止並回報，不得重寫紀錄。
+  shell 不會把指令文字寫進重新導向的紀錄，所以在紀錄區塊內先 `export` 並以 `echo` 輸出 `PYTHONDONTWRITEBYTECODE` 的值，紀錄第一行就能看出執行條件；unittest 指令保留前綴，結束碼在執行後立即以 `$?` 記錄。預期：`git status` 段為空；每個測試 FAIL，訊息為「被測腳本不存在：<路徑>」；結束碼非 0。若 `git status` 不為空或出現 ERROR，停止並回報，不得重寫紀錄。
 
 ### Task 3：`junit_runner.py`
 
@@ -459,3 +464,7 @@ p2 執行者回報後、送 Codex 審查前，由整合者依 superpowers `writi
   3. 接受 Task 1 交接紀錄第 1 節的報告文字，列為「報告文字呈現約定」（Global Constraints）。
   4. PHPUnit 手寫樣本：完整 p1 送審前補具體文件依據與逐項對照，仍列為未驗證（Task 1 Step 5、未驗證項目）。
   - 狀態更新：前置作業 Step 4–6 完成；Task 1 完成（`cdc90f0`）。
+- v4.1（2026-12-06）：依使用者對 `b3fd639` 的複審修訂。
+  1. 乾淨要求原本套用到所有 Python 步驟，但 commit 之前的開發測試（例如 Task 2 Step 6 在 Step 8 commit 之前）必然有未提交的測試與清單。改為：所有 Python 入口都設定環境變數；正式證據製作、回放與階段／整合驗證要求乾淨；開發中的測試允許本 Task 預期的未提交變更，但不得當成綁定 commit 的正式證據（Global Constraints「Python 執行環境」、p1 開頭）。
+  2. Task 2 Step 9：指令前綴不會出現在重新導向的紀錄中，改為在紀錄區塊內先 `export PYTHONDONTWRITEBYTECODE=1` 並 `echo` 其值；unittest 指令保留前綴，`$?` 仍在執行後立即記錄。
+  - 文字修正：前置作業 Step 5 標為完成，與完成紀錄一致。
