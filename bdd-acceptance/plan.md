@@ -21,6 +21,7 @@
 - 被測腳本的路徑一律由測試檔自己的位置推得：`Path(__file__).resolve().parent.parent / "ac_trace.py"`（`junit_runner.py` 同理）。不得用環境變數或 `PATH` 覆寫，否則事後回放會測到外部的新版腳本。
 - 測試自建的暫存目錄一律放在 `<git toplevel>/.scratch/ac-tests/`，用完刪除；不得用 `/tmp`、`$TMPDIR`、`tempfile` 的預設位置。repo 沒有 `.gitignore`；本機的 `.scratch/` 是由 `.git/info/exclude` 排除（各 worktree 共用）。測試與腳本都不得假設 `.gitignore` 存在；`ac_trace.py` 在 `.scratch/` 未被 ignore 時自行加進 `info/exclude`（ACT_S03_1）。
 - **被測腳本缺少時的紅燈**：所有對被測腳本的呼叫都經過 `helpers.run_cli`。它先以 `subprocess` 呼叫預定的 CLI，呼叫結束後若被測腳本不存在，就以 `tc.fail(f"被測腳本不存在：{script}")` 結束測試，之後才進行其他斷言。測試在第一次 `run_cli` 之前不得讀取、複製或計算被測腳本的雜湊。因此在只有測試的 commit 上，每個測試都應該是 FAIL（`AssertionError`），訊息為「被測腳本不存在：<路徑>」；出現 ERROR 或其他訊息，代表測試準備本身有錯，要先修正才能 commit。這也避免把 Python「找不到腳本」的結束碼 2 誤當成預期的使用錯誤或「結束碼非 0」。
+- 不使用 `unittest` 的 `subTest`：一個測試方法只能在 JUnit、測試清單與回放比對中對應一筆結果；需要多組輸入時拆成獨立的測試方法。
 - fixture repo 的 git 身分以環境變數提供（`GIT_AUTHOR_NAME/EMAIL`、`GIT_COMMITTER_NAME/EMAIL` 設為 `ac-test`／`ac-test@example.invalid`），不讀使用者的 git 設定。
 - 報告與標記的固定字串（測試會比對，不得改字）：
   - 標題：`# ID 對照檢查（非驗收）`、`# 紅燈證據（--red）`、`# 完整驗收（--run）`、`# 回歸執行（未核對紅燈證據）`
@@ -125,7 +126,7 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
   - `FixtureProject.cmd(**scenario) -> str`：把情境寫成 repo 外的 JSON 檔，回傳 `python3 <FAKE_RUNNER> --scenario <檔> --out {junit_dir}`（路徑加引號）。
   - `FixtureProject.ac(*args, env=None, script=AC_TRACE) -> subprocess.CompletedProcess`：在 repo 內經 `run_cli` 執行 `script`，自動補 `--spec/--approval/--manifest/--tests`（呼叫端已給的不重複補）。
   - `FixtureProject.commit(msg, paths=None, phase="demo-p1") -> str`：訊息最後一段加 `Phase: <phase>` trailer（`phase=None` 時不加），模擬 git-branch-workflow 5.1 的階段 commit。
-  - `write(rel, text)`、`head() -> str`、`approve(version, exceptions, **overrides) -> Path`（寫新版核准紀錄並回傳路徑；`overrides` 以 `None` 表示省略該欄位，供缺欄位測試）。
+  - `write(rel, text)`、`head() -> str`、`approve(version, exceptions, **overrides) -> Path`（寫新版核准紀錄並回傳路徑；`overrides` 的鍵為 `version`、`spec_path`、`spec_commit`、`spec_hash`、`approved_on`、`user_quote`、`scope`，值為 `None` 表示省略該欄位、`""` 表示值空白，供缺欄位測試）。
   - `squash_into_integration(stage_head, reviewed_sha, phase: str | None = "demo-p1", trailer_gap=False) -> str`：建立整合分支、`merge --squash`、以帶 `Phase`／`Reviewed-SHA` trailer 的訊息 commit；`phase=None` 時不寫 `Phase`；`trailer_gap=True` 時在 `Phase` 與 `Reviewed-SHA` 之間插入空行。
   - `result_of(proc) -> str`：取報告中第一個 `結論：` 行。
 - `bdd-acceptance/tools/tests/fixtures/fake_runner.py`：`--scenario FILE --out DIR`。情境 JSON 欄位：`tests`（`[{classname,name,result:"pass|failure|error|skipped",message}]`，依序寫入一個 JUnit 檔）、`files`（多檔時改用 `[[tests…], …]`）、`no_junit`、`corrupt`、`mtime_offset`（秒，寫完後把檔案時間設為現在減這個值）、`copy_samples`（樣本路徑清單，用 `shutil.copyfile` 複製，不保留原時間）、`data_sources`、`exit_code`（預設：有 failure／error 為 1，否則 0）、`side_effect`（`"commit"`：在 cwd 建立新 commit；`"untracked"`：在 cwd 留下檔案）、`echo_env`（把 `AC_RUN_DIR` 與 `--out` 的值寫到指定檔）。
@@ -186,7 +187,7 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
   - `test_ACT_S01_2_exit_code_nonzero_on_failure`（`sample_mixed.py`）：先斷言輸出目錄有 XML 且其中有 `failure` 元素，證明非 0 來自測試失敗，再斷言結束碼非 0。
   - `test_ACT_S01_2_exit_code_zero_when_all_pass`（只跑 `sample_pass.py`）：結束碼 0。
   - `test_ACT_S01_2_exit_code_zero_when_all_skipped`（只跑 `sample_skip.py`，全部 `skipTest`）：結束碼 0，XML 中每個 testcase 都有 `skipped`。
-- [ ] **Step 3：寫 S02 測試**（`CoverageOnlyTests`）：一個案例一個測試，命名 `test_ACT_S02_<n>_<描述>`；加 Review Focus 2 的 `test_ACT_S02_1_crlf_inputs_parse_same`（把 spec、manifest、approval 轉成 CRLF 後，結論與 LF 相同，且核准紀錄的雜湊以 CRLF 檔重算）。`ACT_S02_6`：執行前後以 `os.walk` 比對 fixture repo 的檔案清單完全相同。另在 `ACT_S02_4`（核准紀錄的有效性）下加 `test_ACT_S02_4_approval_missing_required_field`：對七個必填欄位逐一用 `subTest` 以 `approve(..., <欄位>=None)` 產生缺欄位的紀錄，斷言結束碼 2、輸出含該欄位名稱；依據是規格「共同約定」的使用錯誤結束碼與本計畫的核准紀錄格式契約。
+- [ ] **Step 3：寫 S02 測試**（`CoverageOnlyTests`）：一個案例一個測試，命名 `test_ACT_S02_<n>_<描述>`；加 Review Focus 2 的 `test_ACT_S02_1_crlf_inputs_parse_same`（把 spec、manifest、approval 轉成 CRLF 後，結論與 LF 相同，且核准紀錄的雜湊以 CRLF 檔重算）。`ACT_S02_6`：執行前後以 `os.walk` 比對 fixture repo 的檔案清單完全相同。另在 `ACT_S02_4` 下加七個獨立的補充格式檢查測試，每個必填欄位一個方法，各自登記到測試清單：`test_ACT_S02_4_approval_missing_version`、`..._missing_spec_path`、`..._missing_spec_commit`、`..._missing_spec_hash`、`..._missing_approved_on`、`..._missing_user_quote`、`..._missing_scope`。每個方法依序執行兩次：`approve(..., <欄位>=None)`（省略該欄位）與 `approve(..., <欄位>="")`（值空白），兩次都斷言結束碼 2、輸出含該欄位的中文名稱。不使用 `subTest`。依據：使用者核定（2026-12-05）缺欄位測試掛在 ACT_S02_4 下，作為核准紀錄格式契約的補充測試，不新增案例 ID、不重新核准規格。
 - [ ] **Step 4：寫 S03、S04 測試**（`RunSourceTests`、`IntegrityTests`）。`ACT_S03_1` 用 `echo_env` 取得兩次執行的目錄，斷言兩者不同、都在 `.scratch/ac-runs/` 下、`AC_RUN_DIR` 等於 `--out`、fixture 的 `.git/info/exclude` 含 `.scratch/`；加 Review Focus 1 的 `test_ACT_S03_1_junit_dir_with_space_in_path`（`dir_name="proj with space"`）。`ACT_S03_5` 拆成 `..._one_second_early_accepted`（`mtime_offset=1`，結論通過）與 `..._three_seconds_early_rejected`（`mtime_offset=3`）。`ACT_S03_4` 另加 Review Focus 4 的 `test_ACT_S03_4_multiple_files_merged`（兩檔不同測試 → 通過）與 `test_ACT_S03_4_duplicate_across_files`。S03、S04 一律用 `--run --regression`，避免紅燈證據干擾；`ACT_S04_3` 斷言報告含 `HEAD` SHA、`spec.md` 的雜湊、`v1`、`platform.system()` 的值與 `ac_trace.py` 的 `git hash-object` 值。
 - [ ] **Step 5：準備 S11 樣本並寫測試**（`FormatTests`）。樣本內每種格式都要有通過、失敗、skip 各一筆，測試名稱含 `INV_S01_1`、`INV_S01_2`、`INV_S01_3`。能在本機產生就實際產生：pytest、Jest、`gotestsum` 可以裝在 `.scratch/junit-samples/`（不 commit）；PHPUnit 本機沒有 `php`，依官方格式手寫。`SOURCES.md` 每個樣本寫明「實際產生（工具與版本）」或「手寫（依據的文件網址）」，手寫的列為未驗證。安裝套件需要網路，做不到時一律手寫並在交接紀錄說明。PHPUnit 樣本要有巢狀 `testsuite`。測試用 `copy_samples` 把樣本放進 `{junit_dir}`，`--run --regression`，斷言報告中三個 `INV_S01_*` 的結果分別為通過、失敗、skip。
 - [ ] **Step 6：確認這批測試全部失敗**：`python3 -m unittest discover -v bdd-acceptance/tools/tests`（在 p1 worktree 根目錄）。預期：每個測試各自 FAIL，訊息為「被測腳本不存在：<路徑>」。出現任何 ERROR、其他失敗訊息、`ImportError` 造成的整檔 `_FailedTest` 或 OK，都代表測試準備有錯，修正後才能 commit。
@@ -218,7 +219,7 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
 - [ ] **Step 4：寫 S09、S10 測試**。`ACT_S09_3` 用 `approve("v2", [])` 撤銷 v1 的例外。加 Review Focus 3 的 `test_ACT_S10_3_non_utf8_console`。`ACT_S10_1` 斷言證據表中的行號等於 fixture 測試原始檔中 `AC-ASSERT` 的行號。
 - [ ] **Step 5：寫測試清單** `bdd-acceptance/tools/test-manifest.md`：每個測試一列，測試識別為 `<模組>.<類別>::<方法>`（`junit_runner.py` 從 `tests/` 探索時的 classname，例如 `test_red.RedModeTests::test_ACT_S07_1_all_selected_fail`）。用一次性指令從原始碼產生後人工核對，不要 commit 產生它的腳本。
 - [ ] **Step 6：確認全部失敗**：同 Task 1 Step 6。
-- [ ] **Step 7：寫斷言對照表** `$R/assert-map-p1.md`：規格每個案例的「預期結果」拆成子項（以分號、頓號、「並」、「且」分隔的每一項；例如 ACT_S01_2 拆成「有 failure 或 error 時非 0」「全部通過時 0」「全部 skip 時 0」），每個子項對應到測試識別與斷言所在行號。沒有對應斷言的子項標「缺」。
+- [ ] **Step 7：寫斷言對照表** `$R/assert-map-p1.md`：規格每個案例的「預期結果」拆成子項（以分號、頓號、「並」、「且」分隔的每一項；例如 ACT_S01_2 拆成「有 failure 或 error 時非 0」「全部通過時 0」「全部 skip 時 0」），每個子項對應到測試識別與斷言所在行號。沒有對應斷言的子項標「缺」。ACT_S02_4 分兩區列：「原案例要求：規格雜湊不符 → 結束碼 1」與「補充格式檢查：必填欄位缺少或空白 → 結束碼 2」（七個測試各一列）。
 - [ ] **Step 8：commit**（`test: ac-trace S05–S10 驗收測試與測試清單`）並推送，回報整合者後**結束**，不做紅燈紀錄。
 
 **整合者閘門（凍結測試名稱前）**：整合者逐案例核對 `assert-map-p1.md` 與規格。有「缺」或對應不實時，派新的 subagent 補測試、更新測試清單與對照表，再 commit；重複到沒有缺口。通過後，p1 分支頂端就是紅燈 commit `T`，此後測試名稱與測試清單凍結。
@@ -431,3 +432,4 @@ p2 執行者回報後、送 Codex 審查前，由整合者依 superpowers `writi
   4. squash 追溯改為從同一個 commit 的有效 trailer 段同時取 `Phase` 與 `Reviewed-SHA`，缺少或不符都不放行；ACT_S08_6 加 `phase_missing`、`phase_mismatch`（Task 2 Step 3、Task 7 Step 2）。
   5. 核准紀錄七個欄位都必填，缺欄位為格式錯誤；在 ACT_S02_4 下加缺欄位測試（格式契約、Task 1 Step 3）。
   - 文字修正：`.scratch/` 由本機 `.git/info/exclude` 排除，repo 沒有 `.gitignore`；核准日期改為填實際日期。前置作業 Step 1–3 標為完成。
+- v3（2026-12-05）：依使用者對 `2f79822` 的複審修訂。缺欄位測試原本用 `subTest`，腳本不存在時一個方法會產生多筆子測試失敗（使用者實測：`testsRun=1`、兩筆失敗、走 `addSubTest`），與「一個測試識別一筆結果」的 JUnit、測試清單、回放比對不相容。改為七個獨立方法，每個方法同時檢查欄位省略與值空白；Global Constraints 明定不使用 `subTest`；`approve` 的覆寫鍵名定案；斷言對照表的 ACT_S02_4 分「原案例要求」與「補充格式檢查」兩區。
