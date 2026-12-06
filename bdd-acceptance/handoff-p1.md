@@ -552,3 +552,35 @@
 - 接受：以 `(紅燈 commit, 原始檔)` 共用核對結果、逐原始檔產生說明；`diff --name-only` 成功但無輸出時列出該測試原始檔。另補驗多原始檔的分段呈現，報告正常產出。補驗資料在 `/Users/eason/playground/workflow/.scratch/task7-r3/`。
 - 仍未驗證：Windows、真實規格完整 `--run`、正式回放；git 錯誤以函式替換模擬。審查者本輪未修改追蹤檔、未執行 git 寫入。
 - 放行範圍：Task 8 Step 1–4（正式回放、逐筆比對、自我完整驗收及交接），在新 session 從本檔與 `plan.md` 接續。比對不一致或完整性檢查失敗時停止並保留原始紀錄；完成後送 p1 完整審查，不直接合併、不進入 Task 9。
+
+## T8-1. Task 8 事後回放、逐筆比對、自我完整驗收（階段執行者，2026-12-06）
+- 分支 `feat/bdd-acceptance-p1-ac-trace`，頂端 SHA `a2ff77411e66493fc4c064c503830ca9875f677a`（等於 origin）；紅燈 commit `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`。Task 8 沒有產生 p1 commit，p1 追蹤檔未修改。
+- 紀錄檔（`$R` = `/Users/eason/playground/workflow-records/bdd-acceptance`，尚未 commit，由整合者處理）：`red-p1-replay.md`、`red-compare-p1.md`、`acceptance-run-p1.md`、`compare-red.py`；本節追加在 `handoff-p1.md`。`ac-trace-red-bootstrap.txt` 未修改（前後 sha1 相同）。
+
+### Step 1 事後回放
+- 指令：`git -C $P worktree add --detach /Users/eason/playground/workflow-bdd-replay <T>`；在該目錄以 `PYTHONDONTWRITEBYTECODE=1 python3 $P/bdd-acceptance/tools/ac_trace.py --red <53 個 ACT ID> --spec … --approval $R/acceptance-approval-v1.md --manifest … --tests … --cmd "python3 $P/bdd-acceptance/tools/junit_runner.py --out {junit_dir} bdd-acceptance/tools/tests" --external-tool "$P/bdd-acceptance/tools/junit_runner.py" --report $R/red-p1-replay.md`。ID 由 `grep -oE '\bACT_S[0-9]+_[0-9]+\b' acceptance-spec.md | sort -u` 取出，共 53 個。
+- 第一次呼叫結束碼 2（我的錯誤：zsh 沒有把 ID 字串拆成多個參數，輸出「--red 指定的案例 ID 不在規格中」）；沒有寫出任何報告，回放 worktree 乾淨，隨後改用陣列重跑，沒有覆寫任何紀錄。
+- 執行前後 `git status --porcelain --untracked-files=all` 皆為空。結束碼 0。
+- 核對：報告含 `事後回放`（執行型態）；證據區塊 `run_type`=事後回放、`head`=`0b6ec79b…`（等於 T）、`tool.commit` 與 `external_tools[0].commit` 皆 `a2ff77411e66493fc4c064c503830ca9875f677a`；共 89 筆測試結果、1 個證據區塊。
+- 完成後 `git worktree remove /Users/eason/playground/workflow-bdd-replay` 成功，`worktree list` 已無該項。
+
+### Step 2 逐筆比對
+- 指令：`PYTHONDONTWRITEBYTECODE=1 python3 compare-red.py ac-trace-red-bootstrap.txt red-p1-replay.md $P/bdd-acceptance/tools/test-manifest.md red-compare-p1.md`，結束碼 0。
+- 測試數：原始紀錄 89、回放 89、測試清單 89，三方集合完全相同；89 筆四項（結果類型、例外類型、缺少的腳本路徑、正規化後訊息全文）全部相符，皆為 failure／AssertionError／`被測腳本不存在：<WT>/bdd-acceptance/tools/(ac_trace|junit_runner).py`。
+- 最後一行：`比對結論：一致`。正規化只把兩個 worktree 絕對路徑換成 `<WT>`。
+
+### Step 3 自我完整驗收（皆在 `$P` 根目錄，每步前後 `git status --porcelain --untracked-files=all` 為空）
+1. `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests`：結束碼 0，`Ran 89 tests`、`OK`。
+2. `PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py --run --spec … --approval $R/acceptance-approval-v1.md --manifest … --tests … --cmd "python3 bdd-acceptance/tools/junit_runner.py --out {junit_dir} bdd-acceptance/tools/tests" --red-evidence $R/red-p1-replay.md --report $R/acceptance-run-p1.md`：結束碼 0；`結論：通過`，必驗案例 53 個通過 53、未通過 0、核准例外 0；測試指令結束碼 0；stdout 與報告檔相同。紅燈綁定走階段內路徑（T 是 HEAD 的祖先），`T` 之後被修改的測試檔：無（git diff --stat 皆「無差異」）。
+3. `bash git-branch-workflow/sim-v0.6.sh`：結束碼 0，`結果：68 過 0 敗，共 68 項（預期 68 項）`。
+
+### 未驗證項目
+- Windows（含 cp950 主控台、`PYTHONDONTWRITEBYTECODE` 的 PowerShell／cmd 寫法）。
+- 真實專案試跑、PHPUnit／pytest／Jest／Go 的真實框架輸出樣本（目前只有手寫樣本）。
+- 整合分支上經 `Phase`／`Reviewed-SHA` 追溯紅燈證據（squash 後）的實地驗證；本次走階段內路徑。
+- 驗證指令 4（template-check.py）屬 p2，未執行。
+- 本次 `acceptance-run-p1.md` 的 `ac_trace.py 位於受測工作目錄之外` 為「否」（在 p1 worktree 自測）；回放報告為「是」。
+
+### 試跑觀察
+- plan Step 1 的 `<全部 53 個 ACT 案例 ID>` 在 zsh 需用陣列展開，否則整串成單一參數而結束碼 2；plan 可補一句。
+- 新 session 內建議把 `$R` 紀錄分支 commit 後再送 p1 完整審查（不進 Task 9）。
