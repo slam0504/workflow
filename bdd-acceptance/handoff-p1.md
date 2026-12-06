@@ -603,3 +603,44 @@
   4. 規劃書補 zsh 陣列展開說明（已補，v4.4）。
   5. 修正後重跑完整 89 測、前輪補驗、真實規格完整 `--run`、驗證指令 3；另存新版驗收報告（對應修正後 SHA，列出 `T` 之後的測試檔差異），保留原始紅燈紀錄、回放、比對與舊驗收報告。
 - 完成後送審第 2 輪；不合併、不進 Task 9；S09 衝突維持未決。
+
+## T8-R1-1. p1 完整審查第 1 輪修正（階段執行者，2026-12-06）
+- **目前狀態**：待審查（第 2 輪）。分支 `feat/bdd-acceptance-p1-ac-trace`，頂端 SHA `f2a75a920da531e31cd811755c0d3b3ea0ff1162`（已推送，等於 origin）；基準起點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`；審查紀錄 `review-p1-r1.md`；授權依據 T8-R1-A。未 rebase、未 force push；紀錄檔只寫檔未 commit（整合者處理）。
+
+### 1. 已做的決定（commit，依序）
+1. `05ea5606399cb55c633168d6109aa920a0867927` `test: ACT_S08_2 補拒絕非失敗結果的紅燈證據反例`：只改 `tests/test_red_binding.py` 既有方法 `test_ACT_S08_2_no_red_report`（補斷言，其餘斷言原樣保留），並在 `tests/helpers.py` 新增輔助函式 `rewrite_evidence`（複製紅燈報告並修改證據區塊；不改其他測試行為）。沒有新增或改名測試方法、沒有改測試清單與規格、不用 subTest。方法內依序以單一迴圈嘗試五種變體：`result`=`pass`、`skipped`、缺 `result`、`bogus`、`mode`=`green`，都要求結束碼 1、`結論：不通過`、含 `INV_S01_1` 的行出現 `紅燈證據`；最後 `result`=`error` 要求結束碼 0、`結論：通過`。`failure` 的採用已由既有 S08 測試（例如 S08_1、S08_4）涵蓋，`error` 的 `--run` 採用先前沒有測試涵蓋（只有 `test_red.py` 涵蓋 `--red` 產生 error），所以補在此方法。AC-ASSERT 標記新增兩個（行 72、78，以 f2a75a9 為準）。
+2. `9d35ed36f98633d9f95e1cdcbd4c6bb43a67d58b` `fix: 紅燈證據只採用 mode=red 且結果為 failure／error 的項目`：`ac_trace.py` 新增 `_red_result()`；`bind_red_evidence()` 在規格雜湊核對後、head 檢查前，要求證據區塊 `mode == "red"` 且該測試在證據區塊內的所有項目 `result` 都是 `failure` 或 `error`，否則不採用並產生新的致命發現 `red-evidence-not-failure`（訊息含案例 ID、測試識別、`找不到有效的紅燈紀錄（紅燈證據不是失敗結果：…）`，沿用既有呈現約定，含 `紅燈證據`）。
+3. `f2a75a920da531e31cd811755c0d3b3ea0ff1162` `docs: PHPUnit JUnit 樣本補官方依據與逐項對照`：只改 `tests/fixtures/junit/SOURCES.md`，`phpunit.xml` 未修改。
+- 自行決定：同一測試有多個項目時，要求「全部」為 failure／error（任一為 pass 等就不採用），避免含糊的證據被放行；規格雜湊不符仍先報 `red-evidence-spec-hash`。
+- trailer 三行（Refs／Phase／Co-Authored-By）已用 `git interpret-trailers --parse` 確認連續可解析（三個 commit）。
+
+### 2. 已驗證
+- **步驟 1 修正前失敗**：在 `05ea560`（尚未改實作）執行 `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_red_binding.RedBindingTests.test_ACT_S08_2_no_red_report`（在 `bdd-acceptance/tools/tests`），結束碼 1，`FAIL … AssertionError: 0 != 1 : pass：# 完整驗收（--run）`，即實作接受 `result: pass` 的證據、整份 `--run` 結論通過；不是測試準備錯誤（既有斷言在同一方法前段通過，失敗發生在新增斷言）。輸出存 `$R/s08-2-prefix-p1-r1.txt`，檔頭寫明 commit SHA、指令、時間與「本次新增斷言的開發中證據，非原始 T 的紅燈證據；原始 T 未涵蓋此反例」。注意：此次只看到第一個變體（pass）失敗，其餘四種變體在修正前的失敗行為沒有逐一取得（迴圈在第一個失敗就停）。修正後五種都通過斷言。
+- **a. 完整套件**（頂端 f2a75a9，執行前後 `git status --porcelain --untracked-files=all` 為空）：`PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -v bdd-acceptance/tools/tests`，結束碼 0，`Ran 89 tests`、`OK`、`... ok` 89 行；輸出 `$P/.scratch/p1-r1-fix/suite.log`。
+- **b. 前輪補驗**（複製到 `$P/.scratch/p1-r1-fix/probes/`，只改輸出路徑，原目錄未動；對照腳本 `cmp.sh`、結果 `cmp-result.txt`）：重跑 `task7-fix-r2/probe.py after`、`task7-fix-r2/edge-probe.py after`、`task7-r3/multi-source.py`、`task7-r3/edge-probe.py`、`task7-r3/original-probe.py after`，皆結束碼 0。與當時結果比較（正規化隨機 fixture SHA、時間戳、執行目錄隨機 ID 後）：全部相同，無差異（T7-R2-3 的 probe／edge 控制台與結果、T7-R3-0 的 mixed-case、multi-source、兩種報告順序、split-reports、git 注入、`diff --name-only` 注入）。不可重跑：`task7-review/probe.py`（T7-R1 前的審查者腳本，呼叫 `bind_red_evidence` 時假設回傳 2 項，現為 3 項，`ValueError: too many values to unpack`；其情境已被 T7-R1-2、T7-R2-3 的腳本涵蓋），以及 `task7-fix/probe.py`（被 `task7-fix-r2/probe.py` 的複本取代）。
+- **c. 真實規格完整 --run**（頂端 f2a75a9，執行前後乾淨）：驗證指令 2，`--red-evidence $R/red-p1-replay.md`，`--report $R/acceptance-run-p1-r2.md`（新檔，未覆寫 `acceptance-run-p1.md`），結束碼 0；`結論：通過`，必驗案例 53 個通過 53、未通過 0；報告 HEAD = `f2a75a920da531e31cd811755c0d3b3ea0ff1162`；stdout 與報告檔相同；stderr 空。紅燈綁定段落：T 之後被修改的測試檔差異只有 `bdd-acceptance/tools/tests/test_red_binding.py | 36 +++++++++++++++++++++++--（34 insertions, 2 deletions）`，其餘為「無差異」。限制：該段只比對測試清單登記的原始檔，所以 `tests/helpers.py`（新增 `rewrite_evidence`）與 `SOURCES.md` 的變更不會出現在報告裡，審查需用 `git diff 0b6ec79..f2a75a9` 核對。
+- **d. 驗證指令 3**：`bash git-branch-workflow/sim-v0.6.sh`，結束碼 0，`結果：68 過 0 敗，共 68 項（預期 68 項）`；輸出 `$P/.scratch/p1-r1-fix/sim.log`。執行前後乾淨。
+
+### 3. P2 資料來源與對照結論
+- 依據：PHPUnit 原始碼 tag `13.5.1`（GitHub API 取得的 tag object `de2852b043076f37458357310f943578f74f68d0`）`src/Logging/JUnit/JunitXmlLogger.php`：https://github.com/sebastianbergmann/phpunit/blob/13.5.1/src/Logging/JUnit/JunitXmlLogger.php（已以 raw 內容讀取，副本在 `$P/.scratch/p1-r1-fix/phpunit/JunitXmlLogger.php`）。
+- `https://docs.phpunit.de/en/13.0/logging.html`、`.../en/12.0/logging.html` 都回 404，沒有取得官方文件頁面，也沒有找到 JUnit XSD；`SOURCES.md` 如實寫明，不引用沒讀到的文件。只對照 13.5.1 一個版本。
+- 逐項對照（根元素、testsuite 屬性、巢狀、testcase 屬性、failure、skipped、統計）樣本全部與 13.5.1 原始碼相符，`phpunit.xml` 未修改；`error` 元素樣本未涵蓋（ACT_S11 不要求）。仍標示「手寫」「未驗證」。
+- 更正 T8-1：「目前只有手寫樣本」不正確；依 `SOURCES.md`，pytest、Jest、Go 為實際產生，只有 PHPUnit 為手寫（已在 T8-R1 記載，此處再確認）。
+- S11 測試（`test_formats`）在完整套件中通過。
+
+### 4. 斷言對照表
+- `$R/assert-map-p1.md` 的 ACT_S08_2 段新增兩列，指向 `test_ACT_S08_2_no_red_report` 行 72、78（以 f2a75a9 為準），並標明此反例是 T 之後新增的開發中證據。表頭其餘行號仍以 T 為準。
+
+### 5. 未驗證項目
+- Windows（含 cp950 主控台）；真實 PHPUnit 輸出（含資料提供者、`system-out`、PHPT、incomplete、risky、error 元素）；PHPUnit 其他版本；真實專案試跑；整合分支 squash 後經 `Phase`／`Reviewed-SHA` 追溯（本次走階段內路徑）；S09「例外列在報告最前面」與 ACT_S05_1 的衝突仍未決。
+- 新增的拒絕變體修正前只確認了 `pass` 變體失敗（見上）。
+- 驗證指令 4（template-check.py）屬 p2，未執行。
+
+### 6. 下一步
+1. 整合者 commit 並推送紀錄分支（`handoff-p1.md`、`assert-map-p1.md`、`s08-2-prefix-p1-r1.txt`、`acceptance-run-p1-r2.md`）。
+2. 送 p1 完整審查第 2 輪（受審 SHA `f2a75a920da531e31cd811755c0d3b3ea0ff1162`，基準 `99fec75a4778960cb783265ef6704702a56b56a7`）；不合併、不進 Task 9。
+
+### 7. 試跑觀察
+- zsh 中把「指令＋參數」放進迴圈字串變數會被當成單一字，補驗腳本比對需寫成 bash 腳本檔（`cmp.sh`）。
+- 驗證 --run 報告的測試檔差異段只涵蓋測試清單登記的原始檔，輔助檔（`helpers.py`）與樣本文件的變更不在報告內；本輪規則「測試檔差異交給審查」對輔助檔有缺口，建議審查時另用 git diff 核對。
+- 環境：無新增 worktree；暫存全放 `$P/.scratch/p1-r1-fix/`。

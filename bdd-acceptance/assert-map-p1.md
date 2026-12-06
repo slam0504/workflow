@@ -380,6 +380,8 @@
 |---|---|
 | 「新增」案例沒有紅燈報告 → 失敗 | `test_red_binding.RedBindingTests::test_ACT_S08_2_no_red_report` 行 45 |
 | 紅燈報告的規格雜湊與目前核准的不同 → 失敗 | `test_red_binding.RedBindingTests::test_ACT_S08_2_red_spec_hash_differs` 行 57 |
+| （T 之後新增的開發中證據，行號以 p1 修正輪頂端 `f2a75a920da531e31cd811755c0d3b3ea0ff1162` 的檔案為準；原始 T 未涵蓋此反例）紅燈證據的 `mode` 不是 `red`，或對應測試的 `result` 為 `pass`、`skipped`、缺值、未知值（`bogus`）→ 失敗，含案例 ID 的行出現 `紅燈證據` | `test_red_binding.RedBindingTests::test_ACT_S08_2_no_red_report` 行 72（在迴圈內依序嘗試五種變體，不使用 subTest；修正前輸出 `$R/s08-2-prefix-p1-r1.txt`） |
+| （同上，開發中證據）結果為 `error` 的紅燈證據仍可採用；`failure` 由其他 S08 測試與整份 `--run` 涵蓋 | `test_red_binding.RedBindingTests::test_ACT_S08_2_no_red_report` 行 78 |
 
 ## ACT_S08_3
 

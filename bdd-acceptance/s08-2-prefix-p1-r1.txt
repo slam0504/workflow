@@ -1,0 +1,79 @@
+commit SHA: 05ea5606399cb55c633168d6109aa920a0867927
+指令: cd /Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_red_binding.RedBindingTests.test_ACT_S08_2_no_red_report
+時間: 2026-12-06T21:02:17+0800
+說明: 本次新增斷言的開發中證據，非原始 T 的紅燈證據；原始 T 未涵蓋此反例
+-----
+test_ACT_S08_2_no_red_report (test_red_binding.RedBindingTests.test_ACT_S08_2_no_red_report) ... FAIL
+
+======================================================================
+FAIL: test_ACT_S08_2_no_red_report (test_red_binding.RedBindingTests.test_ACT_S08_2_no_red_report)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/test_red_binding.py", line 73, in test_ACT_S08_2_no_red_report
+    self.assertEqual(bad.returncode, 1, "%s：%s" % (label, output_of(bad)))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : pass：# 完整驗收（--run）
+
+## 結論與執行資訊
+
+結論：通過
+
+- 必驗案例 2 個（規格共 2 個案例，核准例外 0 個）：通過 2 個、未通過 0 個
+- 指令：/opt/homebrew/opt/python@3.15/bin/python3.15 /Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/tests/fixtures/fake_runner.py --scenario /Users/eason/playground/workflow-bdd-p1/.scratch/ac-tests/24034bc584/scenario-3.json --out {junit_dir}
+- 開始：2026-12-06T21:02:18.695+08:00
+- 結束：2026-12-06T21:02:18.747+08:00
+- 測試指令結束碼：0
+- HEAD：96d4985745f4b917f4d46b4eaefaf7acf091b408
+- 規格：spec.md
+- 規格雜湊：25a001c1022e5e01e98e7ac582ebc68f25502652
+- 核准紀錄版本：v1
+- Python 版本：3.15.2
+- 作業系統：Darwin
+- ac_trace.py 路徑：/Users/eason/playground/workflow-bdd-p1/bdd-acceptance/tools/ac_trace.py
+- ac_trace.py 內容雜湊：eb5650fad8cb6f3b44a3b12d5216cd9e26862fa6
+- ac_trace.py 所在 commit：05ea5606399cb55c633168d6109aa920a0867927
+- ac_trace.py 位於受測工作目錄之外：是
+- 執行型態：事後回放
+- 執行目錄：/Users/eason/playground/workflow-bdd-p1/.scratch/ac-tests/24034bc584/proj/.scratch/ac-runs/74415084
+
+## 未通過案例
+
+- 無
+
+## 核准例外
+
+- 無
+
+## 逐案例證據表
+
+實際資料模式只是測試自己宣告的內容，宣告與程式碼是否一致需由審查核對。
+
+### 紅燈證據綁定
+
+- 紅燈 commit b11a62d62b7834b3cfdb701a6817e9cf6ef35392 是 HEAD 的祖先；測試檔 git diff --stat（紅燈 commit 到 HEAD）：
+    無差異
+
+### 以 fake 通過
+
+- INV_S01_1｜通過｜預期：預期結果｜關鍵斷言：tests/test_fixture.py:6 # AC-ASSERT: INV_S01_1 範例斷言｜紅燈證據：/Users/eason/playground/workflow-bdd-p1/.scratch/ac-tests/24034bc584/red-pass.md｜紅燈 commit b11a62d62b7834b3cfdb701a6817e9cf6ef35392｜規格雜湊 25a001c1022e5e01e98e7ac582ebc68f25502652｜規格資料計畫：fake｜實際資料模式：來源未確認
+    - 紅燈失敗訊息：test_fixture.InvTests::test_INV_S01_1_ok｜AssertionError｜尚未實作
+    - 測試 test_fixture.InvTests::test_INV_S01_1_ok｜tests/test_fixture.py:5｜通過｜資料模式：來源未確認
+- INV_S01_2｜通過｜預期：預期結果｜關鍵斷言：tests/test_fixture.py:10 # AC-ASSERT: INV_S01_2 範例斷言｜紅燈證據：/Users/eason/playground/workflow-bdd-p1/.scratch/ac-tests/24034bc584/red-pass.md｜紅燈 commit b11a62d62b7834b3cfdb701a6817e9cf6ef35392｜規格雜湊 25a001c1022e5e01e98e7ac582ebc68f25502652｜規格資料計畫：fake｜實際資料模式：來源未確認
+    - 紅燈失敗訊息：test_fixture.InvTests::test_INV_S01_2_ok｜AssertionError｜尚未實作
+    - 測試 test_fixture.InvTests::test_INV_S01_2_ok｜tests/test_fixture.py:9｜通過｜資料模式：來源未確認
+
+### 以 sandbox／real 通過
+
+- 無
+
+### 未通過或核准例外（不計入通過）
+
+- 無
+
+本報告只保證規格、測試清單、本次結果與紅燈證據之間的對照；測試是否真的驗證了預期行為，需由審查核對交付證據。
+
+
+----------------------------------------------------------------------
+Ran 1 test in 1.154s
+
+FAILED (failures=1)
