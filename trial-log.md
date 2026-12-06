@@ -16,3 +16,5 @@
 - 2026-12-06｜階段執行者（整合者轉記）｜Global Constraints（bdd-acceptance）｜repo 沒有 `.gitignore`，`.git/info/exclude` 只排除 `.scratch/`；在受測 worktree 執行 unittest 會產生未追蹤的 `tests/__pycache__`，之後 `ac_trace.py --run` 的乾淨檢查會判定為非正式證據。Task 1 以 `PYTHONDONTWRITEBYTECODE=1` 避開；處理方式待使用者決定。
 - 2026-12-06｜整合者｜skill 第 4 節（派工 prompt）｜p1 Task 2 派工時把使用者「執行前 worktree 須乾淨、不自動清理」寫成「發現既有 `__pycache__` 就停止」，執行者因 `.scratch/`（已被 `.git/info/exclude` 排除）內的 venv 快取而停止。整合者澄清停止條件為 `.scratch/` 以外出現快取或 `git status --porcelain --untracked-files=all` 不為空，續行。教訓：派工轉述使用者規則時保留原判定標準，不要改寫成更寬的條件。
 - 2026-12-06｜整合者｜bdd-acceptance 整合者閘門｜Task 2 執行者回報對照表只有一處「缺」；整合者抽查另發現 ACT_S08_6 的「trailer 被空行隔開」測試實際讀得到 `Reviewed-SHA`（空行插在 `Phase` 與 `Reviewed-SHA` 之間，git 只認最後一段），與 `phase_missing` 情境相同。執行者自評的對照表不足以通過閘門，另派唯讀審查逐案例核對。
+- 2026-12-07｜審查者（Codex，整合者轉記）｜4.4｜teamwork-workflow p1 第 1–2 輪：`-s read-only` 沙盒阻擋 `selftest.sh` 建立 `mktemp` 暫存目錄與 Bash heredoc 暫存檔，完整功能測試列為未驗證；第 2 輪另以記憶體內 Python 驗證腳本原文的 `abspath` 與命令組裝分支作為補充證據。
+- 2026-12-07｜整合者｜4.7 步驟 3｜teamwork-workflow 合併回 `main` 時，主工作樹因其他工具留下未追蹤的 `.agent/` 目錄被 `test -z "$(git status --porcelain)"` 核對擋下；停止並詢問使用者後，將 `.agent/` 加入本機 `.git/info/exclude`（保留檔案內容），重跑 4.7 步驟 2–3 順利合併推送（`a5ee28b`）。
