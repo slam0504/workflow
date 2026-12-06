@@ -694,3 +694,13 @@
 - 仍未驗證：Windows 實機、真實 PHPUnit 輸出、真實專案試跑、整合分支 squash 後追溯（4.6 驗證指令 2 會實地驗證）、p2 模板檢查。S09「例外列在報告最前面」與 ACT_S05_1 的衝突維持未決。
 - 已知限制（使用者決定本輪不擴充工具）：`--run` 報告只列測試清單登記原始檔的差異，每個案例只顯示第一個 `AC-ASSERT`；`execute()` 的完整性檢查只涵蓋 git status 可見的變動。
 - 狀態：p1 審查通過；未合併（4.5 未執行）、未進 Task 9，等使用者指示。
+
+## T8-R4. p1 squash 合併與整合驗證（整合者，2026-12-06）
+- 授權：使用者核定 p1 審查完成，授權 4.5 squash 與 4.6 整合驗證、驗證 commit 與推送；不授權修正、Task 9、合併 main、清理分支。
+- 4.5 與 4.6 在同一次 shell 執行（腳本 `/Users/eason/playground/workflow/.scratch/bdd-int-p1/merge-verify.sh`，本機未 commit）。`REVIEWED` 取自 `review-p1-r3.md`：`ba1f9b4767e5346dabd0bf23442aa054b0c7ea1a`；squash 前訊息檔 trailer 核對（Phase／Reviewed-SHA／Refs）通過；遠端階段分支頂端等於受審 SHA、整合 worktree 乾淨。
+- squash commit：`5564bb0fff385ff071f91a55679ed35e341364f1`（`Refs: bdd-acceptance-plan-v1`、`Phase: bdd-acceptance-p1`、`Reviewed-SHA: ba1f9b4…` 均可由 git 解析）；內容與 `ba1f9b4` 無差異。
+- 4.6 驗證（受測 `5564bb0`）：指令 1 `Ran 89 tests` `OK`，執行後工作目錄仍乾淨；指令 2 完整 `--run`（未用 `--regression`）結束碼 0、53／53 通過，報告 `acceptance-run-int-p1.md`，紅燈綁定 9 筆全部走「紅燈 commit `0b6ec79` 不是 HEAD 的祖先；經 squash commit `5564bb0`（Phase bdd-acceptance-p1、Reviewed-SHA ba1f9b4…）追溯，測試檔在 Reviewed-SHA 與 HEAD 相同」；指令 3 `sim-v0.6.sh` 68 過 0 敗。上述數量與追溯字串都以 grep 串在 commit 之前核對。
+- 驗證 commit：`49623b3748f0d699db226cd2e0e9003a5df351ec`（`Validated-SHA: 5564bb0…`），tree 與受測版本相同，已推 `origin/feat/bdd-acceptance`。
+- 「squash 後經 Phase／Reviewed-SHA 追溯紅燈證據」本次已實地驗證。
+- 仍未驗證：Windows 實機、真實 PHPUnit 輸出、真實專案試跑、p2 模板檢查。S09 與 ACT_S05_1 的衝突、`--run` 報告與完整性檢查的已知限制維持原紀錄。
+- 狀態：p1 已整合並驗證；停下送核。未進 Task 9、未合併 main、未清理分支（p1 分支與 worktree 保留）。
