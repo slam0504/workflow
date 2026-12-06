@@ -657,3 +657,32 @@
 - 範圍：`phpunit.xml` 兩層 testsuite 的 `time` 改為 `0.008500`；`SOURCES.md` 補時間累計對照、修正「樣本不需修改」的結論，保留手寫、真實輸出未驗證的標示。
 - 驗證：先用 XML parser 與精確小數核對各層時間，再重跑格式測試、完整 89 測、真實規格 `--run`（另存 `acceptance-run-p1-r3.md`，保留所有舊報告）、既有 68 項模擬檢查。
 - 不要求重做原始紅燈與回放，不擴充工具的差異呈現功能。p1 完成核定待第 3 輪審查通過。
+
+## T8-R2-1. p1 完整審查第 2 輪修正（階段執行者，2026-12-06）
+- **目前狀態**：待審查（第 3 輪）。分支 `feat/bdd-acceptance-p1-ac-trace`，頂端 SHA `ba1f9b4767e5346dabd0bf23442aa054b0c7ea1a`（已推送，等於 origin）；基準起點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`；審查紀錄 `review-p1-r2.md`（問題 1）；授權依據 T8-R2-A。未 rebase、未 force push；紀錄檔只寫檔未 commit。
+
+### 1. 已做的決定
+- 新 commit `ba1f9b4767e5346dabd0bf23442aa054b0c7ea1a` `fix: PHPUnit 樣本 suite 時間改為 testcase 合計`。trailer（Refs: bdd-acceptance-plan-v1／Phase: bdd-acceptance-p1／Co-Authored-By）連續，已用 `git interpret-trailers --parse` 確認。
+- diff 只有兩檔（`2 files changed, 4 insertions(+), 3 deletions(-)`）：
+  - `bdd-acceptance/tools/tests/fixtures/junit/phpunit.xml`：外層 `Invoice Suite` 與內層 `Tests\InvoiceTest` 的 `time` 由 `0.012345` 改為 `0.008500`，其他不動。
+  - `bdd-acceptance/tools/tests/fixtures/junit/SOURCES.md`：對照表新增「時間累計」一列；結論改為如實說明第 2 輪審查發現時間不符、已修正為 0.008500、其餘相符；保留手寫與真實輸出未驗證標示。
+
+### 2. 已驗證
+- **精確小數核對**（`xml.etree` + `decimal.Decimal`，腳本 `$P/.scratch/p1-r2-fix/check.py`，輸出 `check.out`）：外層 `Invoice Suite` time 0.008500 = 其子 suite 0.008500；內層 time 0.008500 = 0.004100 + 0.003900 + 0.000500；兩層 tests=3、failures=1、errors=0、skipped=1、assertions=2 皆與 testcase 實際計數一致。結果 PASS，計數無需修改。
+- 每一步前後 `git status --porcelain --untracked-files=all` 皆為空（`.scratch/` 被既有排除規則涵蓋）。
+- **a. 格式測試**：`PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_formats`（在 tests 目錄），結束碼 0，Ran 4、OK，ACT_S11_1～S11_4 全 ok；輸出 `formats.log`。
+- **b. 完整套件**：`PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -v bdd-acceptance/tools/tests`，結束碼 0，Ran 89、OK、89 行 ok；輸出 `$P/.scratch/p1-r2-fix/suite.log`。
+- **c. 驗證指令 2**：真實規格完整 `--run`，`--red-evidence $R/red-p1-replay.md`，`--report $R/acceptance-run-p1-r3.md`（新檔，事前確認不存在；未覆寫任何舊報告），結束碼 0；`結論：通過`，必驗案例 53 個通過 53、未通過 0；報告 HEAD = `ba1f9b4767e5346dabd0bf23442aa054b0c7ea1a`；stderr 空（`run.err` 0 bytes）。
+- **d. 驗證指令 3**：`bash git-branch-workflow/sim-v0.6.sh`，結束碼 0，`結果：68 過 0 敗，共 68 項（預期 68 項）`；輸出 `sim.log`。
+- 輸出皆在 `$P/.scratch/p1-r2-fix/`。
+
+### 3. 審查時核對測試檔差異的方式
+- `--run` 報告的測試檔差異只列測試清單登記的原始檔，不含 `helpers.py` 與 `SOURCES.md`。請另用 `git diff 0b6ec79..HEAD -- bdd-acceptance/tools/tests` 核對；目前結果為 4 檔、76 insertions、5 deletions：`fixtures/junit/SOURCES.md`、`fixtures/junit/phpunit.xml`、`helpers.py`（新增 `rewrite_evidence`）、`test_red_binding.py`（既有 ACT_S08_2 補斷言）。
+
+### 4. 未驗證項目
+- Windows（含 cp950 主控台）；真實 PHPUnit 輸出（含資料提供者、`system-out`、PHPT、incomplete、risky、error 元素）；真實專案試跑；整合分支 squash 後經 `Phase`／`Reviewed-SHA` 追溯；S09「例外列在報告最前面」與 ACT_S05_1 的衝突仍未決。
+- 未重做原始紅燈與回放；未擴充工具。
+
+### 5. 下一步
+1. 整合者 commit 並推送紀錄分支（`handoff-p1.md`、`acceptance-run-p1-r3.md`）。
+2. 送 p1 完整審查第 3 輪（受審 SHA `ba1f9b4767e5346dabd0bf23442aa054b0c7ea1a`，基準 `99fec75a4778960cb783265ef6704702a56b56a7`）；不合併、不進 Task 9。
