@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="3" failures="1" errors="0" time="4.523">
+  <testsuite name="Invoice" errors="0" failures="1" skipped="1" timestamp="2026-12-05T15:56:01" time="3.188" tests="3">
+    <testcase classname="Invoice INV_S01_1 pass" name="Invoice INV_S01_1 pass" time="0.002">
+    </testcase>
+    <testcase classname="Invoice INV_S01_2 fail" name="Invoice INV_S01_2 fail" time="0.001">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 3
+Received: 2
+    at Object.toBe (/work/js/inv.test.js:3:48)
+    at Promise.finally.completed (/work/js/node_modules/jest-circus/build/jestAdapterInit.js:1834:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (/work/js/node_modules/jest-circus/build/jestAdapterInit.js:1774:10)
+    at _callCircusTest (/work/js/node_modules/jest-circus/build/jestAdapterInit.js:1167:40)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at _runTestInContext (/work/js/node_modules/jest-circus/build/jestAdapterInit.js:1103:3)
+    at runTestWithContext (/work/js/node_modules/jest-circus/build/jestAdapterInit.js:996:5)
+    at _runTestsForDescribeBlockOnce (/work/js/node_modules/jest-circus/build/jestAdapterInit.js:1008:11)
+    at _runTestsForDescribeBlock (/work/js/node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at _runTestsForDescribeBlockOnce (/work/js/node_modules/jest-circus/build/jestAdapterInit.js:1003:11)
+    at _runTestsForDescribeBlock (/work/js/node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at run (/work/js/node_modules/jest-circus/build/jestAdapterInit.js:789:3)
+    at runAndTransformResultsToJestFormat (/work/js/node_modules/jest-circus/build/jestAdapterInit.js:2300:21)
+    at jestAdapter (/work/js/node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (/work/js/node_modules/jest-runner/build/index.js:247:16)
+    at runTest (/work/js/node_modules/jest-runner/build/index.js:315:7)</failure>
+    </testcase>
+    <testcase classname="Invoice INV_S01_3 skip" name="Invoice INV_S01_3 skip" time="0">
+      <skipped/>
+    </testcase>
+  </testsuite>
+</testsuites>
