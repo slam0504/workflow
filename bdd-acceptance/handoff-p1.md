@@ -1,6 +1,6 @@
 # 交接紀錄：bdd-acceptance-p1-ac-trace
 
-- **目前狀態**：Task 7 第 1 輪修正完成（`ac_trace.py` 紅燈證據逐份核對、證據表引用實際採用的逐測試報告、git 操作失敗一律致命），待第 2 輪審查，Task 8 未放行（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`3fe8eb8a65caf8e932fcf3eb516b17e13e41de07`，已推送；修正前受審 SHA `838d74622974815e942fd71ddd246269412bcfe0`；測試凍結點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`）
+- **目前狀態**：Task 7 第 2 輪修正完成（`ac_trace.py` 紅燈證據逐測試差異判定、`diff --name-only` 失敗回報為致命發現），待第 3 輪審查，Task 8 未放行（分支：`feat/bdd-acceptance-p1-ac-trace`，最新 SHA：`a2ff77411e66493fc4c064c503830ca9875f677a`，已推送；第 2 輪修正前受審 SHA `3fe8eb8a65caf8e932fcf3eb516b17e13e41de07`；測試凍結點 `T` = `0b6ec79b1b9dc91598f316f80ee41347b3ea1f9f`）
 - **基準起點**：`bdd-acceptance-base-v1`（`99fec75`）
 - **相關連結**：規劃書 tag `bdd-acceptance-plan-v1`（`78035e3`）｜核准紀錄 `/Users/eason/playground/workflow-records/bdd-acceptance/acceptance-approval-v1.md`｜審查紀錄：尚無
 - worktree：`/Users/eason/playground/workflow-bdd-p1`
@@ -495,3 +495,52 @@
   - 問題 2：兩個測試各一份報告時結束碼 0，證據表同一行列出 `red-1.md`、`red-2.md` 與各自紅燈 commit 完整 SHA。
   - 問題 3：無注入 0 筆 Finding 並輸出追溯說明；分別對 `merge-base`、`log`、`diff --quiet`、`Reviewed-SHA` 的 `rev-parse` 注入結束碼 128，各得 1 筆 `red-evidence-git-error` 致命 Finding，綁定說明為空。
 - 補驗以 monkeypatch `_git` 注入失敗，不是真實 git 故障；問題 1、2 用 helpers 建 fixture，屬開發中檢查，不是正式證據。Windows、Task 8 正式回放、真實規格完整 `--run` 仍未驗證。
+
+## T7-R2-1. 修正方式與位置（只改 `bdd-acceptance/tools/ac_trace.py`，commit `a2ff774`）
+- 問題 1（逐測試差異判定，取代 T7-R1-3 的聯集做法）：`bind_red_evidence` 不再把同一紅燈 commit 的候選原始檔合併。`traces` 的鍵改為 `(紅燈 commit, 該測試自己的原始檔)`，`_trace_red(ctx, head, [src])` 只以該測試的原始檔做 `diff --stat`／`diff --quiet`／`diff --name-only`。每個測試對自己每份候選報告各查自己的鍵，未採用的候選與其他測試的檔案不影響它。`used_heads` 改為 `used_keys`（綁定說明依採用的 `(commit, 原始檔)` 產生，會逐原始檔一段）；發現去重鍵由 `(案例, head)` 改為 `(案例, head, 原始檔)`。
+- 問題 2（`diff --name-only` 失敗）：`_trace_red` 在 `diff --quiet` 回 1 之後，`diff --name-only` 結束碼非 0 時不再沿用來源清單，改為 `errors.append("無法列出 Reviewed-SHA … 之間有差異的測試檔 git diff --name-only（結束碼 N）：<stderr>")` 並回傳 `_errors_text`，由 `bind_red_evidence` 轉成 `red-evidence-git-error` 致命發現（即使同一測試另有有效報告也照報，沿用 T7-R1 規則）。
+
+## T7-R2-2. `bind_red_evidence` 與輔助函式的 `_git` 呼叫逐一檢查（行號為 commit `a2ff774`）
+- 541 `_commit_exists`：`rev-parse --verify --quiet`；0 存在、1 不存在、其他非 0 回錯誤文字，呼叫端記入 `errors`。
+- 558 `_trace_red`：`merge-base --is-ancestor red HEAD`；0 是祖先、1 不是祖先（正常分支）、其他非 0 記入 `errors`（`rc != 1` 檢查）。
+- 560 `_trace_red`：`diff --stat red HEAD`；非 0 記入 `errors`（不採用）。
+- 574 `_trace_red`：`log --format=<trailer> HEAD`；非 0 記入 `errors`。
+- 598 `_trace_red`：`merge-base --is-ancestor red rs`；1 略過該 squash commit、其他非 0 記入 `errors`。
+- 604 `_trace_red`：`log -1 --format=%(trailers…) red`；非 0 記入 `errors`。
+- 623 `_trace_red`：`diff --quiet rs HEAD`；0 相同、1 有差異、其他非 0 記入 `errors`。
+- 629 `_trace_red`：`diff --name-only rs HEAD`；**本輪修正**，非 0 記入 `errors`（原本忽略結束碼）。
+- `bind_red_evidence` 本身沒有直接呼叫 `_git`。`_git` 共 9 處呼叫（含定義行 518 不算），全部已確認；除 541、558、598、623 的結束碼 1 外沒有其他非 0 被視為「否」。
+
+## T7-R2-3. 補驗結果（開發中檢查，非正式證據；全部在 `/Users/eason/playground/workflow-bdd-p1/.scratch/task7-fix-r2/`，皆保留）
+- `edge-probe.py`（由審查者的 `task7-r2/edge-probe.py` 改寫，參數 `before`／`after`，修正前以 `git stash` 跑 3fe8eb8 版本）：輸出 `before-edge-console.txt`、`after-edge-console.txt`、`*-mixed-case-reports.txt`、`*-edge-results.txt`。
+  - 問題 1：修正前混合原始檔情境結束碼 1、`結論：不通過`，INV_S01_2 被判「測試檔在 Reviewed-SHA 與 HEAD 之間有差異：tests/test_a.py」；修正後結束碼 0、`結論：通過`。`old B alone` 單獨核對修正前後都成功。
+  - 問題 2：修正前注入 `diff --name-only` 結束碼 128 得 0 筆發現且輸出成功綁定說明；修正後 1 筆致命 `red-evidence-git-error`，訊息含 `git diff --name-only（結束碼 128）：injected name-only failure`。綁定說明仍列出該測試實際採用的新報告（紅燈 commit 是 HEAD 的祖先、無差異），沒有被當成成功掩蓋，因為致命發現存在。
+- `probe.py`（複製自 `.scratch/task7-fix/probe.py`，輸出路徑改到新目錄，`before`／`after`）三項情境無退步：問題 1 兩種順序結束碼 0、通過；問題 2 split-reports 結束碼 0、證據表同一行列兩份報告；問題 3 無注入 0 筆發現，對 `merge-base`、`log`、`diff --quiet`、Reviewed-SHA `rev-parse` 注入 128 各得 1 筆 `red-evidence-git-error` 致命發現、說明為空。輸出 `before-probe.txt`、`after-probe.txt` 等。
+- 完整套件 `full-suite.txt`：`Ran 89 tests`、`OK`，`... ok` 89 行、FAIL／ERROR 0；真實規格 `--coverage-only` 結束碼 0、結論通過、案例 53、清單 89 列（`coverage-only.txt`）。commit 後 `git status --porcelain` 為空，`git ls-remote` 頂端等於 HEAD `a2ff77411e66493fc4c064c503830ca9875f677a`。
+
+## T7-R2-4. 自行決定的細節
+- 同一測試對同一 `(commit, 原始檔)` 只算一次（快取），多個測試共用同一原始檔時共用結果；這是「各測試自己的原始檔」的自然結果，不是聯集。
+- 綁定說明現在每個採用的 `(commit, 原始檔)` 一段，所以同一紅燈 commit 對應多個原始檔時會出現多段說明；未改任何說明文字格式，現有測試未受影響。
+- `diff --name-only` 成功但輸出空白時，沿用原本退回列出該測試原始檔的做法。
+
+## T7-R2-5. 未驗證項目
+- 兩項問題只在 `.scratch/task7-fix-r2/` 的腳本驗證，沒有永久測試（測試維持凍結）；git 失敗為 monkeypatch 注入，不是真實 git 故障。
+- Windows 未測；真實規格完整 `--run`（53 案例）未跑，留給 Task 8。
+- 多原始檔綁定說明多段的呈現沒有專門測試涵蓋（只有現有 89 測與補驗）。
+
+## T7-R2-0. Task 7 第 2 輪審查結果（使用者，2026-12-06）
+- 審查結論：需修正；Task 8 暫停。基準 SHA `99fec75a4778960cb783265ef6704702a56b56a7`，受審 SHA `3fe8eb8a65caf8e932fcf3eb516b17e13e41de07`，本輪範圍 `838d746..3fe8eb8`。
+- [P2] 同一紅燈 commit 的候選測試取原始檔聯集共用一次差異判定，讓無關案例失去有效證據；T7-R1-3 的聯集做法不予核定，應依各測試對應的原始檔判定。
+- [P2] `diff --name-only` 操作失敗被忽略，同一測試另有有效新報告時 0 筆 Finding。
+- 接受：`(head, 傳入路徑)` 排序選擇有效證據；git 操作失敗不因其他證據成功而豁免；`rev-parse --verify --quiet` 取代 `cat-file -e`。
+- 放行範圍：只修正上述兩項、`.scratch` 補驗並重跑 89 測後送審；永久測試凍結。審查者補驗在 `/Users/eason/playground/workflow/.scratch/task7-r2/`。
+
+## T7-R2-6. 整合者核對（2026-12-06）
+- `HEAD` 與 `origin` 皆為 `a2ff77411e66493fc4c064c503830ca9875f677a`，工作目錄乾淨，`git stash list` 為空（subagent 曾用 `git stash` 取得修正前結果，已還原）；`git diff 3fe8eb8..HEAD --stat` 只有 `ac_trace.py`（+18／−19）；`0b6ec79..HEAD` 對測試、清單、規格無差異；trailer 三行可解析。
+- `PYTHONDONTWRITEBYTECODE=1` 下完整套件 Ran 89、OK；真實規格 `--coverage-only` 結束碼 0；執行後工作目錄乾淨。
+- 把 subagent 的 `edge-probe.py`、`probe.py` 複製到 `/Users/eason/playground/workflow-bdd-p1/.scratch/task7-r2-integrator/` 重跑（輸出 `check-*.txt`）：
+  - 混合原始檔：結束碼 0、`結論：通過`；單獨核對 B 仍追溯成功。
+  - 注入 `diff --name-only` 結束碼 128：1 筆 `red-evidence-git-error`（fatal），訊息含結束碼與錯誤文字。
+  - 第 1 輪三項情境：兩種報告順序都結束碼 0；分開提供兩份報告結束碼 0；四處 git 注入各 1 筆致命發現、無注入 0 筆。
+- `_git` 呼叫共 8 處（第 541、558、560、574、598、604、623、629 行；subagent 回報的「9 處」含第 518 行的函式定義）。
+- 仍未驗證：Windows、真實規格完整 `--run`、Task 8 正式回放；git 失敗以 monkeypatch `_git` 模擬。
