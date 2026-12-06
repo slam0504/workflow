@@ -1,0 +1,44 @@
+# 交接紀錄：bdd-acceptance-p2-skill（Task 9：模板）
+
+- **目前狀態**：Task 9 完成，待整合者放行 Task 10（分支：`feat/bdd-acceptance-p2-skill`，最新 SHA：`84034a0f95ae75b0e39560d0e2f9391748128735`，已推送）
+- **基準起點**：`bdd-acceptance-base-v2`（`49623b3748f0d699db226cd2e0e9003a5df351ec`）
+- **相關連結**：規劃書 `bdd-acceptance-plan-v1`（`plan.md` 階段 p2 Task 9） ｜ 票單 `Refs: bdd-acceptance-plan-v1` ｜ 審查紀錄：尚未送審
+
+## 1. 已做的決定
+- **模板結構**：三份模板（`bdd-acceptance/templates/acceptance-spec.md`、`approval.md`、`test-manifest.md`）都是「使用說明（含 ac_trace.py 實際解析規則）＋ 骨架（````markdown 區塊）＋ 範例（````ac-example 區塊）」。範例用四個反引號包住，因為規格範例內含三個反引號的 gherkin 區塊。
+- **INV 範例**：發票逾期判定。規格 3 個情境、5 個案例（INV_S01_1、S01_2、S02_1、S03_1 為自動化，INV_S03_2 為 `人工`）；測試清單 4 列（人工案例不列）；核准紀錄含一筆 `人工` 例外，規格 commit 與雜湊用佔位符 `<規格 commit>`、`<規格雜湊>`，由 template-check 填入。
+- **人工例外申請用條列，不用表格**：實測發現若用「第一欄是案例 ID」的表格，`ac_trace.py` 會把它當成第二次出現的案例而回傳結束碼 2（案例 ID 重複）。模板已加註這點。這是 `parse_spec` 的實際行為，未改 tools。
+- **template-check.py**（`$R/template-check.py`，40 項檢查）：
+  - 模板存在（3）、`ac_trace.py` 存在（1）；缺模板時計為失敗並 exit 1，不 Traceback。
+  - 規格模板含八個檢查清單項目、三個段落標題、`- ID 前綴：`；核准紀錄模板含七個欄位與例外表；測試清單模板含表頭；三份模板各有 `ac-example` 區塊且含 INV。
+  - fixture：`<worktree>/.scratch/template-check/` 建獨立 git repo，放入範例規格、測試清單，依測試清單產生含測試名稱的原始檔，commit，算出 commit 與 `git hash-object`，填入核准紀錄，再 commit。
+  - `--coverage-only` 結束碼 0、含 `結論：通過`、stderr 無 Traceback；規格改一個字後結束碼 1、含 `規格雜湊不符`、無 Traceback。
+  - git 身分以環境變數 `ac-test`／`ac-test@example.invalid`；子程序明確帶 `PYTHONDONTWRITEBYTECODE=1`。全部通過時刪除 fixture，有失敗時保留供檢查。
+- 未修改 `bdd-acceptance/tools/` 任何檔案。
+
+## 2. 已驗證／未驗證
+- **已驗證**：
+  - 紅燈：模板不存在時 `template-check.py` 結束碼 1、`結果：0 過 3 敗`（`template-check-red-p2.txt`，HEAD `49623b3`）。
+  - 綠燈：commit 後 `PYTHONDONTWRITEBYTECODE=1 python3 $R/template-check.py "$PWD"` → `結果：40 過 0 敗`，結束碼 0，執行後 `git status --porcelain --untracked-files=all` 為空（`template-check-green-p2.txt`，受測 SHA `84034a0`）。
+  - `git diff --stat bdd-acceptance-base-v2..HEAD` 只有三份模板（232 行新增）。
+  - commit trailer 以 `git log -1 --format=%(trailers)` 確認可解析（Refs、Phase、Co-Authored-By）。
+- **未驗證**：
+  - Windows 實機執行 template-check.py（只以標準函式庫與 pathlib 撰寫，未在 Windows 跑）。
+  - 完整單元測試與 `sim-v0.6.sh`（本任務範圍外，未跑）。
+  - 模板的「骨架」區塊本身未被機器驗證（只驗證 `ac-example` 範例）。
+
+## 3. 下一步
+1. 整合者放行後執行 Task 10（`bdd-acceptance/skill/SKILL.md`、README、`git-branch-workflow/skill/SKILL.md` 一行），SKILL.md 引用模板路徑與「人工例外申請用條列」的注意事項。
+2. 驗證點：`PYTHONDONTWRITEBYTECODE=1 python3 $R/template-check.py "$PWD"` 仍為 0 敗；Task 11 壓力測試。
+
+## 4. 環境設定
+- 無需密碼或 Token。Python 3 與 git 即可；所有 Python 執行都要帶 `PYTHONDONTWRITEBYTECODE=1`。
+
+## 整合者核對（2026-12-06）
+- 授權：使用者核定 p1 4.5／4.6 完成，授權建立 `bdd-acceptance-base-v2`、p2 分支與 worktree，並派工 Task 9 Step 1–4；不放行 Task 10／11、合併 main、安裝或清理。
+- 整合者建立：`bdd-acceptance-base-v2` = `49623b3748f0d699db226cd2e0e9003a5df351ec`（核對遠端整合分支頂端相符、整合 worktree 乾淨後才打 tag），已推送；`feat/bdd-acceptance-p2-skill` 與 `/Users/eason/playground/workflow-bdd-p2` 依草案 4.3 由整合者建立並推送（本次由使用者授權整合者執行，非階段執行者）。
+- 核對結果：遠端 p2 頂端 = `84034a0f95ae75b0e39560d0e2f9391748128735`；`git diff --stat bdd-acceptance-base-v2..HEAD` 只有三份模板；`bdd-acceptance/tools/` 與 base-v2 無差異；commit trailer（Refs／Phase）可解析。
+- 整合者重跑綠燈：p2 worktree 於 `84034a0` 執行 `template-check.py`，結束碼 0、`結果：40 過 0 敗`，執行後工作目錄乾淨。
+- 整合者重現紅燈：以最終版 `template-check.py` 在 base-v2 的暫時 detached worktree（`workflow/.scratch/bdd-int-p1/red-replay`，已移除）重跑，結束碼 1，輸出（路徑正規化後）與 `template-check-red-p2.txt` 完全相同，確認保存的紅燈與現行腳本一致。
+- 未驗證：Windows 實機；模板骨架區塊未經機器驗證（只驗 INV 範例）；unittest 與 sim-v0.6.sh 未在 p2 跑（Task 9 範圍外，送審前依驗證指令 1–4 執行）。
+- 狀態：Task 9 完成，停下送核；Task 10 待使用者放行。

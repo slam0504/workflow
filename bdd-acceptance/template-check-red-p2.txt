@@ -1,0 +1,15 @@
+# template-check 紅燈（模板不存在）
+- HEAD SHA：49623b3748f0d699db226cd2e0e9003a5df351ec
+- 指令：PYTHONDONTWRITEBYTECODE=1 python3 $R/template-check.py "$PWD"（cwd = /Users/eason/playground/workflow-bdd-p2）
+- 結束碼：1
+- 執行時間：1 秒（約）
+
+```
+失敗：模板存在：bdd-acceptance/templates/acceptance-spec.md
+    模板不存在：/Users/eason/playground/workflow-bdd-p2/bdd-acceptance/templates/acceptance-spec.md
+失敗：模板存在：bdd-acceptance/templates/approval.md
+    模板不存在：/Users/eason/playground/workflow-bdd-p2/bdd-acceptance/templates/approval.md
+失敗：模板存在：bdd-acceptance/templates/test-manifest.md
+    模板不存在：/Users/eason/playground/workflow-bdd-p2/bdd-acceptance/templates/test-manifest.md
+結果：0 過 3 敗
+```

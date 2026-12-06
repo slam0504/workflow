@@ -1,0 +1,50 @@
+# template-check 綠燈
+- 受測 SHA（commit 之後執行）：84034a0f95ae75b0e39560d0e2f9391748128735
+- 指令：PYTHONDONTWRITEBYTECODE=1 python3 $R/template-check.py "$PWD"（cwd = /Users/eason/playground/workflow-bdd-p2）
+- 結束碼：0
+- 執行後 git status --porcelain --untracked-files=all：（空，工作目錄乾淨）
+- fixture：全部通過時自動刪除 .scratch/template-check/
+
+```
+通過：模板存在：bdd-acceptance/templates/acceptance-spec.md
+通過：模板存在：bdd-acceptance/templates/approval.md
+通過：模板存在：bdd-acceptance/templates/test-manifest.md
+通過：ac_trace.py 存在
+通過：規格模板含檢查清單項目：正常流程
+通過：規格模板含檢查清單項目：輸入邊界值
+通過：規格模板含檢查清單項目：無效輸入
+通過：規格模板含檢查清單項目：權限不足
+通過：規格模板含檢查清單項目：外部相依失敗
+通過：規格模板含檢查清單項目：重複或併發操作
+通過：規格模板含檢查清單項目：狀態轉換
+通過：規格模板含檢查清單項目：真實入口路徑
+通過：規格模板含標題：## 案例展開檢查清單
+通過：規格模板含標題：## 索取清單
+通過：規格模板含標題：## 人工例外申請
+通過：規格模板含「- ID 前綴：」欄位
+通過：核准紀錄模板含欄位：版本
+通過：核准紀錄模板含欄位：規格路徑
+通過：核准紀錄模板含欄位：規格 commit
+通過：核准紀錄模板含欄位：規格雜湊
+通過：核准紀錄模板含欄位：核准日期
+通過：核准紀錄模板含欄位：使用者原話
+通過：核准紀錄模板含欄位：核准範圍
+通過：核准紀錄模板含例外表
+通過：測試清單模板含表頭
+通過：模板含 ac-example 範例區塊：acceptance-spec.md
+通過：模板含 ac-example 範例區塊：approval.md
+通過：模板含 ac-example 範例區塊：test-manifest.md
+通過：範例以 INV 為前綴：acceptance-spec.md
+通過：範例以 INV 為前綴：approval.md
+通過：範例以 INV 為前綴：test-manifest.md
+通過：測試清單範例至少有一列 INV 案例
+通過：規格 commit 為 40 碼 SHA
+通過：核准紀錄範例含佔位符 <規格 commit>、<規格雜湊>
+通過：未改動的範例：--coverage-only 結束碼 0
+通過：未改動的範例：報告含「結論：通過」
+通過：未改動的範例：stderr 無 Traceback
+通過：規格改一個字：--coverage-only 結束碼 1
+通過：規格改一個字：報告含「規格雜湊不符」
+通過：規格改一個字：stderr 無 Traceback
+結果：40 過 0 敗
+```
