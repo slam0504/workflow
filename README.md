@@ -7,6 +7,7 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 | 子目錄 | 內容 | 狀態 |
 |---|---|---|
 | [`git-branch-workflow/`](git-branch-workflow/) | Git 分支與 commit 工作流：多個 session（人或 AI）用 git worktree 平行開發，並以 git 作為跨 session、換環境接手的歷程依據 | v0.9.1，2026-11-30 起正式採用（全域套用），持續觀察 |
+| [`teamwork-workflow/`](teamwork-workflow/) | 跨 AI Agent 通用的多 Agent 自主協作工作流：Claude 規劃、Codex 審查、宿主執行 | v0.2，`selftest.sh` 64 項通過 |
 
 ## git-branch-workflow
 
@@ -38,3 +39,30 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 - 尚未驗證：GitLab／GitHub 平台實際的合併行為與 API／CLI 呼叫、公司 GitLab 版本與合併設定、人工解衝突、真實專案試跑、換環境接手演練（見草案第 8 節）。
 - 2026-11-29 至 2026-11-30 全域試跑期間，使用者回報各專案使用無問題；檢查本機 Claude session 紀錄，期間沒有真實專案完整走過一輪流程（規則生效後的 session 大多沒有修改追蹤中的檔案），所以「真實專案試跑」與「換環境接手演練」仍列在尚未驗證，正式採用後持續觀察。
 - 待決事項見草案第 9.2 節。
+
+## teamwork-workflow
+
+### 檔案
+
+| 檔案 | 用途 |
+|---|---|
+| `README.md` | 工作流簡介、目錄結構與各宿主 skill 安裝方式 |
+| `teamwork-spec.md` | 跨 Agent 通用規格書（v0.2 — Agent-Agnostic） |
+| `skill/SKILL.md` | Skill 入口：宿主中立 SOP、角色矩陣與狀態流轉 |
+| `skill/references/*.md` | 宿主能力與模型映射（`runtime-adapters.md`）、角色模板（`roles.md`）、交接檔格式（`artifacts.md`）、審計清單（`audit-checklist.md`） |
+| `skill/scripts/*.sh` | 執行與檢查腳本（`init-run.sh`、`invoke-claude-planner.sh`、`invoke-codex-auditor.sh`、`check-artifacts.sh`、`check-stale.sh`） |
+| `tests/selftest.sh` | 自動化驗收測試腳本；執行方式：`bash teamwork-workflow/tests/selftest.sh` |
+
+### 本機設定
+
+- **分工**：任意具 Shell 能力的宿主 AI Agent（AGY、Claude Code、Codex、Cursor、OpenCode 等）執行總控、編排、探索與實作；規劃固定呼叫 Claude Code CLI（唯讀 `plan` 模式），審計固定呼叫 Codex CLI（`codex exec -s read-only -o`）。
+- **skill 安裝**（symlink，修改 repo 內檔案即生效）：
+  ```bash
+  ln -s "$PWD/teamwork-workflow/skill" ~/.gemini/config/skills/teamwork-workflow   # Antigravity (AGY)
+  ln -s "$PWD/teamwork-workflow/skill" ~/.claude/skills/teamwork-workflow          # Claude Code：/teamwork-workflow
+  ln -s "$PWD/teamwork-workflow/skill" ~/.agents/skills/teamwork-workflow          # Codex：$teamwork-workflow
+  ```
+
+### 驗證狀態
+
+- 已完成：`bash teamwork-workflow/tests/selftest.sh` 64 項全部通過。
