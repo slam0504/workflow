@@ -374,6 +374,7 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
     --external-tool "$P/bdd-acceptance/tools/junit_runner.py" \
     --report /Users/eason/playground/workflow-records/bdd-acceptance/red-p1-replay.md
   ```
+  `<全部 53 個 ACT 案例 ID>` 必須展開成 53 個獨立參數（v4.4）：zsh／bash 先以工具從規格取出 ID 存成陣列，再寫 `--red "${ids[@]}"`；不得把全部 ID 放進同一個字串（zsh 不做字詞分割，會變成單一參數而以結束碼 2 失敗）。
   環境變數由 `ac_trace.py` 傳給 `--cmd` 的 `junit_runner.py`，回放 worktree 才不會留下 `__pycache__`；執行前回放 worktree 的 `git status --porcelain --untracked-files=all` 必須為空。`T` 裡沒有 `ac_trace.py`、`junit_runner.py`，所以受測的測試會各自找不到被測腳本而失敗；JUnit 由外部的 `junit_runner.py` 產生。預期：結束碼 0、報告含 `事後回放`、證據區塊的 `head` 等於 `T`、`tool.commit` 與 `external_tools[0].commit` 等於 p1 目前頂端。完成後 `git -C "$P" worktree remove /Users/eason/playground/workflow-bdd-replay`。
 - [ ] **Step 2：逐筆比對兩份紅燈紀錄的失敗原因**。寫 `$R/compare-red.py`（只用標準函式庫，保留在紀錄分支），輸入兩份原始紀錄，輸出比對結果 `$R/red-compare-p1.md`；兩份原始紀錄都不修改。
   - 從 `ac-trace-red-bootstrap.txt` 的 `unittest -v` 輸出，取每個測試的結果（FAIL／ERROR）、例外類型（traceback 最後一行冒號前）、例外訊息（冒號後）；從 `red-p1-replay.md` 的證據區塊取 `result`、`type`、`message`。
@@ -499,3 +500,4 @@ p2 執行者回報後、送 Codex 審查前，由整合者依 superpowers `writi
   4. 一個方法一個 `AC-ASSERT` 標記可涵蓋多個子項並放在輔助函式呼叫前，斷言對照表仍須逐子項指向輔助函式內的實際斷言（Task 2 Step 7）。
   5. T2-2 約定併入 Global Constraints：S08_3 以 `找不到紅燈紀錄` 取代舊版的 `紅燈`；`1 file changed` 只是單一檔案 fixture 的預期，正式報告呈現實際 `git diff --stat`；`--report` 與 stdout 比較只正規化 CRLF／LF 與檔尾空白；其餘段落、同一行欄位、例外區與證據區塊約定照提案。
   - 文字修正：v4 條目原寫「對應 tag `bdd-acceptance-plan-v2`」，實際 tag 指向 v4.1，改標在 v4.1。
+- v4.4（2026-12-06）：依使用者對 p1 完整審查第 1 輪（`review-p1-r1.md`）的核定，Task 8 Step 1 補 zsh 陣列展開說明（`--red "${ids[@]}"`）。來源：T8-1 試跑觀察。
