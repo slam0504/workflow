@@ -644,3 +644,10 @@
 - zsh 中把「指令＋參數」放進迴圈字串變數會被當成單一字，補驗腳本比對需寫成 bash 腳本檔（`cmp.sh`）。
 - 驗證 --run 報告的測試檔差異段只涵蓋測試清單登記的原始檔，輔助檔（`helpers.py`）與樣本文件的變更不在報告內；本輪規則「測試檔差異交給審查」對輔助檔有缺口，建議審查時另用 git diff 核對。
 - 環境：無新增 worktree；暫存全放 `$P/.scratch/p1-r1-fix/`。
+
+## T8-R2. p1 完整審查第 2 輪結果（整合者，2026-12-06）
+- Codex 唯讀審查，基準 SHA `99fec75a4778960cb783265ef6704702a56b56a7`，受審 SHA `f2a75a920da531e31cd811755c0d3b3ea0ff1162`，紀錄 `review-p1-r2.md`。審查結論：需修正。
+- 前輪 P1 已修正：審查者以記憶體補驗 8 組，failure／error 可採用；pass、skipped、缺 result、bogus、mode=green、缺 mode 都不採用。授權範圍遵守情形（只改既有 ACT_S08_2、方法集合 89 個與 T 相同、清單與規格未改）確認符合。
+- [P2 未結] `phpunit.xml` 兩層 testsuite 的 `time` 都是 `0.012345`，三筆 testcase 合計 `0.008500`；PHPUnit 13.5.1 `JunitXmlLogger` 會把 testcase 時間累加到 suite，所以 `SOURCES.md` 的「樣本不需修改」不正確。整合者已核對數值，屬實。最小修正：兩層 suite 的 `time` 改成與 testcase 合計一致，並在 `SOURCES.md` 補記這項對照與修正。
+- 非阻擋觀察：`--run` 報告的 `T` 之後測試檔差異只列測試清單登記的原始檔，`helpers.py`、`SOURCES.md` 的變更要另以 `git diff 0b6ec79..HEAD -- bdd-acceptance/tools/tests` 核對（審查者已核對，未發現削弱斷言）；證據表每個案例只顯示第一個 `AC-ASSERT`；T8-R1-1 的補驗「全部相同」需附帶隨機 `ac-runs` 路徑的正規化條件。
+- 狀態：停在第 2 輪需修正，等使用者決定是否授權修正並送第 3 輪；未合併、未進 Task 9；S09 衝突維持未決。
