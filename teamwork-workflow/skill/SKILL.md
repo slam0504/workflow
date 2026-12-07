@@ -3,11 +3,10 @@ name: teamwork-workflow
 description: >-
   Agent-agnostic multi-agent autonomous teamwork workflow for large,
   multi-milestone engineering or research tasks. Any shell-capable host agent
-  (AGY, Claude Code, Codex, Cursor, OpenCode, etc.) runs as
+  (AGY, Claude Code, Cursor, OpenCode, etc.) runs as
   Sentinel/Orchestrator/Explorer/Builder with neutral reasoning tiers
-  (high/default/fast/lite), while Claude Code CLI (read-only plan mode) handles
-  planning and Codex CLI (read-only exec) handles independent milestone and
-  final audits.
+  (high/default/fast/lite), while Claude CLI (read-only plan mode) handles planning, and a separate
+  read-only Claude CLI session handles independent milestone and final audits.
 ---
 
 # Teamwork Workflow（跨 AI Agent 通用版）
@@ -25,12 +24,12 @@ description: >-
 | 角色 | 執行者 | 模型等級（中立） | 說明 |
 |---|---|---|---|
 | **Sentinel** | 宿主主 session | `default` | 需求訪談、總控、巡檢、接班切換、最終結案 |
-| **Planner** | **Claude CLI** | `--permission-mode plan`（唯讀） | 產出／修訂 `milestones.md` |
+| **Planner** | **Claude CLI** | `claude -p --permission-mode plan`（唯讀，預設 `opus`） | 產出／修訂 `milestones.md` |
 | **Orchestrator** | 宿主 subagent（或主 session 兼任） | `default`（>4 里程碑或高耦合用 `high`） | 派工、整合、送審、Self-Succession |
 | **Explorer** | 宿主 subagent（或唯讀步驟） | `fast` | 唯讀盤點 codebase -> `context-map.md` |
 | **Builder** | 宿主 subagent（或隔離步驟） | `fast`（同里程碑退回 >=2 輪升級 `default`/`high`） | 隔離實作與自動化測試 |
 | **Utility**（可選） | 宿主 subagent | `lite` | 機械搬運／摘要 |
-| **Auditor** | **Codex CLI** | `codex exec -s read-only -o` | Milestone Audit 與 Final Success Audit |
+| **Auditor** | **Claude CLI** | `claude -p`（唯讀，`--setting-sources ""`，預設 `opus`） | Milestone Audit 與 Final Success Audit |
 
 詳細 Prompt 模板見 [references/roles.md](./references/roles.md)。
 
@@ -69,9 +68,9 @@ description: >-
 對每個可執行的里程碑 `M<N>`（無相依衝突且宿主支援平行時可並行）：
 1. **執行／派發 Builder**：依 `milestones.md` 指定的檔案邊界與模型等級（預設 `fast`）實作並跑自動化測試；平行寫檔必使用隔離工作區（原生 worktree 或標準 `git worktree`）。
 2. **整合結果**：收集實測輸出與 diff 整合進目標分支／工作樹（若適用 `git-branch-workflow`，git 寫入與分支操作以該規範為準）。
-3. **交給 Codex 做 Milestone Audit**（即使宿主是 Codex，仍必走本腳本開獨立唯讀 session）：
+3. **交給 Claude Auditor 做 Milestone Audit**（即使宿主是 Claude Code，仍必走本腳本開獨立唯讀 session）：
    ```bash
-   bash ./scripts/invoke-codex-auditor.sh \
+   bash ./scripts/invoke-claude-auditor.sh \
      --mode milestone \
      --milestone M<N> \
      --round <R> \
@@ -102,7 +101,7 @@ description: >-
 ### 4. Final Success Audit 與結案（Sentinel）
 1. 全部里程碑通過後，執行最終審計：
    ```bash
-   bash ./scripts/invoke-codex-auditor.sh \
+   bash ./scripts/invoke-claude-auditor.sh \
      --mode final \
      --workdir <target-repo-dir> \
      --request <run-dir>/request.md \

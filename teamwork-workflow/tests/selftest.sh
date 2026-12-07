@@ -60,6 +60,8 @@ done
 assert_fail "SKILL.md has no hardcoded invoke_subagent" grep -q 'invoke_subagent' "$SKILL_DIR/SKILL.md"
 assert_fail "SKILL.md has no hardcoded ask_question" grep -q 'ask_question' "$SKILL_DIR/SKILL.md"
 assert_fail "SKILL.md has no hardcoded flash_lite" grep -q 'flash_lite' "$SKILL_DIR/SKILL.md"
+assert_fail "skill dir has no codex reference" grep -rqi codex "$SKILL_DIR"
+assert_fail "teamwork-spec has no codex reference" grep -qi codex "$ROOT_DIR/teamwork-spec.md"
 
 # 2. Shell syntax check
 for sh_file in "$SCRIPTS_DIR"/*.sh "$ROOT_DIR/tests/selftest.sh"; do

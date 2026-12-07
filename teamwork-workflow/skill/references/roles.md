@@ -48,13 +48,13 @@ Run 目錄：<run-dir>
 
 職責：
 1. 依 milestones.md 依序或平行派發 Builder（預設等級 fast；多 slice 寫檔必做 worktree 隔離）。
-2. 每完成一個里程碑，整合結果並呼叫 invoke-codex-auditor.sh 執行 Milestone Audit。
+2. 每完成一個里程碑，整合結果並呼叫 invoke-claude-auditor.sh 執行 Milestone Audit。
 3. 審計結論為「需修正」時，開新 Builder 並附上審計報告路徑修正；同一里程碑連續 2 輪未過時，自動升級 Builder 等級（fast -> default -> high）。
 4. 每次狀態變化都更新 <run-dir>/progress.md（含 Updated-At 時間戳）。
 5. 滿足 Self-Succession 條件（每完成 2 個里程碑、累計派發 >6 次子任務、或單一里程碑 >3 輪修正）時，寫完 handover.md 並通過 check-artifacts.sh 檢核，立即請求接班並結束。
 
 限制：
-- 不親自投入大型實作；不略過 Codex 審計；遇外部 CLI 失敗或規格矛盾立即上報。
+- 不親自投入大型實作；不略過 Claude 審計；遇外部 CLI 失敗或規格矛盾立即上報。
 ```
 
 ---
@@ -68,7 +68,7 @@ Run 目錄：<run-dir>
 禁止修改檔案：<off-limits-paths>
 介面契約：<interface-contract-or-ref>
 驗收指令：<verify-command>
-（若為修正輪次）前輪 Codex 審計報告：<run-dir>/audit-m<N>-r<R-1>.md
+（若為修正輪次）前輪 Claude Auditor 審計報告：<run-dir>/audit-m<N>-r<R-1>.md
 
 完成條件：
 1. 先寫／更新對應規格的自動化測試，再完成實作（BDD -> TDD）。
@@ -78,9 +78,9 @@ Run 目錄：<run-dir>
 
 ---
 
-## 5. Auditor（Codex CLI，`codex exec -s read-only -o`）
+## 5. Auditor（Claude CLI，`claude -p` 獨立唯讀 session）
 
-由 `scripts/invoke-codex-auditor.sh` 封裝呼叫，分為 `milestone` 與 `final` 兩種模式，並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目。
+由 `scripts/invoke-claude-auditor.sh` 封裝呼叫，分為 `milestone` 與 `final` 兩種模式，並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目。
 
 輸出報告的**最後一行**必須嚴格為：
 - `審計結論：通過`

@@ -1,6 +1,6 @@
-# Codex Auditor 反偷懶審計檢查清單
+# Claude Auditor 反偷懶審計檢查清單
 
-Codex 執行 Milestone Audit 與 Final Success Audit 時，除了驗證功能是否符合規格，必須主動檢查下列常見 LLM 偷懶模式：
+Claude Auditor 執行 Milestone Audit 與 Final Success Audit 時，除了驗證功能是否符合規格，必須主動檢查下列常見 LLM 偷懶模式：
 
 ## 1. 假測試與假綠燈（最高優先阻塞項）
 - [ ] 是否修改、刪除、skip（`xit` / `pytest.mark.skip` / `t.Skip`）既有測試來湊通過？
