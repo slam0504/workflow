@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- 唯讀審計／審查指令固定為：`claude -p --permission-mode plan --setting-sources "" --tools "Read,Glob,Grep,Bash" --allowedTools "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git status:*)" --model "${MODEL:-opus}" --output-format text --no-session-persistence`
+- 唯讀審計／審查指令固定為：`claude -p --permission-mode plan --setting-sources "" --tools "Read,Glob,Grep,Bash" --allowedTools "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git status:*)" --model "${MODEL:-opus}" --output-format text --no-session-persistence`（Task 4 實測後追加 --add-dir，見設計文件 5.3）
 - 模型預設一律寫 `opus` 別名，不寫死版本；`--model` 可覆寫。
 - 模型等級：`high` = `opus`、`default` = `inherit`、`fast` = `sonnet`、`lite` = `haiku`。
 - 不改：`git-branch-workflow/git-branch-workflow-draft*.md`、`git-branch-workflow/sim-v0.*.sh`、修訂紀錄中的歷史描述。

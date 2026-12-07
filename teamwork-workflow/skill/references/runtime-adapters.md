@@ -32,10 +32,10 @@
 ## 3. 宿主與固定角色的特殊情況
 
 - **宿主本身就是 Claude Code**：
-  - 規劃階段仍建議呼叫 `scripts/invoke-claude-planner.sh`，以確保獨立乾淨的唯讀 `plan` context 並自動跑 `check-artifacts.sh`；若使用者明確要求省一次呼叫，也可在主 session 嚴格只讀產出 `milestones.md` 並執行 `check-artifacts.sh milestones`。
+  - 規劃階段仍建議呼叫 `scripts/invoke-claude-planner.sh`，以確保獨立乾淨的唯讀 `plan` context 並自動跑 `check-artifacts.sh`；若使用者明確要求省一次呼叫，也可在主 session 嚴格唯讀產出 `milestones.md` 並執行 `check-artifacts.sh milestones`。
   - 審計階段**不可**在同一個實作對話裡自我審查，必須執行 `scripts/invoke-claude-auditor.sh` 另開乾淨的唯讀 session，保持獨立審計視角。
 - **審計者無法跑測試**：
-  - 審計 session 僅能使用唯讀工具與只讀 git 指令，測試證據以 Builder 實測輸出為準；審計者需要獨立重跑才能確認的項目，會在報告中列為「未驗證」。
+  - 審計 session 僅能使用唯讀工具與唯讀 git 指令，測試證據以 Builder 實測輸出為準；審計者需要獨立重跑才能確認的項目，會在報告中列為「未驗證」。
 - **剩餘風險**：
   - `git diff --output=<file>` 等少數 git 選項可寫檔，而 `Bash(git diff:*)` 允許執行；目前只靠 plan mode 約束，並非權限機制層級的硬性阻擋。
 - **無 git repo 的目錄**：

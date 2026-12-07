@@ -38,6 +38,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+MODEL="${MODEL:-opus}"
+
 [[ "$MODE" == "milestone" || "$MODE" == "final" ]] || usage
 [[ -n "$WORKDIR" && -n "$REQUEST" && -n "$MILESTONES" && -n "$OUTPUT" ]] || usage
 if [[ "$MODE" == "milestone" && ( -z "$MILESTONE" || -z "$ROUND" ) ]]; then
@@ -117,6 +119,7 @@ PROMPT=$(cat <<EOF
 
 嚴格規則：
 - 不得修改任何檔案或執行任何 git 寫入。
+- 不要寫計畫檔或呼叫 ExitPlanMode，直接輸出完整報告。
 - 回覆的最後一行必須嚴格只寫「審計結論：通過」或「審計結論：需修正」（不要加標點、反引號或其他字元）。
 EOF
 )

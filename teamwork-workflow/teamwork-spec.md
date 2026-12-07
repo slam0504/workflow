@@ -19,7 +19,7 @@
 | **Explorer**（探索者） | 宿主 subagent（或唯讀步驟） | `fast` | 唯讀 | 盤點 codebase 結構、既有測試、共用介面與相依，產出 `context-map.md` | 不修改檔案 |
 | **Builder**（實作者） | 宿主 subagent（或單一里程碑隔離步驟） | 預設 `fast`；複雜演算法／深層除錯升級 `default` 或 `high` | 讀寫程式碼與終端（平行時用隔離 worktree） | 依里程碑範圍先補測試再實作（BDD -> TDD），執行驗證指令並回報實測證據 | 不越界改檔；不偷改既有驗收測試湊綠燈 |
 | **Utility**（輔助，可選） | 宿主 subagent | `lite` | 視任務唯讀或限特定檔案 | 純機械搬運、摘要整理 | 不負責設計或審計判斷 |
-| **Auditor**（審計者） | **Claude CLI** | 預設 `opus`（可 `--model` 覆寫） | **唯讀**（`claude -p --permission-mode plan --setting-sources ""`，工具僅 `Read,Glob,Grep` 與只讀 git 指令，見文末修訂說明的剩餘風險） | 執行 Milestone Audit 與 Final Success Audit：核對規格、抓假 mock／hardcode／跳過邏輯、驗證真實指令輸出 | 不做任何檔案或 git 寫入 |
+| **Auditor**（審計者） | **Claude CLI** | 預設 `opus`（可 `--model` 覆寫） | **唯讀**（`claude -p --permission-mode plan --setting-sources ""`，工具僅 `Read,Glob,Grep` 與唯讀 git 指令，見文末修訂說明的剩餘風險） | 執行 Milestone Audit 與 Final Success Audit：核對規格、抓假 mock／hardcode／跳過邏輯、驗證真實指令輸出 | 不做任何檔案或 git 寫入 |
 
 ### 中立模型分級策略（Reasoning Tier Policy）
 

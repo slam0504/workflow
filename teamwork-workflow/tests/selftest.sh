@@ -177,6 +177,15 @@ assert_ok "claude auditor milestone dry-run adds --add-dir" grep -Fq -- '--add-d
 assert_ok "claude auditor milestone dry-run adds request dir via --add-dir" grep -Fq -- "--add-dir $(printf '%q' "$RUN_DIR")" <<<"$AUDITOR_M_OUT"
 assert_ok "claude auditor milestone dry-run adds checklist dir via --add-dir" grep -Fq -- "$(printf '%q' "$(cd "$SCRIPTS_DIR/../references" && pwd)")" <<<"$AUDITOR_M_OUT"
 assert_ok "claude auditor milestone dry-run defaults to --model opus" grep -Fq -- '--model opus' <<<"$AUDITOR_M_OUT"
+AUDITOR_EMPTY_MODEL_OUT="$(bash "$SCRIPTS_DIR/invoke-claude-auditor.sh" \
+  --mode final \
+  --workdir "$REPO_DIR" \
+  --request "$RUN_DIR/request.md" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --output "$RUN_DIR/audit-empty-model.md" \
+  --model "" \
+  --dry-run)"
+assert_ok "claude auditor dry-run with empty --model falls back to opus" grep -Fq -- '--model opus' <<<"$AUDITOR_EMPTY_MODEL_OUT"
 assert_ok "claude auditor milestone dry-run allows git diff only via Bash rule" grep -Fq -- 'Bash\(git\ diff:\*\)' <<<"$AUDITOR_M_OUT"
 assert_fail "claude auditor milestone dry-run has no codex" grep -Fq -- 'codex' <<<"$AUDITOR_M_OUT"
 

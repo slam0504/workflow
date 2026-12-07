@@ -30,6 +30,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+MODEL="${MODEL:-opus}"
+
 [[ -n "$WORKDIR" && -n "$REQUEST" && -n "$OUTPUT" ]] || usage
 [[ -d "$WORKDIR" ]] || { echo "Error: workdir not found: $WORKDIR" >&2; exit 1; }
 [[ -f "$REQUEST" ]] || { echo "Error: request file not found: $REQUEST" >&2; exit 1; }

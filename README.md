@@ -7,7 +7,7 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 | 子目錄 | 內容 | 狀態 |
 |---|---|---|
 | [`git-branch-workflow/`](git-branch-workflow/) | Git 分支與 commit 工作流：多個 session（人或 AI）用 git worktree 平行開發，並以 git 作為跨 session、換環境接手的歷程依據 | v0.9.1，2026-11-30 起正式採用（全域套用），持續觀察 |
-| [`teamwork-workflow/`](teamwork-workflow/) | 跨 AI Agent 通用的多 Agent 自主協作工作流：Claude 規劃、獨立 Claude 唯讀 session 審計、宿主執行 | v0.2，`selftest.sh` 80 項通過 |
+| [`teamwork-workflow/`](teamwork-workflow/) | 跨 AI Agent 通用的多 Agent 自主協作工作流：Claude 規劃、獨立 Claude 唯讀 session 審計、宿主執行 | v0.2，`selftest.sh` 84 項通過 |
 
 ## git-branch-workflow
 
@@ -63,4 +63,4 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 
 ### 驗證狀態
 
-- 已完成：`bash teamwork-workflow/tests/selftest.sh` 80 項全部通過。
+- 已完成：`bash teamwork-workflow/tests/selftest.sh` 84 項全部通過。

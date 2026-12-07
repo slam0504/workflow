@@ -1,7 +1,7 @@
 # 審計／審查改由 Claude 執行（Claude-only）設計
 
 - 日期：2026-12-07
-- 狀態：待使用者核准
+- 狀態：已核准（2026-12-07），已實作
 - 分支：`feat/claude-only-audit`（基準：`main` @ `9cdfd7d`，已含 PR #1）
 
 ## 1. 目的
@@ -77,6 +77,7 @@ claude -p --permission-mode plan --setting-sources "" \
 - 剩餘風險：`git diff --output=<file>` 等少數 git 選項可寫檔，`Bash(git diff:*)` 會放行；只靠 plan mode 約束，於文件中揭露。
 - 審計者無法跑測試：測試結果以 Builder／階段執行者留下的實測輸出為依據，審計者要獨立重跑的指令列為未驗證項目（與原本 Codex 唯讀沙盒的限制相同）。
 - planner 只有 `Read,Glob,Grep`、沒有 Bash，維持原旗標，只改模型預設。
+- Task 4 實測發現審計 session 無法讀取 cwd 以外的檔案，指令追加 `--add-dir <request／milestones／checklist 所在目錄>`（git-branch 審查為 `<紀錄 worktree> <草案所在目錄>`）。
 
 ### 5.4 根目錄 README
 
