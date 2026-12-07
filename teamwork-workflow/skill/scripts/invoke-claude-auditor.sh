@@ -144,10 +144,14 @@ command -v claude >/dev/null 2>&1 || { echo "Error: claude CLI not found in PATH
 mkdir -p "$(dirname "$OUTPUT")"
 rm -f "$OUTPUT"
 TMP_OUT="${OUTPUT}.tmp"
-(
+if ! (
   cd "$WORKDIR"
   "${CMD[@]}" "$PROMPT" > "$TMP_OUT"
-)
+); then
+  rm -f "$TMP_OUT"
+  echo "Error: claude exited non-zero" >&2
+  exit 1
+fi
 
 if [[ ! -s "$TMP_OUT" ]]; then
   rm -f "$TMP_OUT"

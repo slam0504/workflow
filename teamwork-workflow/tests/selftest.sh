@@ -322,6 +322,21 @@ assert_fail "claude auditor fails on invalid verdict" bash -c '
     --output badverdict-out/audit.md
 ' _ "$CALLER_DIR" "$MOCK_BADVERDICT" "$SCRIPTS_DIR"
 
+MOCK_CRASH="$TMP_DIR/mock-crash"
+mkdir -p "$MOCK_CRASH"
+printf '#!/usr/bin/env bash\necho partial\nexit 3\n' > "$MOCK_CRASH/claude"
+chmod +x "$MOCK_CRASH/claude"
+assert_fail "claude auditor fails when claude exits non-zero" bash -c '
+  cd "$1" && PATH="$2:$PATH" bash "$3/invoke-claude-auditor.sh" \
+    --mode final \
+    --workdir ../repo-demo \
+    --request inputs/req.md \
+    --milestones inputs/ms.md \
+    --output crash-out/audit.md
+' _ "$CALLER_DIR" "$MOCK_CRASH" "$SCRIPTS_DIR"
+assert_ok "no audit output left after claude crash" test ! -e "$CALLER_DIR/crash-out/audit.md"
+assert_ok "no tmp audit output left after claude crash" test ! -e "$CALLER_DIR/crash-out/audit.md.tmp"
+
 assert_fail "claude auditor fails when claude CLI missing" bash -c '
   cd "$1" && PATH="/usr/bin:/bin" /bin/bash "$2/invoke-claude-auditor.sh" \
     --mode final \
