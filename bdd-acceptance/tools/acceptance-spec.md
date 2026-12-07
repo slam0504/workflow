@@ -321,10 +321,10 @@ Scenario: 目前的核准紀錄必須是格式正確的新格式紀錄
 ## ACT_S17 規格與指紋表的核對
 
 ```gherkin
-Scenario: 所有模式都以指紋表核對目前的規格
+Scenario: ID 對照、紅燈、完整驗收、回歸執行、只驗指定案例都以指紋表核對目前的規格
   Given 新格式核准紀錄（含指紋表）
   And 規格或指紋表在核准後依各案例的描述變動
-  When 執行 ac_trace.py 的任一模式
+  When 以 ID 對照、紅燈、完整驗收、回歸執行、只驗指定案例其中一種模式執行 ac_trace.py
   Then 規格與指紋表有任何一項不符就失敗，報告逐項列出不符的項目
 ```
 
@@ -343,7 +343,7 @@ Scenario: 所有模式都以指紋表核對目前的規格
 Scenario: 指紋表必須能從規格 commit 重算，而且規格 commit 是 HEAD 的祖先
   Given 新格式核准紀錄（含指紋表）
   And 紀錄的「規格 commit」欄指向規格檔所在 repo 的一個 commit
-  When 執行 ac_trace.py 的任一模式
+  When 以 ID 對照、紅燈、完整驗收、回歸執行、只驗指定案例其中一種模式執行 ac_trace.py
   Then 指紋表中有效的列與規格 commit 的內容不符、規格 commit 取不到或不是 HEAD 的祖先時失敗
 ```
 
@@ -436,7 +436,7 @@ Scenario: 從第 1 版到最新版逐版重算並比對核准紀錄
 | ACT_S22_6 | 「前一版」指向不相鄰的版本；版本號沒有逐版加一；少給中間一版；第一份不是 `v1` | 各自失敗 | 錯誤 | 新增 | integration | fake（fixture repo） |
 | ACT_S22_7 | 起點：舊格式 v1 的規格雜湊指向可解析、但不是「規格 commit」中「規格路徑」的 blob；新格式 v1 多出作廢列；新格式 v1 有「核准於」不是 `v1` 的列 | 各自失敗 | 錯誤 | 新增 | integration | fake（fixture repo） |
 | ACT_S22_8 | 舊格式 v1（使用者原話沒有版本字串）當第一份；新格式紀錄的使用者原話缺版本號 | 前者成功；後者失敗 | 邊界 | 新增 | integration | fake（fixture repo） |
-| ACT_S22_9 | 某一版的紀錄檔不存在；規格 commit 取不到；規格 commit 中沒有「規格路徑」那個檔案 | 各自失敗，訊息含該版本號 | 錯誤 | 新增 | integration | fake（fixture repo） |
+| ACT_S22_9 | 某一版的紀錄檔不存在；規格 commit 取不到；規格 commit 中沒有「規格路徑」那個檔案 | 各自結束碼 1，訊息含該版本號；本案例的紀錄檔不存在不適用共同約定的結束碼 2 | 錯誤 | 新增 | integration | fake（fixture repo） |
 | ACT_S22_10 | 鏈中有一份有「前一版」欄卻沒有「指紋表」一節的紀錄 | 結束碼 2 | 錯誤 | 新增 | integration | fake（fixture repo） |
 | ACT_S22_11 | 某一版重新使用了前一版已作廢的情境 ID | 失敗 | 錯誤 | 新增 | integration | fake（fixture repo） |
 | ACT_S22_12 | 逐版核對失敗時，把指令接在建立 `chore(verify)` commit 的指令之前 | 不會建立該 commit | 入口 | 新增 | integration | fake（fixture repo） |
