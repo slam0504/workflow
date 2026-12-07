@@ -350,7 +350,7 @@ Scenario: 指紋表必須能從規格 commit 重算，而且規格 commit 是 HE
 | 案例 ID | 描述 | 預期結果 | 類型 | 行為狀態 | 自動化手段 | 資料計畫 |
 |---|---|---|---|---|---|---|
 | ACT_S18_1 | 指紋表與目前的規格吻合，但與「規格 commit」的內容不符 | 失敗；標 `與規格 commit 的內容不符` | 錯誤 | 新增 | integration | fake（fixture repo） |
-| ACT_S18_2 | 「規格 commit」取不到，或取得到但不是 `HEAD` 的祖先 | ID 對照、紅燈、完整驗收、回歸執行各自失敗 | 錯誤 | 新增 | integration | fake（fixture repo） |
+| ACT_S18_2 | 「規格 commit」取不到，或取得到但不是 `HEAD` 的祖先 | ID 對照、紅燈、完整驗收、回歸執行、只驗指定案例各自失敗 | 錯誤 | 新增 | integration | fake（fixture repo） |
 | ACT_S18_3 | 規格、指紋表、「規格 commit」欄位一起改寫（commit 欄位改成不存在的 SHA），以回歸執行 | 失敗 | 錯誤 | 新增 | integration | fake（fixture repo） |
 | ACT_S18_4 | 整合分支新增規格修訂，階段分支尚未同步；以 `git merge` 同步；以 cherry-pick 帶入規格內容 | 尚未同步時完整驗收失敗；以 `git merge` 同步後成功；以 cherry-pick 帶入時仍然失敗 | 狀態轉換 | 新增 | integration | fake（fixture repo） |
 | ACT_S18_5 | 祖先關係成立的時點：由含規格 commit 的 base 分出的階段分支；模擬 squash 之後的整合分支；以 `--no-ff` 合併回主線之後 | 祖先檢查與規格檔檢查都不造成失敗 | 正常 | 新增 | integration | fake（fixture repo） |
@@ -436,7 +436,7 @@ Scenario: 從第 1 版到最新版逐版重算並比對核准紀錄
 | ACT_S22_6 | 「前一版」指向不相鄰的版本；版本號沒有逐版加一；少給中間一版；第一份不是 `v1` | 各自失敗 | 錯誤 | 新增 | integration | fake（fixture repo） |
 | ACT_S22_7 | 起點：舊格式 v1 的規格雜湊指向可解析、但不是「規格 commit」中「規格路徑」的 blob；新格式 v1 多出作廢列；新格式 v1 有「核准於」不是 `v1` 的列 | 各自失敗 | 錯誤 | 新增 | integration | fake（fixture repo） |
 | ACT_S22_8 | 舊格式 v1（使用者原話沒有版本字串）當第一份；新格式紀錄的使用者原話缺版本號 | 前者成功；後者失敗 | 邊界 | 新增 | integration | fake（fixture repo） |
-| ACT_S22_9 | 某一版的紀錄檔不存在；規格 commit 取不到；規格 commit 中沒有「規格路徑」那個檔案 | 各自結束碼 1，訊息含該版本號；本案例的紀錄檔不存在不適用共同約定的結束碼 2 | 錯誤 | 新增 | integration | fake（fixture repo） |
+| ACT_S22_9 | 某一版的紀錄檔不存在；規格 commit 取不到；規格 commit 中沒有「規格路徑」那個檔案 | 各自結束碼 1，stdout 第一個結論行為 `結論：不通過`，訊息含該版本號；本案例的紀錄檔不存在不適用共同約定的結束碼 2 | 錯誤 | 新增 | integration | fake（fixture repo） |
 | ACT_S22_10 | 鏈中有一份有「前一版」欄卻沒有「指紋表」一節的紀錄 | 結束碼 2 | 錯誤 | 新增 | integration | fake（fixture repo） |
 | ACT_S22_11 | 某一版重新使用了前一版已作廢的情境 ID | 失敗 | 錯誤 | 新增 | integration | fake（fixture repo） |
 | ACT_S22_12 | 逐版核對失敗時，把指令接在建立 `chore(verify)` commit 的指令之前 | 不會建立該 commit | 入口 | 新增 | integration | fake（fixture repo） |
