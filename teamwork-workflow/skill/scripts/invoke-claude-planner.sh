@@ -7,7 +7,7 @@ WORKDIR=""
 REQUEST=""
 CONTEXT=""
 OUTPUT=""
-MODEL=""
+MODEL="opus"
 DRY_RUN=0
 
 usage() {
@@ -117,9 +117,7 @@ EOF
 )
 
 CMD=(claude -p --permission-mode plan --tools "Read,Glob,Grep" --output-format text --no-session-persistence)
-if [[ -n "$MODEL" ]]; then
-  CMD+=(--model "$MODEL")
-fi
+CMD+=(--model "$MODEL")
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "[DRY-RUN] workdir: $WORKDIR"

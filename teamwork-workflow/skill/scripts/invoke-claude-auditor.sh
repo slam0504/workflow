@@ -11,12 +11,12 @@ REQUEST=""
 MILESTONES=""
 CHECKLIST="${SCRIPT_DIR}/../references/audit-checklist.md"
 OUTPUT=""
-MODEL=""
+MODEL="opus"
 DRY_RUN=0
 
 usage() {
   cat <<'EOF' >&2
-Usage: invoke-codex-auditor.sh --mode <milestone|final> --workdir <dir> --request <request.md> --milestones <milestones.md> --output <audit.md> [--milestone M1 --round 1] [--checklist <audit-checklist.md>] [--model <model>] [--dry-run]
+Usage: invoke-claude-auditor.sh --mode <milestone|final> --workdir <dir> --request <request.md> --milestones <milestones.md> --output <audit.md> [--milestone M1 --round 1] [--checklist <audit-checklist.md>] [--model <model>] [--dry-run]
 EOF
   exit 1
 }
@@ -99,7 +99,7 @@ else
 fi
 
 PROMPT=$(cat <<EOF
-你是 Teamwork 工作流的獨立審計者（Codex Auditor，嚴格唯讀）。
+你是 Teamwork 工作流的獨立審計者（Claude Auditor，嚴格唯讀）。
 本次審計範圍：${SCOPE_DESC}
 目標工作目錄：${WORKDIR}
 
@@ -108,11 +108,12 @@ PROMPT=$(cat <<EOF
 - 里程碑規劃：${MILESTONES}
 - 反偷懶檢查清單：${CHECKLIST}
 
-你的最終回覆即為完整審計報告，必須包含：
+你的最終回覆即為完整審計報告，報告第一行寫：審計引擎：Claude Code CLI（模型 ${MODEL}，獨立唯讀 session）
+報告必須包含：
 1. 審查範圍與依據
 2. 驗收標準逐項核對（附檔案路徑、行號或實測證據）
 3. 問題清單（清楚區分 [阻塞] 與 [建議]）
-4. 未驗證項目與原因（若因唯讀沙盒限制無法執行某指令，如實列出，不得假裝已驗證）
+4. 未驗證項目與原因（若因唯讀權限限制（只能執行 git diff／log／show／status）無法執行某指令，如實列出，不得假裝已驗證）
 
 嚴格規則：
 - 不得修改任何檔案或執行任何 git 寫入。
@@ -120,13 +121,10 @@ PROMPT=$(cat <<EOF
 EOF
 )
 
-CMD=(codex exec -C "$WORKDIR" -s read-only -o "$OUTPUT")
-if [[ "$(git -C "$WORKDIR" rev-parse --is-inside-work-tree 2>/dev/null || true)" != "true" ]]; then
-  CMD+=(--skip-git-repo-check)
-fi
-if [[ -n "$MODEL" ]]; then
-  CMD+=(-m "$MODEL")
-fi
+CMD=(claude -p --permission-mode plan --setting-sources ""
+  --tools "Read,Glob,Grep,Bash"
+  --allowedTools "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git status:*)"
+  --model "$MODEL" --output-format text --no-session-persistence)
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "[DRY-RUN] mode:       $MODE"
@@ -141,12 +139,23 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   exit 0
 fi
 
-command -v codex >/dev/null 2>&1 || { echo "Error: codex CLI not found in PATH" >&2; exit 1; }
+command -v claude >/dev/null 2>&1 || { echo "Error: claude CLI not found in PATH" >&2; exit 1; }
 
 mkdir -p "$(dirname "$OUTPUT")"
 rm -f "$OUTPUT"
-"${CMD[@]}" "$PROMPT"
+TMP_OUT="${OUTPUT}.tmp"
+(
+  cd "$WORKDIR"
+  "${CMD[@]}" "$PROMPT" > "$TMP_OUT"
+)
 
+if [[ ! -s "$TMP_OUT" ]]; then
+  rm -f "$TMP_OUT"
+  echo "Error: claude produced empty output" >&2
+  exit 1
+fi
+
+mv "$TMP_OUT" "$OUTPUT"
 bash "$SCRIPT_DIR/check-artifacts.sh" audit "$OUTPUT"
 VERDICT="$(tail -n 1 "$OUTPUT" | tr -d '\r')"
 echo "Audit report verified: $OUTPUT ($VERDICT)"

@@ -49,7 +49,7 @@ for rel in \
   "./references/audit-checklist.md" \
   "./scripts/init-run.sh" \
   "./scripts/invoke-claude-planner.sh" \
-  "./scripts/invoke-codex-auditor.sh" \
+  "./scripts/invoke-claude-auditor.sh" \
   "./scripts/check-artifacts.sh" \
   "./scripts/check-stale.sh"
 do
@@ -148,9 +148,17 @@ PLANNER_OUT="$(bash "$SCRIPTS_DIR/invoke-claude-planner.sh" \
 assert_ok "claude planner dry-run uses --permission-mode plan" grep -Fq -- '--permission-mode plan' <<<"$PLANNER_OUT"
 assert_ok "claude planner dry-run restricts tools to Read,Glob,Grep" grep -Eq -- '--tools Read\\?,Glob\\?,Grep' <<<"$PLANNER_OUT"
 assert_ok "claude planner dry-run uses --no-session-persistence" grep -Fq -- '--no-session-persistence' <<<"$PLANNER_OUT"
+assert_ok "claude planner dry-run defaults to --model opus" grep -Fq -- '--model opus' <<<"$PLANNER_OUT"
+PLANNER_SONNET_OUT="$(bash "$SCRIPTS_DIR/invoke-claude-planner.sh" \
+  --workdir "$REPO_DIR" \
+  --request "$RUN_DIR/request.md" \
+  --output "$RUN_DIR/out-milestones.md" \
+  --model sonnet \
+  --dry-run)"
+assert_ok "claude planner dry-run honors --model sonnet" grep -Fq -- '--model sonnet' <<<"$PLANNER_SONNET_OUT"
 
-# 8. Codex auditor dry-run checks
-AUDITOR_M_OUT="$(bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
+# 8. Claude auditor dry-run checks
+AUDITOR_M_OUT="$(bash "$SCRIPTS_DIR/invoke-claude-auditor.sh" \
   --mode milestone \
   --milestone M1 \
   --round 1 \
@@ -159,19 +167,36 @@ AUDITOR_M_OUT="$(bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
   --milestones "$RUN_DIR/milestones.md" \
   --output "$RUN_DIR/audit-m1-r1.md" \
   --dry-run)"
-assert_ok "codex milestone dry-run uses -s read-only" grep -Fq -- '-s read-only' <<<"$AUDITOR_M_OUT"
-assert_ok "codex milestone dry-run uses -o output" grep -Fq -- "-o $RUN_DIR/audit-m1-r1.md" <<<"$AUDITOR_M_OUT"
+assert_ok "claude auditor milestone dry-run uses claude -p" grep -Fq -- 'claude -p' <<<"$AUDITOR_M_OUT"
+assert_ok "claude auditor milestone dry-run uses --permission-mode plan" grep -Fq -- '--permission-mode plan' <<<"$AUDITOR_M_OUT"
+assert_ok "claude auditor milestone dry-run empties --setting-sources" grep -Fq -- "--setting-sources ''" <<<"$AUDITOR_M_OUT"
+assert_ok "claude auditor milestone dry-run uses --no-session-persistence" grep -Fq -- '--no-session-persistence' <<<"$AUDITOR_M_OUT"
+assert_ok "claude auditor milestone dry-run defaults to --model opus" grep -Fq -- '--model opus' <<<"$AUDITOR_M_OUT"
+assert_ok "claude auditor milestone dry-run allows git diff only via Bash rule" grep -Fq -- 'Bash\(git\ diff:\*\)' <<<"$AUDITOR_M_OUT"
+assert_fail "claude auditor milestone dry-run has no codex" grep -Fq -- 'codex' <<<"$AUDITOR_M_OUT"
 
-AUDITOR_F_OUT="$(bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
+AUDITOR_F_OUT="$(bash "$SCRIPTS_DIR/invoke-claude-auditor.sh" \
   --mode final \
   --workdir "$REPO_DIR" \
   --request "$RUN_DIR/request.md" \
   --milestones "$RUN_DIR/milestones.md" \
   --output "$RUN_DIR/audit-final.md" \
   --dry-run)"
-assert_ok "codex final dry-run uses -s read-only" grep -Fq -- '-s read-only' <<<"$AUDITOR_F_OUT"
+assert_ok "claude auditor final dry-run uses --permission-mode plan" grep -Fq -- '--permission-mode plan' <<<"$AUDITOR_F_OUT"
+assert_ok "claude auditor final dry-run uses --model opus" grep -Fq -- '--model opus' <<<"$AUDITOR_F_OUT"
+assert_fail "claude auditor final dry-run has no codex" grep -Fq -- 'codex' <<<"$AUDITOR_F_OUT"
 
-assert_fail "codex milestone mode without --milestone fails" bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
+AUDITOR_OVR_OUT="$(bash "$SCRIPTS_DIR/invoke-claude-auditor.sh" \
+  --mode final \
+  --workdir "$REPO_DIR" \
+  --request "$RUN_DIR/request.md" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --output "$RUN_DIR/audit-final.md" \
+  --model sonnet \
+  --dry-run)"
+assert_ok "claude auditor dry-run honors --model sonnet" grep -Fq -- '--model sonnet' <<<"$AUDITOR_OVR_OUT"
+
+assert_fail "claude auditor milestone mode without --milestone fails" bash "$SCRIPTS_DIR/invoke-claude-auditor.sh" \
   --mode milestone \
   --workdir "$REPO_DIR" \
   --request "$RUN_DIR/request.md" \
@@ -179,7 +204,7 @@ assert_fail "codex milestone mode without --milestone fails" bash "$SCRIPTS_DIR/
   --output "$RUN_DIR/audit-err.md" \
   --dry-run
 
-# 8b. Relative paths from different caller cwd & non-git vs git repo checks
+# 8b. Relative paths from different caller cwd
 CALLER_DIR="$TMP_DIR/caller-dir"
 mkdir -p "$CALLER_DIR/inputs"
 cp "$RUN_DIR/request.md" "$CALLER_DIR/inputs/req.md"
@@ -203,7 +228,7 @@ assert_ok "claude planner relative dry-run normalizes output" grep -Fxq -- "[DRY
 assert_fail "claude planner relative dry-run has no '..' segment" grep -Fq -- '..' <<<"$PLANNER_REL_OUT"
 assert_ok "claude planner dry-run does not create output dir" test ! -d "$CALLER_DIR/new-out"
 
-AUDITOR_REL_OUT="$(cd "$CALLER_DIR" && bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
+AUDITOR_REL_OUT="$(cd "$CALLER_DIR" && bash "$SCRIPTS_DIR/invoke-claude-auditor.sh" \
   --mode final \
   --workdir ../repo-demo \
   --request inputs/req.md \
@@ -211,33 +236,25 @@ AUDITOR_REL_OUT="$(cd "$CALLER_DIR" && bash "$SCRIPTS_DIR/invoke-codex-auditor.s
   --checklist inputs/chk.md \
   --output new-out/sub/audit.md \
   --dry-run)"
-assert_ok "codex auditor relative dry-run normalizes workdir" grep -Fxq -- "[DRY-RUN] workdir:    $ABS_REPO_DIR" <<<"$AUDITOR_REL_OUT"
-assert_ok "codex auditor relative dry-run normalizes request" grep -Fxq -- "[DRY-RUN] request:    $ABS_CALLER_DIR/inputs/req.md" <<<"$AUDITOR_REL_OUT"
-assert_ok "codex auditor relative dry-run normalizes milestones" grep -Fxq -- "[DRY-RUN] milestones: $ABS_CALLER_DIR/inputs/ms.md" <<<"$AUDITOR_REL_OUT"
-assert_ok "codex auditor relative dry-run normalizes checklist" grep -Fxq -- "[DRY-RUN] checklist:  $ABS_CALLER_DIR/inputs/chk.md" <<<"$AUDITOR_REL_OUT"
-assert_ok "codex auditor relative dry-run normalizes output" grep -Fxq -- "[DRY-RUN] output:     $ABS_CALLER_DIR/new-out/sub/audit.md" <<<"$AUDITOR_REL_OUT"
-assert_ok "codex auditor relative dry-run passes absolute -C and -o" grep -Fq -- "-C $ABS_REPO_DIR -s read-only -o $ABS_CALLER_DIR/new-out/sub/audit.md" <<<"$AUDITOR_REL_OUT"
-assert_fail "codex auditor relative dry-run has no '..' segment" grep -Fq -- '..' <<<"$AUDITOR_REL_OUT"
-assert_ok "codex auditor dry-run does not create output dir" test ! -d "$CALLER_DIR/new-out"
-assert_ok "codex auditor adds --skip-git-repo-check for non-git workdir" grep -Fq -- '--skip-git-repo-check' <<<"$AUDITOR_REL_OUT"
-
-GIT_REPO_DIR="$TMP_DIR/git-repo-demo"
-mkdir -p "$GIT_REPO_DIR"
-git -C "$GIT_REPO_DIR" init -q
-AUDITOR_GIT_OUT="$(bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
-  --mode final \
-  --workdir "$GIT_REPO_DIR" \
-  --request "$RUN_DIR/request.md" \
-  --milestones "$RUN_DIR/milestones.md" \
-  --output "$RUN_DIR/audit-git.md" \
-  --dry-run)"
-assert_fail "codex auditor omits --skip-git-repo-check for git repo workdir" grep -Fq -- '--skip-git-repo-check' <<<"$AUDITOR_GIT_OUT"
+assert_ok "claude auditor relative dry-run normalizes workdir" grep -Fxq -- "[DRY-RUN] workdir:    $ABS_REPO_DIR" <<<"$AUDITOR_REL_OUT"
+assert_ok "claude auditor relative dry-run normalizes request" grep -Fxq -- "[DRY-RUN] request:    $ABS_CALLER_DIR/inputs/req.md" <<<"$AUDITOR_REL_OUT"
+assert_ok "claude auditor relative dry-run normalizes milestones" grep -Fxq -- "[DRY-RUN] milestones: $ABS_CALLER_DIR/inputs/ms.md" <<<"$AUDITOR_REL_OUT"
+assert_ok "claude auditor relative dry-run normalizes checklist" grep -Fxq -- "[DRY-RUN] checklist:  $ABS_CALLER_DIR/inputs/chk.md" <<<"$AUDITOR_REL_OUT"
+assert_ok "claude auditor relative dry-run normalizes output" grep -Fxq -- "[DRY-RUN] output:     $ABS_CALLER_DIR/new-out/sub/audit.md" <<<"$AUDITOR_REL_OUT"
+assert_fail "claude auditor relative dry-run has no '..' segment" grep -Fq -- '..' <<<"$AUDITOR_REL_OUT"
+assert_ok "claude auditor dry-run does not create output dir" test ! -d "$CALLER_DIR/new-out"
 
 # 8c. Mock CLI non-dry-run relative output from different caller cwd
 MOCK_BIN="$TMP_DIR/mock-bin"
 mkdir -p "$MOCK_BIN"
 cat > "$MOCK_BIN/claude" <<'EOF'
 #!/usr/bin/env bash
+for arg in "$@"; do
+  if [[ "$arg" == "--setting-sources" ]]; then
+    printf '# Audit\n\n審計結論：通過\n'
+    exit 0
+  fi
+done
 cat <<'PLAN'
 # Milestones: mock
 
@@ -258,19 +275,6 @@ PLAN
 EOF
 chmod +x "$MOCK_BIN/claude"
 
-cat > "$MOCK_BIN/codex" <<'EOF'
-#!/usr/bin/env bash
-OUT=""
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    -o) OUT="${2:-}"; shift 2 ;;
-    *) shift ;;
-  esac
-done
-printf '# Audit\n\n審計結論：通過\n' > "$OUT"
-EOF
-chmod +x "$MOCK_BIN/codex"
-
 assert_ok "claude planner non-dry-run writes relative output from caller cwd" bash -c '
   cd "$1" && PATH="$2:$PATH" bash "$3/invoke-claude-planner.sh" \
     --workdir ../repo-demo \
@@ -280,16 +284,52 @@ assert_ok "claude planner non-dry-run writes relative output from caller cwd" ba
 assert_ok "claude planner output exists in caller dir" test -s "$CALLER_DIR/mock-out/sub/milestones.md"
 assert_ok "claude planner output not written into workdir" test ! -e "$REPO_DIR/mock-out"
 
-assert_ok "codex auditor non-dry-run writes relative output from caller cwd" bash -c '
-  cd "$1" && PATH="$2:$PATH" bash "$3/invoke-codex-auditor.sh" \
+assert_ok "claude auditor non-dry-run writes relative output from caller cwd" bash -c '
+  cd "$1" && PATH="$2:$PATH" bash "$3/invoke-claude-auditor.sh" \
     --mode final \
     --workdir ../repo-demo \
     --request inputs/req.md \
     --milestones mock-out/sub/milestones.md \
     --output mock-out/sub/audit.md
 ' _ "$CALLER_DIR" "$MOCK_BIN" "$SCRIPTS_DIR"
-assert_ok "codex auditor output exists in caller dir" test -s "$CALLER_DIR/mock-out/sub/audit.md"
-assert_ok "codex auditor output not written into workdir" test ! -e "$REPO_DIR/mock-out"
+assert_ok "claude auditor output exists in caller dir" test -s "$CALLER_DIR/mock-out/sub/audit.md"
+assert_ok "claude auditor output not written into workdir" test ! -e "$REPO_DIR/mock-out"
+
+MOCK_EMPTY="$TMP_DIR/mock-empty"
+mkdir -p "$MOCK_EMPTY"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$MOCK_EMPTY/claude"
+chmod +x "$MOCK_EMPTY/claude"
+assert_fail "claude auditor fails on empty output" bash -c '
+  cd "$1" && PATH="$2:$PATH" bash "$3/invoke-claude-auditor.sh" \
+    --mode final \
+    --workdir ../repo-demo \
+    --request inputs/req.md \
+    --milestones inputs/ms.md \
+    --output empty-out/audit.md
+' _ "$CALLER_DIR" "$MOCK_EMPTY" "$SCRIPTS_DIR"
+assert_ok "no partial audit output left" test ! -e "$CALLER_DIR/empty-out/audit.md"
+
+MOCK_BADVERDICT="$TMP_DIR/mock-badverdict"
+mkdir -p "$MOCK_BADVERDICT"
+printf '#!/usr/bin/env bash\nprintf "# Audit\\n\\n大概通過吧\\n"\n' > "$MOCK_BADVERDICT/claude"
+chmod +x "$MOCK_BADVERDICT/claude"
+assert_fail "claude auditor fails on invalid verdict" bash -c '
+  cd "$1" && PATH="$2:$PATH" bash "$3/invoke-claude-auditor.sh" \
+    --mode final \
+    --workdir ../repo-demo \
+    --request inputs/req.md \
+    --milestones inputs/ms.md \
+    --output badverdict-out/audit.md
+' _ "$CALLER_DIR" "$MOCK_BADVERDICT" "$SCRIPTS_DIR"
+
+assert_fail "claude auditor fails when claude CLI missing" bash -c '
+  cd "$1" && PATH="/usr/bin:/bin" /bin/bash "$2/invoke-claude-auditor.sh" \
+    --mode final \
+    --workdir ../repo-demo \
+    --request inputs/req.md \
+    --milestones inputs/ms.md \
+    --output nocli-out/audit.md
+' _ "$CALLER_DIR" "$SCRIPTS_DIR"
 
 # 9. check-stale.sh tests (fresh / stale / done)
 assert_ok "fresh progress.md passes check-stale" bash "$SCRIPTS_DIR/check-stale.sh" "$RUN_DIR/progress.md" --max-minutes 20
