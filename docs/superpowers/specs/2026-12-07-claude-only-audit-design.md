@@ -44,11 +44,7 @@
 ### 5.1 teamwork-workflow
 
 1. `skill/scripts/invoke-codex-auditor.sh` 以 `git mv` 改名為 `invoke-claude-auditor.sh`，介面（參數、`--dry-run`、輸出路徑處理、`check-artifacts.sh audit` 驗證、最後一行結論檢查）保持不變。執行指令改為：
-   ```
-   claude -p --permission-mode plan --tools "<唯讀工具白名單>" \
-     --model "${MODEL:-opus}" --output-format text --no-session-persistence
-   ```
-   在 `--workdir` 內執行，stdout 先寫暫存檔、非空才移到 `--output`（沿用 planner 的寫法）。移除 `--skip-git-repo-check` 相關邏輯。
+   5.3 的指令，在 `--workdir` 內執行，stdout 先寫暫存檔、非空才移到 `--output`（沿用 planner 的寫法）。移除 `--skip-git-repo-check` 相關邏輯。
 2. 審計 prompt 改稱「Claude Auditor」，並要求報告開頭註明「審計引擎：Claude Code CLI（<model>，獨立唯讀 session）」。
 3. `invoke-claude-planner.sh` 的 `--model` 預設改為 `opus`（仍可用 `--model` 覆寫）。
 4. 文件同步：`teamwork-spec.md`（版本升 v0.3、原則 3 改寫、修訂說明）、`skill/SKILL.md`（description、角色表、Phase 2 指令）、`references/runtime-adapters.md`（模型對應表、宿主為 Claude Code 時審計不可在主 session 自審）、`references/roles.md`、`references/artifacts.md`、`references/audit-checklist.md`、`teamwork-workflow/README.md`。
@@ -59,14 +55,28 @@
 1. `skill/SKILL.md`：description、角色表的審查者改為「Claude 審查者（獨立 `claude -p` 唯讀 session）」；第 5 節送審指令改為在階段 worktree 內執行 `claude -p ...`（同 5.1 的旗標），stdout 寫入審查紀錄；prompt 不再用 Codex 的 `$git-branch-workflow` 語法，改為直接指向草案 4.4 的路徑。
 2. 審查者需要讀 `git diff`／`git log`，唯讀工具白名單需包含只讀的 git 指令（見 5.3）。
 
-### 5.3 唯讀工具白名單（實作第一步先驗證）
+### 5.3 唯讀工具白名單（2026-12-07 已用 Claude Code 2.1.337 實測）
 
-風險最高的相依是「`claude -p --permission-mode plan` 下，審計者能否執行只讀的 Bash 指令（`git diff`、`git log`、跑測試），且確實無法寫檔」。實作第一步用真實輸入驗證：
+實測結果（暫存 git repo、`--model sonnet`）：
 
-- 若 plan mode 下只讀 Bash 可用、寫入指令被擋：白名單用 `Read,Glob,Grep,Bash`。
-- 否則：白名單用 `Read,Glob,Grep` 加上 `--allowedTools` 限定的只讀 git 指令（例如 `Bash(git diff:*)`、`Bash(git log:*)`、`Bash(git show:*)`）；無法執行的測試由審計者列為未驗證項目。
+1. `--permission-mode plan --tools "Read,Glob,Grep,Bash"`：`git log` 可執行；`bash -c 'echo ok'` 被權限機制擋下（「This command requires approval」）。
+2. 同上設定時，審計 session 會載入使用者的 `~/.claude/settings.json`，其中有 `Bash(/usr/local/bin/python3:*)`、`Bash(go run:*)`、`Bash(make lint-fix:*)` 等 allow 規則；以 python 寫檔的請求沒有執行，但那是模型依 plan mode 自行拒絕，不是權限機制擋下。
+3. `--setting-sources "" --allowedTools "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)"`（`--permission-mode default`）：python 寫檔被權限機制擋下、未建立檔案；`git log` 可執行。
 
-驗證結果寫進實作紀錄，並在 PR 說明中列出。
+因此兩個唯讀 session（teamwork 審計、git-branch-workflow 審查）統一使用：
+
+```
+claude -p --permission-mode plan --setting-sources "" \
+  --tools "Read,Glob,Grep,Bash" \
+  --allowedTools "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git status:*)" \
+  --model "${MODEL:-opus}" --output-format text --no-session-persistence
+```
+
+- `--setting-sources ""`：不載入 user／project／local 設定的 allow 規則，避免使用者或目標 repo 的放行規則讓審計者寫檔。
+- plan mode 再加一層模型端的唯讀約束。
+- 剩餘風險：`git diff --output=<file>` 等少數 git 選項可寫檔，`Bash(git diff:*)` 會放行；只靠 plan mode 約束，於文件中揭露。
+- 審計者無法跑測試：測試結果以 Builder／階段執行者留下的實測輸出為依據，審計者要獨立重跑的指令列為未驗證項目（與原本 Codex 唯讀沙盒的限制相同）。
+- planner 只有 `Read,Glob,Grep`、沒有 Bash，維持原旗標，只改模型預設。
 
 ### 5.4 根目錄 README
 
