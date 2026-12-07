@@ -11,7 +11,7 @@ description: >
 
 ## 0. 規範來源
 
-- 唯一依據是草案：`/Users/eason/playground/workflow/git-branch-workflow/git-branch-workflow-draft.md`。
+- 唯一依據是草案：[git-branch-workflow-draft.md](../git-branch-workflow-draft.md)（相對於本 skill 目錄；skill 以 symlink 安裝時，以 symlink 指向的實際位置計算）。
   本 skill 只補充 AI agent 執行草案時的分工與注意事項，不複製草案的指令；指令一律回草案對應小節讀取當下版本。
 - 先讀草案第 3 節（角色）與第 4 節開頭「指令區塊的共同規則」，再依角色讀需要的小節，不必一次讀完整份。
 - 交接紀錄模板：同目錄的 `trial-templates.md` 模板 A。

@@ -31,28 +31,28 @@ teamwork-workflow/
 
 ## 安裝為 Skill（各 Agent 通用）
 
-使用 symlink 安裝（修改本 repo 內檔案即生效）：
+使用 symlink 安裝（修改本 repo 內檔案即生效）。以下指令都在 repo 根目錄執行：
 
 ```bash
 # Antigravity (AGY)
 mkdir -p ~/.gemini/config/skills
-ln -s /Users/eason/playground/workflow/teamwork-workflow/skill ~/.gemini/config/skills/teamwork-workflow
+ln -s "$PWD/teamwork-workflow/skill" ~/.gemini/config/skills/teamwork-workflow
 
 # Claude Code（/teamwork-workflow）
 mkdir -p ~/.claude/skills
-ln -s /Users/eason/playground/workflow/teamwork-workflow/skill ~/.claude/skills/teamwork-workflow
+ln -s "$PWD/teamwork-workflow/skill" ~/.claude/skills/teamwork-workflow
 
 # Codex（$teamwork-workflow）
 mkdir -p ~/.agents/skills
-ln -s /Users/eason/playground/workflow/teamwork-workflow/skill ~/.agents/skills/teamwork-workflow
+ln -s "$PWD/teamwork-workflow/skill" ~/.agents/skills/teamwork-workflow
 
 # 單一專案內（支援 .agents/skills/ 的任意工具）
 mkdir -p <project>/.agents/skills
-ln -s /Users/eason/playground/workflow/teamwork-workflow/skill <project>/.agents/skills/teamwork-workflow
+ln -s "$PWD/teamwork-workflow/skill" <project>/.agents/skills/teamwork-workflow
 ```
 
 ## 自動化驗證
 
 ```bash
-bash /Users/eason/playground/workflow/teamwork-workflow/tests/selftest.sh
+bash teamwork-workflow/tests/selftest.sh
 ```
