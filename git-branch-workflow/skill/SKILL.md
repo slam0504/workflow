@@ -4,7 +4,7 @@ description: >
   在 git repo 修改追蹤中的檔案時使用（功能開發、bug 修正、重構；不論使用者有沒有提到 commit），或使用者提到階段分支、
   整合分支、worktree 平行開發、Reviewed-SHA、chore(verify)、交接紀錄時使用。依「Git 分支與 commit
   工作流草案」執行：Claude 主 session 擔任整合者並負責所有 git 寫入，階段實作交給 subagent，
-  審查交給 Codex（唯讀）。Claude Code 用 /git-branch-workflow；Codex 用 $git-branch-workflow。
+  審查交給獨立的唯讀 claude -p session。Claude Code 用 /git-branch-workflow。
 ---
 
 # git-branch-workflow
@@ -28,7 +28,7 @@ description: >
 |---|---|---|---|---|
 | Claude 主 session | 整合者 | 4.1 規劃、4.2 共用契約與 base tag、派工給階段執行者、送審、4.5 依序合併、4.6 整合驗證、4.7 合併回 `main`、4.8 清理、紀錄分支的 commit 與推送 | 自己在階段 worktree 開發 | 4.1、4.2、4.5–4.8、5.2、5.3 |
 | Claude subagent（被派到某個階段） | 階段執行者 | 4.3 建立 worktree、開發、commit 與推送、4.4 依審查修正、寫交接紀錄檔 | 切換到 `feat/<topic>` 或 `main`；rebase、force push；合併、建立 `chore(verify)`、刪除分支；commit 紀錄分支 | 4.3、4.4、5.1、第 6 節 |
-| Codex | 審查者 | 依 4.4 審查受審 SHA，回覆完整審查紀錄 | 任何 git 寫入；修改 repo 檔案 | 4.4 |
+| 獨立 `claude -p` 唯讀 session | 審查者 | 依 4.4 審查受審 SHA，回覆完整審查紀錄 | 任何 git 寫入；修改 repo 檔案 | 4.4 |
 
 使用者在對話中明確指定其他分工時，依使用者指示。
 
@@ -58,7 +58,7 @@ description: >
     git worktree add --orphan -b workflow-records ../<repo>-records
   fi
   ```
-- 只有整合者在紀錄 worktree commit 與推送（`git push -u origin workflow-records`）。subagent 與 Codex 只寫檔或回覆內容，避免多方同時操作同一個 worktree。
+- 只有整合者在紀錄 worktree commit 與推送（`git push -u origin workflow-records`）。subagent 與審查者只寫檔或回覆內容，避免多方同時操作同一個 worktree。
 - 紀錄分支不合併進 `main`，4.8 也不刪除它。
 
 ## 4. 派工給階段執行者（subagent）
@@ -73,28 +73,33 @@ description: >
 
 審查要求修正時，派新的 subagent，附上審查紀錄的路徑。
 
-## 5. 送審（整合者呼叫 Codex）
+## 5. 送審（整合者呼叫唯讀 Claude 審查者）
 
-階段執行者回報後，整合者取得基準 SHA（`git rev-parse origin/feat/<topic>`）與受審 SHA（遠端階段分支頂端），執行（Bash timeout 設 600000，或放背景執行）：
+階段執行者回報後，整合者取得基準 SHA（`git rev-parse origin/feat/<topic>`）與受審 SHA（遠端階段分支頂端），在 `<階段 worktree>` 內執行（Bash timeout 設 600000，或放背景執行）：
 
 ```bash
-codex exec -C <階段 worktree> -s read-only \
-  -o <紀錄 worktree>/<topic>/review-p<N>-r<M>.md \
-  "使用 \$git-branch-workflow 擔任審查者。審查 <topic>-p<N> 第 <M> 輪：基準 SHA <基準 SHA>，受審 SHA <受審 SHA>，交接紀錄 <交接紀錄路徑>。依草案 4.4 審查；最後的回覆就是完整審查紀錄（基準 SHA、受審 SHA、審查結論與問題清單、驗證結果、未驗證項目、試跑觀察），最後一行寫「審查結論：通過」或「審查結論：需修正」。"
+cd <階段 worktree> && claude -p --permission-mode plan --setting-sources "" \
+  --tools "Read,Glob,Grep,Bash" \
+  --allowedTools "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git status:*)" \
+  --model opus --output-format text --no-session-persistence \
+  "你是 git-branch-workflow 的審查者。依草案 4.4 審查 <topic>-p<N> 第 <M> 輪：基準 SHA <基準 SHA>，受審 SHA <受審 SHA>，交接紀錄 <交接紀錄路徑>。草案路徑：<repo>/git-branch-workflow/git-branch-workflow-draft.md（整合者填入實際絕對路徑）。最後的回覆就是完整審查紀錄（基準 SHA、受審 SHA、審查結論與問題清單、驗證結果、未驗證項目、試跑觀察），最後一行寫「審查結論：通過」或「審查結論：需修正」。" \
+  > <紀錄 worktree>/<topic>/review-p<N>-r<M>.md
 ```
 
-- `-s read-only` 讓 Codex 無法寫入任何檔案；審查紀錄由 `-o` 寫出最後的回覆。
+- 審查者無法用 `$git-branch-workflow` 載入 skill，所以 prompt 直接給草案的絕對路徑，由整合者填入。`--model opus` 可依需要改成其他模型。
+- 唯讀由三層保證：`--setting-sources ""` 忽略使用者與專案的允許規則，`--allowedTools` 只放行唯讀的 git 指令，再加上 plan 模式。殘餘風險：`git diff --output=<檔案>` 仍可寫檔，因此審查結束後整合者要確認階段 worktree 沒有多出檔案。
+- 審查者不能執行測試，需要跑測試的項目一律列為未驗證並說明原因。
+- 審查紀錄由 stdout 轉向寫出：使用前先確認檔案存在且非空；指令的結束碼不是 0，或輸出為空，視為審查失敗，不得當作通過。
 - 用 `tail -n 1` 讀結論行判定結果：
   - 需修正：依第 4 節派新的 subagent 修正，再送下一輪（`<M>` 加 1）。
   - 通過：commit 並推送紀錄分支，以這份紀錄的受審 SHA 作為 4.5 的 `Reviewed-SHA`。
-  - 檔案不存在、沒有結論行，或紀錄中的受審 SHA 與送審時不同：停止並回報，不要自行判定通過。
-- Codex 審查者：只讀，不執行任何 git 寫入；需要跑測試但被唯讀限制擋下時，列為未驗證項目並說明原因。
+  - 檔案不存在或為空、沒有結論行，或紀錄中的受審 SHA 與送審時不同：停止並回報，不要自行判定通過。
 
 ## 6. agent 執行草案指令區塊時的調整
 
 草案的指令區塊以「同一個互動終端機」為前提。agent 的 shell 工具與互動終端機不同，只允許做下列調整，其他部分照草案原樣執行：
 
-1. **shell 變數不會跨工具呼叫保留**：Claude Code 的 Bash 工具與 Codex 每次呼叫都是新的 shell，`MERGED_SHA`、`VERIFY_SHA`、`FINAL`、`MAIN_BASE`、`REVIEWED` 等變數在下一次呼叫會消失。草案要求在同一個終端機依序執行的區塊（例如 4.5 步驟 2 接 4.6、4.7 步驟 1a 接 1b、4.7 步驟 2 接步驟 3），要放在**同一次**指令呼叫裡執行，可以先寫成暫存腳本再用 `bash <腳本>` 執行。不要另外加 `set -e` 或改寫 `&&` 串接。
+1. **shell 變數不會跨工具呼叫保留**：Claude Code 的 Bash 工具每次呼叫都是新的 shell，`MERGED_SHA`、`VERIFY_SHA`、`FINAL`、`MAIN_BASE`、`REVIEWED` 等變數在下一次呼叫會消失。草案要求在同一個終端機依序執行的區塊（例如 4.5 步驟 2 接 4.6、4.7 步驟 1a 接 1b、4.7 步驟 2 接步驟 3），要放在**同一次**指令呼叫裡執行，可以先寫成暫存腳本再用 `bash <腳本>` 執行。不要另外加 `set -e` 或改寫 `&&` 串接。
    - 變數消失時核對會失敗而停止，不會誤合併。**不可**為了讓核對通過而手動把 SHA 填回變數，那等於跳過核對。
 2. **不能開互動編輯器**：4.5 的 `git commit` 會開編輯器。先依 5.2 格式把訊息寫進檔案，把該處的 `git commit` 換成 `git commit -F <訊息檔>`。訊息檔要放在 worktree 以外，放在 worktree 內會讓 `git status --porcelain` 核對失敗；改放在該 worktree 的 git 目錄（例如 `"$(git rev-parse --git-dir)/wf-commit-msg.txt"`），commit 完刪除。不要放 `$TMPDIR` 或 `/tmp`，重開機會被清空。
    - trailer 要放在訊息檔最後一段而且連續：`Refs`、`Phase`、`Reviewed-SHA`、`Review` 和 `Co-Authored-By` 等其他 trailer 之間不留空行。git 只把最後一段當 trailer，中間多一個空行，`Reviewed-SHA` 就讀不到；4.6、4.7 不會發現，到 4.8 清理才被擋下，那時 commit 已經合併，無法修正。
@@ -115,7 +120,7 @@ codex exec -C <階段 worktree> -s read-only \
 ## 7. 交接與試跑紀錄
 
 - 階段執行者結束前依模板 A 寫交接紀錄（填最新 SHA）；整合者在 session 結束前 commit 並推送紀錄分支，確保換環境後能接續。
-- 流程已正式採用，仍持續觀察。遇到下列情況時，在紀錄分支的 `trial-log.md` 追加一筆（日期、角色、草案小節、發生什麼事、怎麼處理）；subagent 與 Codex 改為在回報或審查紀錄中寫出，由整合者轉記：
+- 流程已正式採用，仍持續觀察。遇到下列情況時，在紀錄分支的 `trial-log.md` 追加一筆（日期、角色、草案小節、發生什麼事、怎麼處理）；subagent 與審查者改為在回報或審查紀錄中寫出，由整合者轉記：
   - 草案指令照抄無法執行，或第 6 節的調整不夠用
   - 核對擋下（不論是否預期中）
   - 草案沒寫到、必須問使用者才能繼續的情況
