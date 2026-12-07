@@ -74,6 +74,6 @@
 ### v0.3
 
 - **審計改由 Claude 執行**：原由舊版外部審計 CLI 執行的 Milestone Audit 與 Final Success Audit，改為 Claude CLI 另開獨立唯讀 session；腳本更名為 `invoke-claude-auditor.sh`，參數不變。規劃與審計的模型預設皆為 `opus`（可用 `--model` 覆寫）。
-- **唯讀限制**：審計指令為 `claude -p --permission-mode plan --setting-sources "" --tools "Read,Glob,Grep,Bash" --allowedTools "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git status:*)"`，在 `--workdir` 內執行。`--setting-sources ""` 讓審計 session 不載入使用者或目標 repo 設定中的放行規則；plan mode 再加一層模型端的唯讀約束。Planner 僅有 `Read,Glob,Grep`，沒有 Bash。
+- **唯讀限制**：審計指令為 `claude -p --permission-mode plan --setting-sources "" --tools "Read,Glob,Grep,Bash" --allowedTools "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git status:*)" --add-dir <request／milestones／checklist 所在目錄>`，在 `--workdir` 內執行（唯讀 session 預設只能讀 cwd，依據檔在 run 目錄與 skill references，需 `--add-dir` 開放）。`--setting-sources ""` 讓審計 session 不載入使用者或目標 repo 設定中的放行規則；plan mode 再加一層模型端的唯讀約束。Planner 僅有 `Read,Glob,Grep`，沒有 Bash。
 - **審計者無法跑測試**：測試證據以 Builder 實測輸出為準，審計者需要獨立重跑的項目列為「未驗證」。
 - **剩餘風險**：`git diff --output=<file>` 等少數 git 選項可寫檔，而 `Bash(git diff:*)` 會放行；目前只靠 plan mode 約束，並非權限機制層級的硬性阻擋。

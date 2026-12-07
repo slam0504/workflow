@@ -81,11 +81,13 @@ description: >
 cd <階段 worktree> && claude -p --permission-mode plan --setting-sources "" \
   --tools "Read,Glob,Grep,Bash" \
   --allowedTools "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git status:*)" \
+  --add-dir <紀錄 worktree> <草案所在目錄> \
   --model opus --output-format text --no-session-persistence \
   "你是 git-branch-workflow 的審查者。依草案 4.4 審查 <topic>-p<N> 第 <M> 輪：基準 SHA <基準 SHA>，受審 SHA <受審 SHA>，交接紀錄 <交接紀錄路徑>。草案路徑：<repo>/git-branch-workflow/git-branch-workflow-draft.md（整合者填入實際絕對路徑）。最後的回覆就是完整審查紀錄（基準 SHA、受審 SHA、審查結論與問題清單、驗證結果、未驗證項目、試跑觀察），最後一行寫「審查結論：通過」或「審查結論：需修正」。" \
   > <紀錄 worktree>/<topic>/review-p<N>-r<M>.md
 ```
 
+- 審查者預設只能讀 cwd（階段 worktree）；交接紀錄所在的紀錄 worktree 與草案所在目錄須以 `--add-dir` 開放（實測未開放時讀取被拒）。
 - 審查者無法用 `$git-branch-workflow` 載入 skill，所以 prompt 直接給草案的絕對路徑，由整合者填入。`--model opus` 可依需要改成其他模型。
 - 唯讀由三層保證：`--setting-sources ""` 忽略使用者與專案的允許規則，`--allowedTools` 只放行唯讀的 git 指令，再加上 plan 模式。殘餘風險：`git diff --output=<檔案>` 仍可寫檔，因此審查結束後整合者要確認階段 worktree 沒有多出檔案。
 - 審查者不能執行測試，需要跑測試的項目一律列為未驗證並說明原因。

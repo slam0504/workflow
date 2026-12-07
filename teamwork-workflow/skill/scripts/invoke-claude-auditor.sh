@@ -121,10 +121,23 @@ PROMPT=$(cat <<EOF
 EOF
 )
 
+# 唯讀 session 預設只能讀 cwd；依據檔所在目錄需用 --add-dir 開放（去重）
+ADD_DIRS=()
+for f in "$REQUEST" "$MILESTONES" "$CHECKLIST"; do
+  d="$(dirname "$f")"
+  [[ "$d" == "$WORKDIR" ]] && continue
+  if [[ ${#ADD_DIRS[@]} -eq 0 ]] || [[ " ${ADD_DIRS[*]} " != *" $d "* ]]; then
+    ADD_DIRS+=("$d")
+  fi
+done
+
 CMD=(claude -p --permission-mode plan --setting-sources ""
   --tools "Read,Glob,Grep,Bash"
-  --allowedTools "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git status:*)"
-  --model "$MODEL" --output-format text --no-session-persistence)
+  --allowedTools "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git status:*)")
+if [[ ${#ADD_DIRS[@]} -gt 0 ]]; then
+  CMD+=(--add-dir "${ADD_DIRS[@]}")
+fi
+CMD+=(--model "$MODEL" --output-format text --no-session-persistence)
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "[DRY-RUN] mode:       $MODE"
