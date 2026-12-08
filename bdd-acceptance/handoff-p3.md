@@ -173,3 +173,18 @@
   - 禁止修改檔案檢查：零異動；`test-manifest.md` 僅追加列（`MANIFEST_ONLY_ADDED=OK`）
   - `git status --porcelain --untracked-files=all`（commit 後）：為空
 - **下一步**：送 Codex M4 審計。
+
+### M5 完成（p3 Task 4：S20–S22 測試、斷言對照表、整合者閘門、紅燈 commit T 與紅燈證據）
+- 紅燈 commit `T`：`1ad912a8afa03b4c2552171bd63409006206cfdb`（`test(bdd-acceptance-p3): S20–S22 測試與測試清單`，已推送至 `origin/feat/bdd-acceptance-p3-per-case`）
+- 腳本狀態：`git diff --quiet bdd-acceptance-base-v3 HEAD -- bdd-acceptance/tools/ac_trace.py bdd-acceptance/tools/junit_runner.py` 通過（仍為 v4）。
+- 新增測試檔與測試數：
+  - `test_red_fingerprint.py`（14 測試：`ACT_S20_1`–`ACT_S20_7`）
+  - `test_partial.py`（20 測試：`ACT_S21_1`–`ACT_S21_8`）
+  - `test_verify_chain.py`（24 測試：`ACT_S22_1`–`ACT_S22_12`）
+  - `test-manifest.md` 追加 58 列（共 267 列，對應全 133 個 `ACT_*` 案例；`--coverage-only` 退出碼 0、`結論：通過`）
+- 獨立整合者閘門：`/Users/eason/playground/workflow-records/bdd-acceptance/gate-p3-r1.md`（`閘門結論：通過`，核對 `/Users/eason/playground/workflow-records/bdd-acceptance/assert-map-p3.md` 全 83 案例與 212 條斷言行號，0 阻塞）。
+- 紅燈證據（於乾淨工作樹 `HEAD = 1ad912a` 執行）：
+  - 全套輔助紀錄：`/Users/eason/playground/workflow-records/bdd-acceptance/unittest-at-T-p3.txt`（`Ran 267 tests in 99.407s`，`FAILED (failures=180)`，0 ERROR，`exit=1`；既有 89 測試中僅 `test_ACT_S02_4_spec_changed_after_approval` 與 `test_ACT_S08_5_integration_test_file_changed` 兩個失敗）
+  - 正式紅燈報告：`/Users/eason/playground/workflow-records/bdd-acceptance/red-p3.md`（`結論：通過`、`當時執行`、結束碼 0，涵蓋 81 個案例：`ACT_S08_5` 與 `ACT_S12_1`–`ACT_S22_12` 全數 80 個新案例；不含已核准延後驗證例外 `ACT_S02_4`、`ACT_S08_2`）
+  - 紅燈證明範圍說明（依計畫「紅燈的歸因」）：`ACT_S12`–`ACT_S22` 的紅燈係因 v4 尚無 `--diff` 觸發 `差異輸出不可用`，僅證明新格式前提在 v4 不存在，不代表已執行至各案例的行為斷言；各案例斷言對應由 `assert-map-p3.md` 與 `gate-p3-r1.md` 把關。
+- 81 個 `<IDS>` 完整清單：`ACT_S12_1`–`ACT_S12_6`、`ACT_S13_1`–`ACT_S13_8`、`ACT_S14_1`–`ACT_S14_9`、`ACT_S15_1`–`ACT_S15_6`、`ACT_S16_1`–`ACT_S16_6`、`ACT_S17_1`–`ACT_S17_6`、`ACT_S18_1`–`ACT_S18_7`、`ACT_S19_1`–`ACT_S19_5`、`ACT_S20_1`–`ACT_S20_7`、`ACT_S21_1`–`ACT_S21_8`、`ACT_S22_1`–`ACT_S22_12`、`ACT_S08_5`。
