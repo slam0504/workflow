@@ -1,7 +1,7 @@
 # Git 分支與 commit 工作流草案
 
-- 版本：v0.9.1（依第六輪審查修正 4.9 automatic rebase 說明；修訂內容見第 10 節）
-- 日期：2026-11-24
+- 版本：v0.9.2（納入驗證紅旗、規劃審查包／高風險切片、舉證與對抗查證、純文件 Skip-Review 留痕與雙層阻塞／確認輪 3C；修訂內容見第 10 節）
+- 日期：2026-12-08
 - 適用：多個 session（人或 AI）平行開發同一個專案、需要跨 session 或換環境接手的情境
 - 用語：本文的「MR」泛指 GitLab merge request 與 GitHub pull request；兩個平台操作上的差異集中在 4.9
 
@@ -83,6 +83,11 @@ git tag <topic>-plan-v1          # 只標記規劃定稿，不作為階段分支
 
 判斷不了是否互不影響的階段，改成依序進行。
 
+規劃審查包與階段切片原則：
+- **規劃審查包（純事實＋定界）**：規劃書送審前整理純事實審查包（目標範圍、既有程式／契約證據、驗證指令與檔案邊界），不夾帶主觀辯護，並明確標出允許修改邊界與結尾檢查，避免資訊截斷或跨界修改。
+- **高風險獨立階段切片**：涉及金流／帳務、權限／驗證、批次刪資料或破壞性遷移的變更，應切片為獨立階段（獨立階段分支與 worktree、單獨送審與整合驗證），避免混在一般功能階段中稀釋審查注意力。
+- **小任務單階段批次送審**：低風險、無需平行拆解的小任務，合併為單一階段 `p1` 批次實作與送審；流程與各關卡核對仍不得省略。
+
 ### 4.2 共用契約與共同起點
 
 **為什麼**：git 只偵測得到文字衝突，偵測不到語意衝突。共用契約先定案，平行階段才有一致的依據；共同起點要在契約完成**之後**建立，否則階段分支會漏掉契約。
@@ -128,21 +133,35 @@ worktree 注意事項：
 **為什麼**：只寫審查輪次無法知道審查者看的是哪個版本、哪些問題已處理；審查結論必須綁定確切版本，之後的變更才知道要重驗什麼。
 
 **怎麼做**：
-1. 審查紀錄寫在 MR 或其他持久位置，至少包含：
+1. 審查紀錄寫在 MR 或其他持久位置（預設 `workflow-records/<topic>/review-p<N>-r<M>.md`），至少包含：
 
    | 欄位 | 內容 |
    |---|---|
    | 基準 SHA | 審查當下目標分支（`feat/<topic>`）的 SHA |
    | 受審 SHA | 被審查的階段分支 SHA |
-   | 審查結論 | 通過／需修正，及問題清單 |
+   | 審查結論 | 通過／需修正／確認輪 `3C` 結果，及問題清單 |
    | 驗證結果 | 跑了哪些 test / lint / build，結果如何 |
    | 未驗證項目 | 沒跑或無法在本機驗證的項目，及原因 |
 
    完整紀錄可以放在 MR；但合併前的審查與驗證結論和受審 SHA 必須寫進階段 squash commit（5.2），MR 連結只當補充。commit 不貼完整測試輸出。
-2. 修正方式：
+2. 舉證與對抗查證原則：
+   - **強制讀檔舉證**：審查紀錄中的每項發現或通過結論，必須附上具體 `路徑:行號` 或實測命令輸出，不得憑記憶或推測斷言。
+   - **預設批評可能是錯的、不表決**：整合者與審查者面對問題或批評時，不採多數決／不盲從既有評語，應先實際讀檔或重跑指令查證該批評是否成立再決斷。
+3. 雙層阻塞判定與確認輪 `3C`：
+   - **第一層（無條件硬阻塞）**：自動化測試／驗證失敗、規格或完成條件未達、假測試／過度 mock／刪改既有測試、越界修改（超出階段範圍）、未實作 stub、安全／權限／資料損毀缺陷 → 一律判 `需修正`。
+   - **第二層（非驗證失敗類發現：重大三條件）**：非屬第一層之發現，須同時符合以下三項才列為 `[阻塞]`（判 `需修正`），其餘歸 `[建議]`：
+     1. 常走的路（高頻核心路徑，或涉金額／權限／刪資料）；
+     2. 照做會壞、做錯或跳過使用者明確決定；
+     3. 錯了不報錯且後續自動化關卡抓不到。
+   - **單次確認輪 `3C`**：連續第 3 輪修正後仍未過、且確認**已無第一層硬阻塞**時，整合者可經使用者選擇進入單次確認輪 `3C`：僅審查第 3 輪修正 diff；範圍外的非硬阻塞邊角發現歸 `[建議]`、不擋結論；若引入第一層硬阻塞仍必判 `需修正`。`3C` 通過後，仍須以該輪**最新受審 SHA** 作為 4.5 的 `Reviewed-SHA`（不可沿用舊輪 SHA）。
+4. 修正方式：
    - 小修正：直接在階段分支 commit，subject 標明對應的審查輪次，例如 `fix: 依審查 r1 修正分頁邊界`。
    - 審查期間原分支需要凍結，或修正範圍大到需要獨立審查時，才開 `fix/<topic>-p<N>-r<M>`，驗證後合併回**階段分支**，不直接進整合分支。
-3. 重驗規則：審查後只要有新增修正、同步整合分支或解決衝突，都要重新確認受影響部分，並在審查紀錄補上新的受審 SHA。**最後一次審查的受審 SHA 必須等於準備合併的 SHA**，才能進入 4.5。
+5. 重驗規則：審查後只要有新增修正、同步整合分支或解決衝突，都要重新確認受影響部分，並在審查紀錄補上新的受審 SHA。**最後一次審查的受審 SHA 必須等於準備合併的 SHA**，才能進入 4.5。
+6. 純文件／微改動白名單免審（`Skip-Review` 留痕）：
+   - **白名單**：僅限純文件、註解、無邏輯設定檔，或已被機械檢查完全覆蓋之微改動。
+   - **明確排除**：任何程式碼、腳本、測試檔變更，以及「引用他處行號、函式名稱或指令語意」之規範檔；**嚴禁以「改動行數少」為由跳過程式碼審查**。
+   - **留痕與禁止偽造**：符合白名單且免除該階段審查時，須於持久紀錄位置寫入 `workflow-records/<topic>/skip-p<N>.md`（詳列免審理由、變更檔清單、機械自核輸出），並於 4.5／5.2 改用 `Skip-Review` 與 `Skip-Reviewed-SHA` trailer；**嚴禁**在未經審查時偽造或以 `git rev-parse` 代填 `Reviewed-SHA`。
 
 ### 4.5 階段合併（squash）
 
@@ -179,6 +198,19 @@ test "$(git rev-parse "$STAGE")" = "$REVIEWED" \
 - 走 MR 合併時，不靠人看畫面比對 SHA，改用平台的 SHA 條件式合併，合併後再同步核對，見 4.9。
 - squash 訊息寫得好不好，決定後人能不能看懂這個階段。必須先讀過階段的完整 log 再寫摘要，可以交給模型整理，但要人工確認。
 - 本機 `merge --squash` 只會產生一個 commit。走 MR 時結果依平台而定：GitHub 只產生一個 squash commit；GitLab 選「Merge commit」時會**另外產生一個 merge commit**（見 4.9）。
+- **白名單免審階段**：若該階段依 4.4 第 6 點免除審查並已留痕 `skip-p<N>.md`，不可填寫或代填 `Reviewed-SHA`，改以 `SKIP_REVIEWED=<階段分支核對後頂端 SHA>` 核對遠端階段分支頂端與工作目錄乾淨後，依 5.2 `Skip-Review`／`Skip-Reviewed-SHA` 格式（最後一段連續無空行，先以 `git interpret-trailers --parse` 確認不含 `Reviewed-SHA`）執行 squash commit：
+  ```bash
+  unset MERGED_SHA
+  git fetch origin
+  SKIP_REVIEWED=<階段分支核對後頂端 SHA>
+  STAGE=origin/feat/<topic>-p1-<slug>
+  test -n "${SKIP_REVIEWED:-}" \
+    && test "$(git rev-parse "$STAGE")" = "$SKIP_REVIEWED" \
+    && test -z "$(git status --porcelain)" \
+    && git merge --squash "$SKIP_REVIEWED" \
+    && git commit -F <含 Skip-Review 與 Skip-Reviewed-SHA 之訊息檔> \
+    && MERGED_SHA=$(git rev-parse HEAD)
+  ```
 
 ### 4.6 整合驗證
 
@@ -214,6 +246,11 @@ test -n "${VERIFY_SHA:-}" \
 - 步驟 1 要求工作目錄完全乾淨，避免殘留檔案影響測試結果；步驟 2 只檢查追蹤中的檔案，驗證產生的未追蹤檔案（例如 coverage 報告）不影響。
 - trailer 必須用 `--trailer` 加入，不能各自用 `-m`：git 只把訊息的最後一個段落當 trailer，每個 `-m` 都會自成一段，結果只有最後一行會被解析（已實測）。
 - 驗證失敗時，**停止合併下一個階段**，從整合分支開 `fix/<topic>-integ-<N>` 修正；修正同樣經 4.5 或 4.9 合併並取得 `MERGED_SHA`，重新通過驗證、留下 `chore(verify)` commit 後，才繼續。
+- **完成前驗證紅旗**（不得僅因指令回傳 0 就視為通過）：
+  - **假綠三問**：① 變異是否生效（測試真的走過本次改動，而非無條件為真或略過）？② 測試總數是否吻合預期（無靜默跳過或提前中止）？③ 是否到達目標狀態（HEAD、tree 與遠端推送後狀態與預期一致）？
+  - **假紅警訊**：失敗若源自 import、路徑或 fixture 錯誤而未到達被測斷言，不可誤判為功能回歸，須修好前置條件並重跑觀察斷言執行。
+  - **mock 承重支警訊**：若測試把受測核心邏輯或關鍵邊界全部 mock 掉，不算有效驗證，須保留真實路徑或補整合測試。
+  - **`git stash -u` 不可省 `-u`**：若暫存工作目錄以進行驗證，必須執行 `git stash -u`（含未追蹤檔），不可省略 `-u`；否則未追蹤檔殘留會造成假通或導致步驟 1 的 `git status --porcelain` 核對失敗（驗證未過或受未追蹤檔干擾時，不得建立 `chore(verify)`）。
 
 ### 4.7 合併回 main
 
@@ -289,8 +326,16 @@ unset REVIEWED
 P='^Phase: <topic>-p1$'
 STAGE=feat/<topic>-p1-<slug>
 git fetch origin \
-  && REVIEWED=$(git log -1 --all-match --grep="$P" --grep='^Reviewed-SHA:' \
-       --format='%(trailers:key=Reviewed-SHA,valueonly)' origin/feat/<topic>) \
+  && R_SQ=$(git log -1 --all-match --grep="$P" --grep='^Reviewed-SHA:' --format=%H origin/feat/<topic>) \
+  && S_SQ=$(git log -1 --all-match --grep="$P" --grep='^Skip-Reviewed-SHA:' --format=%H origin/feat/<topic>) \
+  && { { test -n "$R_SQ" && test -z "$S_SQ" \
+         && test "$(git log -1 --format='%(trailers:key=Phase,valueonly)' "$R_SQ")" = '<topic>-p1' \
+         && test -z "$(git log -1 --format='%(trailers:key=Skip-Review,valueonly)' "$R_SQ")" \
+         && REVIEWED=$(git log -1 --format='%(trailers:key=Reviewed-SHA,valueonly)' "$R_SQ"); } \
+    || { test -n "$S_SQ" && test -z "$R_SQ" \
+         && test "$(git log -1 --format='%(trailers:key=Phase,valueonly)' "$S_SQ")" = '<topic>-p1' \
+         && test -n "$(git log -1 --format='%(trailers:key=Skip-Review,valueonly)' "$S_SQ")" \
+         && REVIEWED=$(git log -1 --format='%(trailers:key=Skip-Reviewed-SHA,valueonly)' "$S_SQ"); }; } \
   && test -n "$REVIEWED" \
   && test -n "$(git log -1 --all-match --grep="$P" --grep='^Validated-SHA:' --format=%H origin/feat/<topic>)" \
   && test "$(git rev-parse "origin/$STAGE")" = "$REVIEWED" \
@@ -301,7 +346,7 @@ git fetch origin \
        || { { test ! -d ../<repo>-p1 || git worktree remove ../<repo>-p1; } \
             && git update-ref -d "refs/heads/$STAGE" "$REVIEWED"; }; }
 ```
-依序確認：整合分支有該階段的 squash commit、有 4.6 驗證紀錄、遠端階段分支頂端等於 `Reviewed-SHA`；本機有同名階段分支時，它的頂端也要等於 `Reviewed-SHA`。全部通過才刪除：
+依序確認：整合分支有該階段的 squash commit（具 `Reviewed-SHA`，或無 `Reviewed-SHA` 時同時具備合法且與 `Phase` 連續無空行之 `Skip-Review` 與 `Skip-Reviewed-SHA`；兩者互斥不可混用，亦不可無條件跳過核對）、有 4.6 驗證紀錄、遠端階段分支頂端等於核對後的 `REVIEWED`（即 `Reviewed-SHA` 或 `Skip-Reviewed-SHA`）；本機有同名階段分支時，它的頂端也要等於 `REVIEWED`。全部通過才刪除：
 - 遠端：`--force-with-lease=<ref>:<預期值>` 讓遠端在刪除當下確認分支仍等於 `Reviewed-SHA`。核對後才有人推上新 commit 時，刪除會以 `stale info` 被拒絕（已實測）。
 - 本機沒有階段分支（例如在沒有建立過該分支的另一台機器清理）時，只核對並刪除遠端，略過 worktree 與本機分支；本機有分支但 worktree 目錄不存在時，略過 worktree 移除。
 - worktree：有未提交的變更時 `git worktree remove` 會拒絕，先查明。
@@ -320,6 +365,7 @@ git fetch origin \
 - 合併時帶 SHA 條件（4.5 帶 `Reviewed-SHA`，4.7 帶步驟 2 的 `FINAL`），並**明確**指定是否 squash、不刪來源分支、不排程自動合併。
 - 合併後讀回平台狀態，確認是已合併，取得合併結果的 SHA，存入 `PLATFORM_SHA`。讀不到（例如仍在排隊）就停止，稍後只重跑讀回那兩行；**待合併不能當成完成**。
 - squash commit 的訊息用指令直接指定為 5.2 格式（含 trailer），不使用平台的預設訊息。
+- **白名單免審邊界**：本版白名單免審路徑（`Skip-Review`／`Skip-Reviewed-SHA`）僅限本機 4.5 合併；走平台 MR（4.9）時一律維持正常審查取得 `Reviewed-SHA`。
 - 階段分支一律由 4.8 刪除。
 
 **4.5 走 MR 合併後的同步核對**（在整合 worktree，接續合併的終端機）：
@@ -462,6 +508,12 @@ Review: <MR 或審查紀錄連結；換環境後可能失效，只當補充>
 - 這是長期保存的紀錄，body 3–5 行，足以說明目的、成果和關鍵取捨即可，不為了套範本補內容。
 - 「合併前驗證」這一行不可省略（記錄合併當下已完成的審查與檢查；整合後的驗證另由 4.6 的 `chore(verify)` commit 記錄）。
 - `Reviewed-SHA` 僅作為文字識別受審版本，不會建立 git 父子關聯，也不承諾在階段分支刪除後仍保留該原始 commit。
+- **白名單免審階段（`Skip-Review` 留痕）**：僅當階段符合 4.4 第 6 點白名單且已建立 `workflow-records/<topic>/skip-p<N>.md` 時，省略 `Reviewed-SHA:` 與 `Review:`，改為在最後一段（與 `Refs`、`Phase` 連續無空行）寫入：
+  ```
+  Skip-Review: <topic>-p<N> <免審理由>
+  Skip-Reviewed-SHA: <階段分支受核對頂端 SHA>
+  ```
+  `Reviewed-SHA` 與 `Skip-Review`／`Skip-Reviewed-SHA` 嚴格互斥，絕不可偽造或以 `git rev-parse` 代填 `Reviewed-SHA`。
 
 ### 5.3 驗證紀錄 commit（整合分支上）
 
@@ -504,7 +556,7 @@ git log --format='%h %s | %(trailers:key=Validated-SHA,valueonly)'   # 列出所
   | 環境設定 | 需要哪些設定、**從哪裡取得**；不寫密碼、token 等機密值 |
   | 相關連結 | 規劃書版本、審查紀錄、票單 |
 
-- session 結束前更新交接紀錄；下一個 session 開始時先讀交接紀錄，再讀 `git log <base tag>..HEAD`。
+- session 結束前更新交接紀錄（首行寫一句話結論＋最多 5 行關鍵事實，長測試／命令輸出存檔並附路徑，對應 `trial-templates.md` 模板 A）；下一個 session 開始時先讀交接紀錄，再讀 `git log <base tag>..HEAD`。
 
 ## 7. 已知劣勢與風險
 
@@ -580,3 +632,4 @@ git log --format='%h %s | %(trailers:key=Validated-SHA,valueonly)'   # 列出所
 | v0.8 | 2026-11-24 | 依第四輪審查修訂：①4.9 共同規則改為「合併前讀回、明確指定選項、合併後讀回」：GitLab 改用 `glab api` 呼叫合併 API，明確送出 `squash`、`should_remove_source_branch=false`、`auto_merge=false`（`glab mr merge` 只在選項為 true 時送出欄位，且 `--auto-merge` 預設為 true），合併前擋下 `force_remove_source_branch`；GitHub 合併前讀回 `delete_branch_on_merge` 與 PR 頂端；兩者合併後都要讀回已合併狀態並取得 `PLATFORM_SHA`，排隊中不算完成；②新增 `MERGED_SHA`：4.5 本機合併或 4.9 同步核對通過才設定，4.6 步驟 1 要求 HEAD 等於它，同步核對失敗後接著執行 4.6 也不會建立紀錄；同步核對另以 `ls-remote` 確認遠端階段分支仍在；③新增 4.7 走 MR 後的核對（merge commit 的兩個父節點分別是 `MAIN_BASE` 與 `FINAL`）；④GitLab 時間差改寫為「目前選定的 Merge commit 不會阻止」，列出 semi-linear（Free 可用，需關閉 automatic rebase，代價是同步與重新審查成本）與 merge train，是否採用列入 9.2 第 5 點；第 7 節第 8 點與 8.1 同步修正，8.1 新增平台指令運作方式一項；⑤`sim-v0.6.sh` 新增 S18–S21 並擴充 S17，68 項全部通過；變異測試：拿掉 4.6 的 `MERGED_SHA` 核對、拿掉同步核對的 `ls-remote` 都會被抓到。平台 API／CLI 呼叫仍未在實際平台執行；⑥v0.7 保留為 `git-branch-workflow-draft-v0.7.md` |
 | v0.9 | 2026-11-24 | 依第五輪審查修訂：①4.9 合併前讀回新增來源與目標分支核對（4.5 階段分支 → 整合分支、4.7 整合分支 → `main`），並確認來源不是 fork，避免填錯 MR／PR 編號時 SHA 核對仍通過；兩個平台的指令改用 `SRC`／`DST`／`WANT` 三個變數，4.7 只換這三個值；②本版排除 merge queue：GitHub 合併前以 REST rules 與 GraphQL `mergeQueue` 檢查目標分支，有 merge queue 就拒絕（`gh pr merge` 在這種分支即使沒加 `--auto` 也會排程合併）；兩個平台合併前都確認 MR／PR 沒有已排程的自動合併；③8.1 以 merge queue 偵測方式取代原「merge queue 與 `--match-head-commit` 並用」一項；④依審查建議與本次討論結果，GitLab 試跑採用 semi-linear 並關閉 automatic rebase：4.9 設定與時間差段落改寫（含其他階段需同步並重新確認的代價、不可使用 MR 的 rebase 按鈕），第 7 節第 7、8 點與 8.1 同步修正，原 9.2 第 5 點移為 9.1 第 6 點。平台指令只做語法檢查，未在實際平台執行；模擬腳本不涵蓋平台 API，本版未修改也未重跑；⑤v0.8 保留為 `git-branch-workflow-draft-v0.8.md` |
 | v0.9.1 | 2026-11-24 | 依第六輪審查修訂：①4.9 GitLab 時間差段落把 automatic rebase 與手動 rebase 拆成兩點：automatic rebase 在伺服器端 rebase、不修改原來源分支、不重跑 CI（官方文件 *Merge methods*），原來源 SHA 仍會通過 `sha` 核對，所以只能靠設定保持關閉；MR 的 rebase 按鈕與 `/rebase` 會改寫來源分支，操作後必須重新審查並取得新的 `Reviewed-SHA`。v0.9 原文「兩者都會改寫來源分支」對 automatic rebase 不正確。「手動 rebase 會改變來源分支 SHA」是依官方文件「runs a rebase of the branch」的推論，未在平台實測；②只改說明文字，指令與模擬腳本未修改、未重跑；③v0.9 保留為 `git-branch-workflow-draft-v0.9.md` |
+| v0.9.2 | 2026-12-08 | 納入 P0 借鑑與有條件契約變更：①4.1 新增規劃審查包（純事實＋定界）、高風險（金流／權限／批次刪資料）獨立階段切片建議，以及小任務合併單階段 `p1` 批次送審原則；②4.4 新增強制讀檔舉證（`路徑:行號` 或實測命令輸出）與「預設批評可能是錯的、不表決」對抗查證原則；③4.4 新增雙層阻塞（第一層無條件硬阻塞必 `需修正`，第二層非驗證失敗類套用重大三條件）與連續 3 輪修正後無第一層硬阻塞時可選單次確認輪 `3C`（通過後仍須以最新受審 SHA 作為 `Reviewed-SHA`）；④4.4、4.5、4.8、5.2 新增純文件／微改動白名單 `Skip-Review`＋`Skip-Reviewed-SHA` 留痕（須寫 `skip-p<N>.md`，與 `Reviewed-SHA` 嚴格雙向互斥、禁偽造；4.8 無 `Reviewed-SHA` 時改核對 `Skip-Reviewed-SHA` 才可清理；4.9 共同規則明訂本版免審路徑僅限本機 4.5 合併，走平台 MR 時一律維持正常審查取得 `Reviewed-SHA`）；⑤4.6 新增完成前驗證紅旗（假綠三問、假紅、mock 承重支、`git stash -u` 不可省 `-u` 防未追蹤檔殘留）；⑥第 6 節、`trial-templates.md` 與 `skill/SKILL.md` 納入精簡交接回報格式（首行結論＋最多 5 行關鍵事實、長輸出存檔附路徑）與顯式規則指路；⑦`sim-v0.6.sh` 保留原 S1–S21 斷言不刪改並擴充驗證未追蹤檔干擾／驗證失敗不建 `chore(verify)`、合法一般／免審訊息通過 `git interpret-trailers --parse` 與 4.5／4.8 核對、以及空行拆斷／雙向混用偽造／重複矛盾或他階段 `Skip-Review` 遭拒情境 |

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 以 v0.8 草案 4.5–4.9 的指令區塊模擬正常流程與異常情境。
+# 以 v0.8 草案 4.5–4.9（含 v0.9.2 擴充之 S22–S24）指令區塊模擬正常流程與異常情境。
 # 用法：bash sim-v0.6.sh   （在暫存目錄建立 repo，結束後刪除）
 #
 # 與文件的差異（其餘指令照抄，佔位符代入實值）：
-#   - 4.5 的 `git commit` 會開編輯器，這裡改成 `-m` 加 `--trailer`。
+#   - 4.5 的 `git commit` 會開編輯器，這裡改成 `-m` 加 `--trailer`（S23、S24 亦實測 `-F <訊息檔>` 與 `git interpret-trailers --parse`）。
 #   - `<驗證指令>` 以變數 TESTCMD 代入（預設 true；異常情境改成失敗或改動檔案的指令）。
 #   - 4.7 步驟 1 的衝突解決（人工操作）與 MR 流程不在模擬範圍。
 #   - S15–S21 以另一份 clone 推送合併結果，模擬平台（GitHub／GitLab）執行的 MR 合併，並以 remote 頂端代入平台讀回的 PLATFORM_SHA；
@@ -12,7 +12,7 @@
 # 停止規則：與文件相同，只靠 `&&` 串接與 shell 變數；腳本沒有額外的 return。
 set -u
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
-PASS=0; FAIL=0; EXPECTED=68
+PASS=0; FAIL=0; EXPECTED=90
 
 ok()   { echo "  PASS: $1"; PASS=$((PASS+1)); }
 bad()  { echo "  FAIL: $1"; FAIL=$((FAIL+1)); }
@@ -125,8 +125,16 @@ doc48() {
   P='^Phase: T-p1$'
   STAGE=feat/T-p1-x
   git fetch origin \
-    && REVIEWED=$(git log -1 --all-match --grep="$P" --grep='^Reviewed-SHA:' \
-         --format='%(trailers:key=Reviewed-SHA,valueonly)' origin/feat/T) \
+    && R_SQ=$(git log -1 --all-match --grep="$P" --grep='^Reviewed-SHA:' --format=%H origin/feat/T) \
+    && S_SQ=$(git log -1 --all-match --grep="$P" --grep='^Skip-Reviewed-SHA:' --format=%H origin/feat/T) \
+    && { { test -n "$R_SQ" && test -z "$S_SQ" \
+           && test "$(git log -1 --format='%(trailers:key=Phase,valueonly)' "$R_SQ")" = 'T-p1' \
+           && test -z "$(git log -1 --format='%(trailers:key=Skip-Review,valueonly)' "$R_SQ")" \
+           && REVIEWED=$(git log -1 --format='%(trailers:key=Reviewed-SHA,valueonly)' "$R_SQ"); } \
+      || { test -n "$S_SQ" && test -z "$R_SQ" \
+           && test "$(git log -1 --format='%(trailers:key=Phase,valueonly)' "$S_SQ")" = 'T-p1' \
+           && test -n "$(git log -1 --format='%(trailers:key=Skip-Review,valueonly)' "$S_SQ")" \
+           && REVIEWED=$(git log -1 --format='%(trailers:key=Skip-Reviewed-SHA,valueonly)' "$S_SQ"); }; } \
     && test -n "$REVIEWED" \
     && test -n "$(git log -1 --all-match --grep="$P" --grep='^Validated-SHA:' --format=%H origin/feat/T)" \
     && test "$(git rev-parse "origin/$STAGE")" = "$REVIEWED" \
@@ -136,6 +144,43 @@ doc48() {
     && { ! git show-ref --verify --quiet "refs/heads/$STAGE" \
          || { { test ! -d "$W/wt-p1" || git worktree remove "$W/wt-p1"; } \
               && git update-ref -d "refs/heads/$STAGE" "$REVIEWED"; }; }
+}
+doc_msg_check() {
+  MSG_FILE=$1
+  EXPECT_SHA=$2
+  test -n "$EXPECT_SHA" \
+    && T=$(git interpret-trailers --parse "$MSG_FILE") \
+    && test "$(printf '%s\n' "$T" | grep '^Phase:')" = 'Phase: T-p1' \
+    && test "$(printf '%s\n' "$T" | grep '^Reviewed-SHA:')" = "Reviewed-SHA: $EXPECT_SHA" \
+    && ! printf '%s\n' "$T" | grep -q '^Skip-Review:' \
+    && ! printf '%s\n' "$T" | grep -q '^Skip-Reviewed-SHA:' \
+    && test "$(printf '%s\n' "$T" | grep '^Refs:')" = 'Refs: PI-1'
+}
+doc_msg_check_skip() {
+  MSG_FILE=$1
+  EXPECT_SHA=$2
+  test -n "$EXPECT_SHA" \
+    && T=$(git interpret-trailers --parse "$MSG_FILE") \
+    && test "$(printf '%s\n' "$T" | grep '^Phase:')" = 'Phase: T-p1' \
+    && ! printf '%s\n' "$T" | grep -q '^Reviewed-SHA:' \
+    && test "$(printf '%s\n' "$T" | grep -c '^Skip-Review:')" -eq 1 \
+    && printf '%s\n' "$T" | grep -q '^Skip-Review: T-p1 [^[:space:]]' \
+    && test "$(printf '%s\n' "$T" | grep '^Skip-Reviewed-SHA:')" = "Skip-Reviewed-SHA: $EXPECT_SHA" \
+    && test "$(printf '%s\n' "$T" | grep '^Refs:')" = 'Refs: PI-1'
+}
+doc45_skip() {
+  unset MERGED_SHA
+  git fetch origin
+  SKIP_REVIEWED=$1
+  MSG_FILE=$2
+  STAGE=origin/feat/T-p1-x
+  test -n "${SKIP_REVIEWED:-}" \
+    && test "$(git rev-parse "$STAGE")" = "$SKIP_REVIEWED" \
+    && test -z "$(git status --porcelain)" \
+    && git merge --squash "$SKIP_REVIEWED" \
+    && git commit -F "$MSG_FILE" \
+    && rm -f "$MSG_FILE" \
+    && MERGED_SHA=$(git rev-parse HEAD)
 }
 doc49_sync() {
   unset MERGED_SHA
@@ -337,6 +382,160 @@ echo "S21 平台誤用 squash 合併回 main"
 setup; integrate_p1; q doc47_1a || die 1a; q doc47_1b || die 1b
 cdx "$W/mainwt"; q doc47_2 || die 2; platform_main squash; PLATFORM_SHA=$(remote_sha main)
 expect_fail "4.7 合併結果核對不通過" 'doc49_main'
+
+echo "S22 P0-1：驗證失敗或未追蹤檔干擾時，不得建立 chore(verify) commit（git stash -u 不可省 -u）"
+setup; H1=$(git rev-parse origin/feat/T-p1-x); q doc45 "$H1" || die doc45
+SQ=$(git rev-parse HEAD); R=$(remote_sha feat/T)
+echo mod >> app.txt; echo stray > stray-untracked.txt
+run git stash
+expect_fail "未追蹤檔殘留（git stash 省 -u）時 4.6 步驟 1 擋下" 'doc46_1'
+expect_fail "未追蹤檔干擾時 4.6 步驟 2 不建立 chore(verify)" 'doc46_2'
+assert "HEAD 與遠端未變且無 Validated-SHA" 'test "$(git rev-parse HEAD)" = "$SQ" && test "$(remote_sha feat/T)" = "$R" && test -z "$(git log -1 --format="%(trailers:key=Validated-SHA,valueonly)" HEAD)"'
+run git stash -u
+assert "git stash -u 清除未追蹤檔後 4.6 步驟 1 通過" 'q doc46_1'
+TESTCMD='echo gen > untracked-fail.tmp && false'
+expect_fail "驗證失敗時 4.6 步驟 2 不建立 chore(verify)" 'doc46_2'
+assert "驗證失敗後 HEAD 與遠端仍未變且無 chore(verify)" 'test "$(git rev-parse HEAD)" = "$SQ" && test "$(remote_sha feat/T)" = "$R" && test -z "$(git log -1 --format="%(trailers:key=Validated-SHA,valueonly)" HEAD)"'
+
+echo "S23 契約變更 1 正向：合法 Skip-Review + Skip-Reviewed-SHA 通過 interpret-trailers 與 4.5／4.6／4.8"
+setup; H1=$(git rev-parse origin/feat/T-p1-x)
+MSG_OK="$(git rev-parse --git-dir)/wf-commit-msg-ok.txt"
+cat > "$MSG_OK" <<EOF
+feat(T-p1): docs update
+
+目的：純文件更新
+關鍵決策：符合 4.4 白名單免審並已留痕 skip-p1.md
+合併前驗證：Skip-Review 白名單；機械檢查通過
+
+Refs: PI-1
+Phase: T-p1
+Skip-Review: T-p1 pure-docs
+Skip-Reviewed-SHA: $H1
+EOF
+assert "合法 Skip-Review 訊息檔通過 git interpret-trailers --parse" 'doc_msg_check_skip "$MSG_OK" "$H1"'
+assert "4.5 Skip-Review squash 成功並設定 MERGED_SHA" 'q doc45_skip "$H1" "$MSG_OK" && test -n "${MERGED_SHA:-}"'
+assert "4.5 squash commit 具 Skip-Review 與 Skip-Reviewed-SHA 且無 Reviewed-SHA" 'test "$(git log -1 --format="%(trailers:key=Skip-Reviewed-SHA,valueonly)")" = "$H1" && test -n "$(git log -1 --format="%(trailers:key=Skip-Review,valueonly)")" && test -z "$(git log -1 --format="%(trailers:key=Reviewed-SHA,valueonly)")"'
+assert "4.6 整合驗證通過並建立 chore(verify)" 'q doc46_1 && q doc46_2'
+assert "4.8 依 Skip-Reviewed-SHA 清理成功並移除階段分支與 worktree" 'q doc48 && test -z "$(remote_sha feat/T-p1-x)" && test ! -d "$W/wt-p1" && ! git rev-parse -q --verify refs/heads/feat/T-p1-x'
+
+echo "S24 契約變更 1 負向：空行拆斷 Skip-Review 或企圖偽造 Reviewed-SHA 時被擋下"
+setup; H1=$(git rev-parse origin/feat/T-p1-x)
+MSG_BROKEN="$(git rev-parse --git-dir)/wf-commit-msg-broken.txt"
+cat > "$MSG_BROKEN" <<EOF
+feat(T-p1): broken trailer
+
+目的：測試空行拆斷
+
+Refs: PI-1
+Phase: T-p1
+
+Skip-Review: T-p1 pure-docs
+Skip-Reviewed-SHA: $H1
+EOF
+MSG_SPLIT="$(git rev-parse --git-dir)/wf-commit-msg-split.txt"
+cat > "$MSG_SPLIT" <<EOF
+feat(T-p1): split skip trailer
+
+目的：測試空行拆斷 Skip-Review
+
+Refs: PI-1
+Phase: T-p1
+Skip-Review: T-p1 pure-docs
+
+Skip-Reviewed-SHA: $H1
+EOF
+MSG_FORGE="$(git rev-parse --git-dir)/wf-commit-msg-forge.txt"
+cat > "$MSG_FORGE" <<EOF
+feat(T-p1): forged reviewed sha
+
+目的：測試偽造 Reviewed-SHA
+
+Refs: PI-1
+Phase: T-p1
+Reviewed-SHA: $H1
+Skip-Review: T-p1 pure-docs
+Skip-Reviewed-SHA: $H1
+EOF
+MSG_REG_OK="$(git rev-parse --git-dir)/wf-commit-msg-reg-ok.txt"
+cat > "$MSG_REG_OK" <<EOF
+feat(T-p1): regular reviewed commit
+
+目的：測試合法一般審查訊息檔
+關鍵決策：依 4.4 完成審查
+合併前驗證：r1 通過
+
+Refs: PI-1
+Phase: T-p1
+Reviewed-SHA: $H1
+EOF
+MSG_DUP_SKIP="$(git rev-parse --git-dir)/wf-commit-msg-dup-skip.txt"
+cat > "$MSG_DUP_SKIP" <<EOF
+feat(T-p1): duplicate skip-review
+
+目的：測試重複矛盾的 Skip-Review
+關鍵決策：應被唯一性核對拒絕
+合併前驗證：無
+
+Refs: PI-1
+Phase: T-p1
+Skip-Review: T-p1 pure-docs
+Skip-Review: T-p2 contradicting
+Skip-Reviewed-SHA: $H1
+EOF
+MSG_OTHER_PHASE_SKIP="$(git rev-parse --git-dir)/wf-commit-msg-other-phase-skip.txt"
+cat > "$MSG_OTHER_PHASE_SKIP" <<EOF
+feat(T-p1): wrong phase skip-review
+
+目的：測試指向他階段的 Skip-Review
+關鍵決策：應被階段前綴核對拒絕
+合併前驗證：無
+
+Refs: PI-1
+Phase: T-p1
+Skip-Review: T-p2 pure-docs
+Skip-Reviewed-SHA: $H1
+EOF
+MSG_EMPTY_SKIP="$(git rev-parse --git-dir)/wf-commit-msg-empty-skip.txt"
+cat > "$MSG_EMPTY_SKIP" <<EOF
+feat(T-p1): empty reason skip-review
+
+目的：測試缺少免審理由的 Skip-Review
+關鍵決策：應被非空理由核對拒絕
+合併前驗證：無
+
+Refs: PI-1
+Phase: T-p1
+Skip-Review: T-p1
+Skip-Reviewed-SHA: $H1
+EOF
+assert "合法一般審查訊息檔通過 commit 前 interpret-trailers 核對" 'doc_msg_check "$MSG_REG_OK" "$H1"'
+expect_fail "一般審查路徑夾帶 Skip-Review 與 Skip-Reviewed-SHA 時核對擋下" 'doc_msg_check "$MSG_FORGE" "$H1"'
+expect_fail "空行拆斷 Phase 與 Skip-Review 時 interpret-trailers 核對擋下" 'doc_msg_check_skip "$MSG_BROKEN" "$H1"'
+expect_fail "空行拆斷 Skip-Review 與 Skip-Reviewed-SHA 時核對擋下" 'doc_msg_check_skip "$MSG_SPLIT" "$H1"'
+expect_fail "Skip-Review 夾帶偽造 Reviewed-SHA 時核對擋下" 'doc_msg_check_skip "$MSG_FORGE" "$H1"'
+expect_fail "免審路徑含兩行互相矛盾（含他階段）Skip-Review 時核對擋下" 'doc_msg_check_skip "$MSG_DUP_SKIP" "$H1"'
+expect_fail "免審路徑僅有他階段 Skip-Review 時核對擋下" 'doc_msg_check_skip "$MSG_OTHER_PHASE_SKIP" "$H1"'
+expect_fail "免審路徑 Skip-Review 理由為空時核對擋下" 'doc_msg_check_skip "$MSG_EMPTY_SKIP" "$H1"'
+other_push feat/T-p1-x h2
+expect_fail "偽造／過期 Reviewed-SHA（與遠端頂端不符）時 4.5 擋下" 'doc45 "$H1"'
+setup; H1=$(git rev-parse origin/feat/T-p1-x)
+MSG_SPLIT2="$(git rev-parse --git-dir)/wf-commit-msg-split2.txt"
+cat > "$MSG_SPLIT2" <<EOF
+feat(T-p1): malformed skip commit
+
+目的：測試 4.8 對拆斷 trailer 的拒絕
+
+Refs: PI-1
+Phase: T-p1
+Skip-Review: T-p1 pure-docs
+
+Skip-Reviewed-SHA: $H1
+EOF
+q doc45_skip "$H1" "$MSG_SPLIT2" || die doc45_skip_malformed
+q doc46_1 || die doc46_1_malformed
+q doc46_2 || die doc46_2_malformed
+expect_fail "整合分支缺少完整連續 Skip-Review trailer 時 4.8 拒絕清理" 'doc48'
+assert "4.8 擋下後遠端階段分支、worktree 與本機分支仍保留" 'test "$(remote_sha feat/T-p1-x)" = "$H1" && test -d "$W/wt-p1" && git rev-parse -q --verify refs/heads/feat/T-p1-x'
 
 echo
 TOTAL=$((PASS+FAIL))
