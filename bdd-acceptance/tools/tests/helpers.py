@@ -1,6 +1,8 @@
 """ac_trace 驗收測試共用輔助：fixture repo、CLI 呼叫、核准紀錄產生。只用標準函式庫。"""
+import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -16,6 +18,8 @@ JUNIT_RUNNER = TOOLS_DIR / "junit_runner.py"
 FAKE_RUNNER = TESTS_DIR / "fixtures" / "fake_runner.py"
 SAMPLE_SUITE = TESTS_DIR / "fixtures" / "sample_suite"
 JUNIT_SAMPLES = TESTS_DIR / "fixtures" / "junit"
+
+RECORD_FORMAT_DEFAULT = "table"
 
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "ac-test",
@@ -123,12 +127,20 @@ def output_of(proc):
 
 
 class FixtureProject:
-    def __init__(self, tc, cases, manifest, exceptions=(), dir_name="proj"):
+    def __init__(self, tc, cases, manifest, exceptions=(), dir_name="proj",
+                 record_format=None, scenarios=None, sections=(),
+                 common="- fixture 共同約定", spec_rel="spec.md"):
         self.tc = tc
         self.cases = cases
         self.manifest = manifest
+        self.record_format = record_format or RECORD_FORMAT_DEFAULT
+        self.scenarios = dict(scenarios) if scenarios else {}
+        self.sections = list(sections)
+        self.common = common
+        self.spec_rel = spec_rel
         self.tmp = scratch_dir(tc)
         self.root = self.tmp / dir_name
+        self.spec_path = self.root / spec_rel
         self.root.mkdir()
         self._scenario_n = 0
         prefix = cases[0]["id"].split("_")[0]
@@ -138,7 +150,7 @@ class FixtureProject:
         git(self.root, "config", "user.email", "ac-test@example.invalid")
         git(self.root, "config", "commit.gpgsign", "false")
         git(self.root, "config", "core.autocrlf", "false")
-        self.write("spec.md", self._spec_text(prefix))
+        self.write(self.spec_rel, self._spec_text(prefix))
         self.write("manifest.md", self._manifest_text())
         self._write_test_sources()
         self.init_sha = self.commit("test: fixture 初始內容")
@@ -146,18 +158,48 @@ class FixtureProject:
 
     # ---- 產生內容 ----
     def _spec_text(self, prefix):
-        rows = []
+        lines = [
+            "# 驗收規格：fixture",
+            "",
+            "- ID 前綴：%s" % prefix,
+        ]
+        if self.common:
+            lines += ["", "## 共同約定", "", self.common]
+        for sec_name, sec_body in self.sections:
+            lines += ["", "## %s" % sec_name]
+            if sec_body:
+                lines += ["", sec_body]
+        by_scenario = {}
         for c in self.cases:
-            rows.append("| %s | %s | %s | %s | %s | %s | %s |" % (
-                c["id"], c.get("desc", "案例"), c.get("expected", "預期結果"),
-                c.get("kind", "正常"), c.get("status", "新增"),
-                c.get("automation", "integration"), c.get("data_plan", "fake")))
-        return "\n".join([
-            "# 驗收規格：fixture", "",
-            "- ID 前綴：%s" % prefix, "",
-            "| 案例 ID | 描述 | 預期結果 | 類型 | 行為狀態 | 自動化手段 | 資料計畫 |",
-            "|---|---|---|---|---|---|---|",
-            *rows, ""])
+            sid = "_".join(c["id"].split("_")[:2])
+            by_scenario.setdefault(sid, []).append(c)
+        for sid, sc_cases in by_scenario.items():
+            info = self.scenarios.get(sid, {})
+            title = info.get("title", "情境 %s" % sid)
+            heading = "%s %s" % (sid, title) if title else sid
+            gherkin = info.get("gherkin")
+            if gherkin is None:
+                gherkin = [
+                    "Scenario: %s" % (title or sid),
+                    "  Given 前置條件",
+                    "  When 執行動作",
+                    "  Then 預期結果",
+                ]
+            lines += ["", "## %s" % heading, "", "```gherkin", *gherkin, "```", ""]
+            lines += [
+                "| 案例 ID | 描述 | 預期結果 | 類型 | 行為狀態 | 自動化手段 | 資料計畫 |",
+                "|---|---|---|---|---|---|---|",
+            ]
+            for c in sc_cases:
+                lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (
+                    c["id"], c.get("desc", "案例"), c.get("expected", "預期結果"),
+                    c.get("kind", "正常"), c.get("status", "新增"),
+                    c.get("automation", "integration"), c.get("data_plan", "fake")))
+            extra = info.get("extra", "")
+            if extra:
+                lines += ["", extra]
+        lines.append("")
+        return "\n".join(lines)
 
     def _manifest_text(self):
         rows = ["| %s | %s | %s |" % row for row in self.manifest]
@@ -187,6 +229,28 @@ class FixtureProject:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(text.encode("utf-8"))
         return p
+
+    def rewrite_spec(self, old, new):
+        """以位元組 UTF-8 讀寫規格（不轉換換行），old 恰好出現 1 次否則 fail。"""
+        text = self.spec_path.read_bytes().decode("utf-8")
+        count = text.count(old)
+        if count != 1:
+            self.tc.fail("rewrite_spec 預期出現 1 次，實際 %d 次：%r" % (count, old))
+        self.write(self.spec_rel, text.replace(old, new, 1))
+
+    def write_spec_bytes(self, data):
+        """直接寫入規格檔位元組（不 commit）。"""
+        self.spec_path.parent.mkdir(parents=True, exist_ok=True)
+        self.spec_path.write_bytes(data)
+
+    def remove_loose_object(self, sha):
+        """刪除 .git/objects/<前 2 碼>/<其餘>；不存在時讓測試失敗。"""
+        common = Path(git(self.root, "rev-parse", "--git-common-dir").stdout.strip())
+        git_dir = common if common.is_absolute() else (self.root / common)
+        obj = git_dir / "objects" / sha[:2] / sha[2:]
+        if not obj.is_file():
+            self.tc.fail("找不到 loose object：%s" % obj)
+        obj.unlink()
 
     def head(self):
         return git(self.root, "rev-parse", "HEAD").stdout.strip()
@@ -221,28 +285,64 @@ class FixtureProject:
         git(self.root, "commit", "-q", "-F", str(msg_file))
         return self.head()
 
-    def approve(self, record_version, exceptions, **overrides):
-        """寫 approval-<record_version>.md（在 repo 外）並回傳路徑。overrides 值為 None 表示省略欄位、"" 表示空白。"""
-        spec = self.root / "spec.md"
+    def approve(self, record_version, exceptions, record_format=None, prev="auto",
+                file_name=None, **overrides):
+        """寫核准紀錄（在 repo 外）並回傳路徑。overrides 值為 None 表示省略欄位、"" 表示空白。"""
+        fmt = record_format or self.record_format
+        spec = self.spec_path
         values = {
             "version": record_version,
-            "spec_path": "spec.md",
+            "spec_path": self.spec_rel,
             "spec_commit": self.head(),
             "spec_hash": hash_object(spec),
             "approved_on": "2026-12-05",
             "user_quote": "「核准」",
             "scope": "全部案例",
         }
-        values.update(overrides)
+        prev_path = None
+        if fmt == "table":
+            m = re.match(r"^v(\d+)$", str(record_version))
+            ver_num = int(m.group(1)) if m else 0
+            if prev == "auto":
+                prev_path = (self.tmp / ("approval-v%d.md" % (ver_num - 1))) if ver_num > 1 else None
+            elif prev is not None:
+                prev_path = Path(prev)
+            if ver_num > 1:
+                values["prev_version"] = "v%d" % (ver_num - 1)
+                values["prev_hash"] = hash_object(prev_path) if (prev_path is not None and prev_path.exists()) else None
+            else:
+                values["prev_version"] = None
+                values["prev_hash"] = None
+            values.update(overrides)
+            if "user_quote" not in overrides:
+                ver = values["version"] if values["version"] is not None else record_version
+                sc = values["spec_commit"] if values["spec_commit"] is not None else ""
+                values["user_quote"] = "「核准 %s，規格 commit %s」" % (ver, sc[:7])
+        else:
+            values.update(overrides)
         lines = ["# 核准紀錄：fixture", ""]
         for key, label in APPROVAL_FIELDS.items():
             if values[key] is not None:
                 lines.append("- %s：%s" % (label, values[key]))
+            if key == "version" and fmt == "table":
+                for pkey, plabel in (("prev_version", "前一版"), ("prev_hash", "前一版雜湊")):
+                    if values.get(pkey) is not None:
+                        lines.append("- %s：%s" % (plabel, values[pkey]))
         lines += ["", "## 接受的例外", "", "| 案例 ID | 例外種類 | 剩餘風險 |", "|---|---|---|"]
         for case_id, kind, risk in exceptions:
             lines.append("| %s | %s | %s |" % (case_id, kind, risk))
-        path = self.tmp / ("approval-%s.md" % record_version)
-        path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+        text = "\n".join(lines) + "\n"
+        if fmt == "table":
+            proc = self.diff(prev_path)
+            if proc.returncode != 0:
+                self.tc.fail("差異輸出不可用（結束碼 %d）：%s" % (proc.returncode, output_of(proc)))
+            if proc.stdout:
+                if not proc.stdout.startswith("\n"):
+                    text += "\n"
+                text += proc.stdout
+        out_name = file_name or ("approval-%s.md" % record_version)
+        path = self.tmp / out_name
+        path.write_bytes(text.encode("utf-8"))
         return path
 
     def install_tool(self, rel="tools/ac_trace.py"):
@@ -265,13 +365,26 @@ class FixtureProject:
     def ac(self, *args, env=None, script=AC_TRACE):
         args = [str(a) for a in args]
         defaults = [
-            ("--spec", "spec.md"), ("--approval", str(self.approval_path)),
+            ("--spec", self.spec_rel), ("--approval", str(self.approval_path)),
             ("--manifest", "manifest.md"), ("--tests", "tests")]
         full = list(args)
         for flag, value in defaults:
             if flag not in args:
                 full += [flag, value]
         return run_cli(self.tc, script, full, self.root, env)
+
+    def diff(self, prev=None, *extra, env=None, script=AC_TRACE):
+        """經 run_cli 執行 --diff --spec <spec_rel> [--prev <prev>]。"""
+        args = ["--diff", "--spec", self.spec_rel]
+        if prev is not None:
+            args += ["--prev", str(prev)]
+        args += [str(a) for a in extra]
+        return run_cli(self.tc, script, args, self.root, env)
+
+    def verify_chain(self, *records, env=None, script=AC_TRACE):
+        """經 run_cli 執行 --verify-chain <records...>。"""
+        args = ["--verify-chain", *[str(r) for r in records]]
+        return run_cli(self.tc, script, args, self.root, env)
 
 
 # ---- Task 2 擴充：紅燈證據流程與報告解析（只新增，不改既有介面） ----
@@ -334,13 +447,13 @@ def rewrite_evidence(src, dst, mutate):
 
 def mark_red_commit(fx):
     """在 fixture 初始 commit 之後加一個紅燈基準 commit（整合分支從初始 commit 起算，不會含有它）。"""
-    fx.write("stage-notes.txt", "紅燈基準\n")
+    fx.write("stage-notes.txt", "紅燈基準 %s\n" % fx.head()[:12])
     return fx.commit("test: 紅燈基準")
 
 
 def implement(fx):
     """加一個模擬實作的 commit（不碰測試檔）。"""
-    fx.write("impl/feature.txt", "實作\n")
+    fx.write("impl/feature.txt", "實作 %s\n" % fx.head()[:12])
     return fx.commit("feat: 實作")
 
 
@@ -386,3 +499,62 @@ def add_test(fx, case_id, classname, name, src="tests/test_fixture.py"):
     fx.write(src, source + "\n\nclass %s(unittest.TestCase):\n    def %s(self):\n"
              "        # AC-ASSERT: %s 事後新增\n        self.assertTrue(True)\n" % (
                  classname.split(".")[-1], name, case_id))
+
+
+# ---- p3 擴充：樹摘要、表格解析、核准紀錄改寫 ----
+def tree_digest(root):
+    """走訪 root 下 .git 以外所有檔案（含被忽略路徑），回傳 POSIX 相對路徑 -> 內容 SHA-256 hex dict。"""
+    root = Path(root)
+    digests = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        if ".git" in dirnames:
+            dirnames.remove(".git")
+        for name in filenames:
+            p = Path(dirpath) / name
+            rel = p.relative_to(root).as_posix()
+            digests[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return digests
+
+
+def _parse_md_table(text):
+    """解析 Markdown 區段內的第一個表格，以表頭為鍵回傳列 dict 清單。"""
+    headers = None
+    sep_seen = False
+    rows = []
+    for ln in text.splitlines():
+        s = ln.strip()
+        if not s.startswith("|"):
+            if headers is not None and sep_seen:
+                break
+            continue
+        if s.endswith("|"):
+            s = s[:-1]
+        cells = [c.strip() for c in s[1:].split("|")]
+        if headers is None:
+            headers = cells
+            continue
+        if not sep_seen and cells and all(re.match(r"^:?-+:?$", c) for c in cells):
+            sep_seen = True
+            continue
+        rows.append({headers[i]: (cells[i] if i < len(cells) else "") for i in range(len(headers))})
+    return rows
+
+
+def parse_diff_rows(stdout):
+    """解析 ## 本版差異 的 Markdown 表格（表頭為鍵）。"""
+    return _parse_md_table(section(stdout, "本版差異"))
+
+
+def parse_table_rows(stdout_or_text):
+    """解析 ## 指紋表 的 Markdown 表格（表頭為鍵，以「項目」欄為外層鍵）。"""
+    return {row["項目"]: row for row in _parse_md_table(section(stdout_or_text, "指紋表")) if "項目" in row}
+
+
+def edit_record(path, old, new):
+    """以位元組 UTF-8 讀寫核准紀錄（不轉換換行），old 恰好出現 1 次否則拋 AssertionError。"""
+    p = Path(path)
+    text = p.read_bytes().decode("utf-8")
+    count = text.count(old)
+    if count != 1:
+        raise AssertionError("edit_record 預期出現 1 次，實際 %d 次：%r" % (count, old))
+    p.write_bytes(text.replace(old, new, 1).encode("utf-8"))

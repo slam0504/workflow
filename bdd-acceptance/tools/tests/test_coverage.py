@@ -91,19 +91,15 @@ class CoverageOnlyTests(unittest.TestCase):
 
     def test_ACT_S02_4_spec_changed_after_approval(self):
         fx = make(self)
-        approved_hash = hash_object(fx.root / "spec.md")
-        spec = (fx.root / "spec.md").read_text(encoding="utf-8")
-        fx.write("spec.md", spec + "\n核准後追加一行\n")
+        fx.rewrite_spec("| INV_S01_1 | 案例 | 預期結果 |", "| INV_S01_1 | 案例 | 修改後的預期結果 |")
         fx.commit("docs: 核准後修改規格")
-        changed_hash = hash_object(fx.root / "spec.md")
-        self.assertNotEqual(approved_hash, changed_hash)
         proc = fx.ac("--coverage-only")
-        # AC-ASSERT: ACT_S02_4 雜湊不符時失敗
+        # AC-ASSERT: ACT_S02_4 案例指紋與核准紀錄的指紋表不符時失敗
         self.assertEqual(proc.returncode, 1, output_of(proc))
         self.assertEqual(result_of(proc), "結論：不通過")
-        # AC-ASSERT: ACT_S02_4 報告寫出兩個雜湊
-        self.assertIn(approved_hash, proc.stdout)
-        self.assertIn(changed_hash, proc.stdout)
+        # AC-ASSERT: ACT_S02_4 報告列出被修改的案例 ID 並標「核准後被修改」，未修改案例不標示
+        self.assertTrue(lines_with(proc.stdout, "INV_S01_1", "核准後被修改"), proc.stdout)
+        self.assertFalse(lines_with(proc.stdout, "INV_S01_2", "核准後被修改"), proc.stdout)
 
     def _check_missing_field(self, key):
         label = APPROVAL_FIELDS[key]

@@ -88,6 +88,7 @@ class RedModeTests(unittest.TestCase):
         # AC-ASSERT: ACT_S07_2 選定案例有一個測試通過時失敗
         self.assertEqual(proc.returncode, 1, output_of(proc))
         self.assertEqual(result_of(proc), "結論：不通過")
+        self.assertTrue(lines_with(proc.stdout, TWO_TESTS[1][1], "通過"), proc.stdout)
 
     def test_ACT_S07_2_one_test_skipped(self):
         fx = make(self, manifest=TWO_TESTS)

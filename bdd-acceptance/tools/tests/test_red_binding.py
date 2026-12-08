@@ -82,11 +82,11 @@ class RedBindingTests(unittest.TestCase):
     def test_ACT_S08_2_red_spec_hash_differs(self):
         fx = make(self)
         red, _, _ = stage_with_red(fx)
-        fx.write("spec.md", (fx.root / "spec.md").read_text(encoding="utf-8") + "\n重新核准的修改\n")
+        fx.rewrite_spec("| INV_S01_1 | 案例 | 預期結果 |", "| INV_S01_1 | 案例 | 重新核准的預期結果 |")
         fx.commit("docs: 修改規格並重新核准")
         v2 = fx.approve("v2", [])
         proc = run_full(fx, red, extra=["--approval", str(v2)])
-        # AC-ASSERT: ACT_S08_2 紅燈報告的規格雜湊與目前核准的不同時失敗
+        # AC-ASSERT: ACT_S08_2 紅燈報告重算出的案例指紋與指紋表不同時失敗
         self.assertEqual(proc.returncode, 1, output_of(proc))
         self.assertEqual(result_of(proc), "結論：不通過")
         self.assertTrue(lines_with(proc.stdout, "INV_S01_1", "紅燈證據"), proc.stdout)
@@ -115,16 +115,18 @@ class RedBindingTests(unittest.TestCase):
 
     def test_ACT_S08_5_integration_test_file_changed(self):
         fx = make(self)
-        red, _ = integration_run(fx)
+        red, stage_head = integration_run(fx)
         src = (fx.root / SRC).read_text(encoding="utf-8")
         fx.write(SRC, src + "# squash 之後的修改\n")
         fx.commit("test: squash 之後修改測試檔", phase=None)
         proc = run_full(fx, red)
-        # AC-ASSERT: ACT_S08_5 可追溯但測試檔在 Reviewed-SHA 與 HEAD 不同時失敗
-        self.assertEqual(proc.returncode, 1, output_of(proc))
-        self.assertEqual(result_of(proc), "結論：不通過")
-        # AC-ASSERT: ACT_S08_5 報告在同一行列出差異的檔案路徑並標示差異
-        self.assertTrue(lines_with(proc.stdout, SRC, "差異"), proc.stdout)
+        # AC-ASSERT: ACT_S08_5 可追溯且測試檔在 Reviewed-SHA 與 HEAD 不同時仍成功
+        self.assertEqual(proc.returncode, 0, output_of(proc))
+        self.assertEqual(result_of(proc), "結論：通過")
+        # AC-ASSERT: ACT_S08_5 報告列出 Reviewed-SHA 到 HEAD 之間測試檔的 git diff --stat 與 Reviewed-SHA 完整 SHA
+        self.assertTrue(lines_with(proc.stdout, SRC, "|"), proc.stdout)
+        self.assertIn("1 file changed", proc.stdout)
+        self.assertIn(stage_head, proc.stdout)
 
     def _expect_untraceable(self, red, fx):
         proc = run_full(fx, red)

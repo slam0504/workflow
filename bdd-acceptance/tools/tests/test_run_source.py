@@ -162,14 +162,15 @@ class IntegrityTests(unittest.TestCase):
         head = fx.head()
         spec_hash = hash_object(fx.root / "spec.md")
         spec_arg = "spec.md"
-        # 檔名維持 approval-v1.md、版本欄位用 r-ac7，報告若只印檔名（含 v1）就不會通過
-        fx.approval_path = fx.approve("v1", [], version="r-ac7")
-        self.assertEqual(fx.approval_path.name, "approval-v1.md")
+        # 先寫 v1 再寫 v2（檔名 approval-a.md），排除報告只印檔名時仍誤通過
+        fx.approve("v1", [])
+        fx.approval_path = fx.approve("v2", [], file_name="approval-a.md")
+        self.assertNotIn("v2", fx.approval_path.name)
         # 預期的核准紀錄版本取自 fixture 實際寫入的核准紀錄檔的版本欄位
         version = [ln.split("：", 1)[1].strip()
                    for ln in fx.approval_path.read_text(encoding="utf-8").splitlines()
                    if ln.startswith("- 版本：")][0]
-        self.assertEqual(version, "r-ac7")
+        self.assertEqual(version, "v2")
         before = datetime.now(timezone.utc)
         proc = fx.ac("--run", "--regression", "--spec", spec_arg,
                      "--cmd", fx.cmd(tests=scenario_tests(MANIFEST)))
@@ -189,7 +190,7 @@ class IntegrityTests(unittest.TestCase):
         self.assertIn(spec_hash, out)
         # AC-ASSERT: ACT_S04_3 報告在同一行記錄規格路徑（本次實際輸入的值）
         self.assertTrue(lines_with(out, "規格", spec_arg), out)
-        # AC-ASSERT: ACT_S04_3 報告在同一行記錄核准紀錄版本與核准紀錄的版本欄位值 r-ac7（不同於檔名中的 v1）
+        # AC-ASSERT: ACT_S04_3 報告在同一行記錄核准紀錄版本與核准紀錄的版本欄位值 v2（不同於檔名 approval-a.md）
         self.assertTrue(lines_with(out, "核准紀錄版本", version), out)
         # AC-ASSERT: ACT_S04_3 報告記錄 Python 版本與作業系統
         self.assertIn(platform.python_version(), out)

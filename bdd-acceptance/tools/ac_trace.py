@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """ac_trace：核對驗收規格、核准紀錄、測試清單與測試原始碼。
 
-實作 --coverage-only、--red、--run（含 --regression）。--run 未加 --regression 時逐測試綁定紅燈證據。
+實作 --coverage-only、--red、--run（含 --regression、--cases）、--diff、--verify-chain。
+--run 未加 --regression 時逐測試以案例指紋綁定紅燈證據。
 只用 Python 3 標準函式庫，單一檔案，不 import 同目錄的其他模組。
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -23,6 +25,8 @@ from pathlib import Path
 
 CASE_ID_RE = re.compile(r"^[A-Z0-9]{2,6}_S\d{2}_\d+$")
 PREFIX_RE = re.compile(r"^- ID 前綴：([A-Z0-9]{2,6})\s*$")
+VERSION_RE = re.compile(r"^v([1-9][0-9]*)$")
+HEX40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 EXCEPTION_KINDS = ("人工", "延後驗證")
 JUNIT_EARLY_SLACK = 2.0  # JUnit 檔修改時間早於本次開始時間超過這個秒數就拒絕採用
 REPORT_FOOTER = ("本報告只保證規格、測試清單、本次結果與紅燈證據之間的對照；"
@@ -45,6 +49,14 @@ class UsageError(Exception):
 
 
 @dataclass
+class Section:
+    name: str
+    kind: str  # preamble | common | plain | scenario
+    scenario_id: str | None
+    lines: list
+
+
+@dataclass
 class Case:
     id: str
     desc: str
@@ -53,12 +65,22 @@ class Case:
     status: str
     automation: str
     data_plan: str
+    scenario: str = ""
+    cells: tuple = ()
 
 
 @dataclass
 class Spec:
     prefix: str
     cases: dict
+    sections: list = field(default_factory=list)
+
+
+@dataclass
+class TableRow:
+    fingerprint: str
+    status: str
+    approved_in: str
 
 
 @dataclass
@@ -71,6 +93,20 @@ class Approval:
     approved_on: str = ""
     user_quote: str = ""
     scope: str = ""
+    prev_version: str = ""
+    prev_hash: str = ""
+    table: dict | None = None
+    diff_rows: list | None = None
+    legacy: bool = True
+
+
+@dataclass
+class DiffResult:
+    rows: list  # [(異動, 項目, 說明)]
+    table: dict  # {項目: TableRow}
+    violations: list  # list[Finding]
+    version: str
+    summary: str
 
 
 @dataclass
@@ -145,6 +181,8 @@ class Context:
     manifest: list
     args: argparse.Namespace
     spec_hash: str = ""
+    spec_repo: Path | None = None
+    fingerprints: dict = field(default_factory=dict)
     extra: dict = field(default_factory=dict)
 
 
@@ -174,48 +212,266 @@ def clean(cell: str) -> str:
     return cell.strip().strip("`").strip()
 
 
-def parse_spec(path: Path) -> Spec:
-    text = read_text(path, "規格")
+def decode_spec(data: bytes, what: str) -> str:
+    """規格內容唯一解碼入口（UTF-8 BOM 去除）。"""
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError as e:
+        raise UsageError(f"無法解碼{what}：{e}")
+
+
+def spec_lines(text: str) -> list[str]:
+    """規格內容唯一切行入口：僅把 CRLF 轉成 LF 再依 LF 切開。"""
+    return text.replace("\r\n", "\n").split("\n")
+
+
+def spec_cells(line: str) -> list[str] | None:
+    """規格表格列欄位（只去半形空格與 Tab，保留行尾 | 後的空字串）；非表格列回傳 None。"""
+    first_pipe = line.find("|")
+    if first_pipe == -1 or line[:first_pipe].strip(" \t") != "":
+        return None
+    return [c.strip(" \t") for c in line.split("|")[1:]]
+
+
+def read_spec_blob(repo: Path, blob: str) -> str | None:
+    """以位元組讀取 git blob 並經 decode_spec 解碼；取不到時回傳 None。"""
+    if not blob:
+        return None
+    try:
+        p = subprocess.run(["git", "-C", str(repo), "cat-file", "blob", blob], capture_output=True)
+    except OSError:
+        return None
+    if p.returncode != 0:
+        return None
+    return decode_spec(p.stdout, f"規格 blob {blob}")
+
+
+def _unquote_cell(cell: str) -> str:
+    s = cell.strip(" \t")
+    if len(s) >= 2 and s[0] == "`" and s[-1] == "`" and s.count("`") == 2:
+        return s[1:-1].strip(" \t")
+    return s
+
+
+def parse_spec_text(text: str, what: str) -> Spec:
+    """依設計 6.1 切分區段、正規化並解析案例。"""
+    raw_lines = spec_lines(text)
+    raw_sections: list[tuple[str, list[tuple[object, bool]]]] = []
+    cur_title = "開頭"
+    cur_items: list[tuple[object, bool]] = []
+    in_fence = False
     prefix = None
-    for line in text.splitlines():
-        m = PREFIX_RE.match(line)
-        if m:
-            prefix = m.group(1)
-            break
-    if prefix is None:
-        raise UsageError(f"規格格式錯誤：找不到「- ID 前綴：<PREFIX>」行（{path}）")
-    id_re = re.compile(r"^%s_S\d{2}_\d+$" % re.escape(prefix))
-    cases: dict = {}
-    for line in text.splitlines():
-        cells = table_cells(line)
-        if not cells or not id_re.match(clean(cells[0])):
+
+    for ln in raw_lines:
+        stripped = ln.strip(" \t")
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            cur_items.append((ln, True))
             continue
-        cells = [clean(c) for c in cells] + [""] * 7
-        cid = cells[0]
-        if cid in cases:
-            raise UsageError(f"規格格式錯誤：案例 ID 重複 {cid}（{path}）")
-        m = re.match(r"(fake|sandbox|real)", cells[6])
-        cases[cid] = Case(cid, cells[1], cells[2], cells[3], cells[4], cells[5],
-                          m.group(1) if m else cells[6])
-    return Spec(prefix, cases)
+        if in_fence:
+            cur_items.append((ln, True))
+            continue
+        if prefix is None:
+            m_pre = PREFIX_RE.match(ln)
+            if m_pre:
+                prefix = m_pre.group(1)
+        if ln.startswith("## "):
+            raw_sections.append((cur_title, cur_items))
+            cur_title = ln[3:].strip(" \t")
+            cur_items = [(ln, False)]
+            continue
+        cells = spec_cells(ln)
+        cur_items.append((cells if cells is not None else ln, False))
+    raw_sections.append((cur_title, cur_items))
+
+    if prefix is None:
+        raise UsageError(f"規格格式錯誤：找不到「- ID 前綴：<PREFIX>」行（{what}）")
+
+    scen_re = re.compile(rf"^({re.escape(prefix)}_S\d{{2}})(?:[ \t]+.*|$)")
+    case_id_re = re.compile(rf"^{re.escape(prefix)}_S\d{{2}}_\d+$")
+
+    sections: list[Section] = []
+    cases: dict = {}
+    seen_non_scen = {"開頭"}
+    seen_scen: set[str] = set()
+
+    for idx, (title, items) in enumerate(raw_sections):
+        while (
+            items
+            and not items[-1][1]
+            and isinstance(items[-1][0], str)
+            and items[-1][0].strip(" \t") == ""
+        ):
+            items.pop()
+
+        if idx == 0:
+            kind = "preamble"
+            name = "開頭"
+            scenario_id = None
+        elif title == "共同約定":
+            kind = "common"
+            name = "共同約定"
+            scenario_id = None
+        else:
+            m_scen = scen_re.match(title)
+            if m_scen:
+                kind = "scenario"
+                name = title
+                scenario_id = m_scen.group(1)
+            else:
+                kind = "plain"
+                name = title
+                scenario_id = None
+
+        if kind != "preamble":
+            if kind == "scenario":
+                if scenario_id in seen_scen:
+                    raise UsageError(f"規格格式錯誤：情境 ID 重複 {scenario_id}（{what}）")
+                seen_scen.add(scenario_id)
+            else:
+                if name == "開頭":
+                    raise UsageError(f"規格格式錯誤：非開頭區段不可取名為「開頭」（{what}）")
+                if name in seen_non_scen:
+                    raise UsageError(f"規格格式錯誤：非情境區段名稱重複「{name}」（{what}）")
+                seen_non_scen.add(name)
+
+        norm_lines = [val for val, _ in items]
+        sections.append(Section(name=name, kind=kind, scenario_id=scenario_id, lines=norm_lines))
+
+        if kind == "scenario":
+            has_gherkin = False
+            fence_open = False
+            scen_case_count = 0
+            for val, fenced in items:
+                if fenced and isinstance(val, str):
+                    s = val.strip(" \t")
+                    if s.startswith("```"):
+                        if not fence_open and s.lower().startswith("```gherkin"):
+                            has_gherkin = True
+                        fence_open = not fence_open
+                elif not fenced and isinstance(val, list) and val:
+                    cid = val[0].strip(" \t").strip("`").strip(" \t")
+                    if not case_id_re.match(cid):
+                        continue
+                    cid_scen = cid.rsplit("_", 1)[0]
+                    if cid_scen != scenario_id:
+                        raise UsageError(
+                            f"規格格式錯誤：案例 {cid} 位於情境 {scenario_id} 中（{what}）")
+                    if cid in cases:
+                        raise UsageError(f"規格格式錯誤：案例 ID 重複 {cid}（{what}）")
+                    row_fields = val[:-1] if val[-1] == "" else list(val)
+                    cleaned = [_unquote_cell(c) for c in row_fields] + [""] * 7
+                    m_plan = re.match(r"(fake|sandbox|real)", cleaned[6])
+                    cases[cid] = Case(
+                        cid, cleaned[1], cleaned[2], cleaned[3], cleaned[4], cleaned[5],
+                        m_plan.group(1) if m_plan else cleaned[6],
+                        scenario=scenario_id,
+                        cells=tuple(val),
+                    )
+                    scen_case_count += 1
+            if not has_gherkin:
+                raise UsageError(f"規格格式錯誤：情境 {scenario_id} 缺少 Gherkin 區塊（{what}）")
+            if scen_case_count == 0:
+                raise UsageError(f"規格格式錯誤：情境 {scenario_id} 沒有任何案例列（{what}）")
+
+    return Spec(prefix=prefix, cases=cases, sections=sections)
 
 
-def parse_approval(path: Path) -> Approval:
+def parse_spec(path: Path) -> Spec:
+    p = Path(path)
+    try:
+        data = p.read_bytes()
+    except FileNotFoundError:
+        raise UsageError(f"找不到規格：{path}")
+    except OSError as e:
+        raise UsageError(f"無法讀取規格（{path}）：{e}")
+    text = decode_spec(data, f"規格（{path}）")
+    return parse_spec_text(text, str(path))
+
+
+def _sha256_json(obj) -> str:
+    payload = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def common_for(spec: Spec, case_id: str) -> list:
+    """回傳綁定至指定案例的共同約定正規化行清單；無共同約定時回傳 []。"""
+    for sec in spec.sections:
+        if sec.kind == "common":
+            return list(sec.lines)
+    return []
+
+
+def fingerprints(spec: Spec) -> dict[str, str]:
+    """計算規格中全部案例與非情境區段的指紋。"""
+    case_id_re = re.compile(rf"^{re.escape(spec.prefix)}_S\d{{2}}_\d+$")
+    out: dict[str, str] = {}
+    scen_without_cases: dict[str, list] = {}
+    for sec in spec.sections:
+        if sec.kind == "scenario":
+            kept = []
+            for item in sec.lines:
+                if isinstance(item, list) and item:
+                    cid = item[0].strip(" \t").strip("`").strip(" \t")
+                    if case_id_re.match(cid):
+                        continue
+                kept.append(item)
+            scen_without_cases[sec.scenario_id] = kept
+        else:
+            out[f"區段：{sec.name}"] = _sha256_json(["section", sec.name, sec.lines])
+    for cid, case in spec.cases.items():
+        scen_lines = scen_without_cases[case.scenario]
+        out[cid] = _sha256_json(["case", common_for(spec, cid), scen_lines, list(case.cells)])
+    return out
+
+
+def parse_approval(path: Path, role: str = "current") -> Approval:
     text = read_text(path, "核准紀錄")
     labels = {v: k for k, v in APPROVAL_FIELDS.items()}
+    opt_labels = {"前一版": "prev_version", "前一版雜湊": "prev_hash"}
+    all_labels = {**labels, **opt_labels}
     values: dict = {}
-    in_exceptions = False
+    opt_values: dict = {}
+    section_kind: str | None = None
     exceptions: dict = {}
+    diff_rows: list | None = None
+    table: dict | None = None
+    has_prev_field = False
+    has_table_section = False
+    tbl_header = None
+    tbl_sep = False
     problems = []
     for line in text.splitlines():
-        m = re.match(r"^- (%s)：(.*)$" % "|".join(re.escape(x) for x in labels), line.strip())
-        if m and not in_exceptions:
-            values.setdefault(labels[m.group(1)], m.group(2).strip())
+        m = re.match(r"^- (%s)：(.*)$" % "|".join(re.escape(x) for x in all_labels), line.strip())
+        if m and section_kind is None:
+            key = all_labels[m.group(1)]
+            val = m.group(2).strip()
+            if key in opt_values or m.group(1) in opt_labels:
+                if key == "prev_version":
+                    has_prev_field = True
+                opt_values.setdefault(key, val)
+            else:
+                values.setdefault(key, val)
             continue
         if line.startswith("## "):
-            in_exceptions = line.startswith("## 接受的例外")
+            heading = line[3:].strip()
+            if heading.startswith("接受的例外"):
+                section_kind = "exceptions"
+            elif heading == "本版差異":
+                section_kind = "diff"
+                if diff_rows is None:
+                    diff_rows = []
+                tbl_header, tbl_sep = None, False
+            elif heading == "指紋表":
+                section_kind = "table"
+                has_table_section = True
+                if table is None:
+                    table = {}
+                tbl_header, tbl_sep = None, False
+            else:
+                section_kind = "other"
             continue
-        if in_exceptions:
+        if section_kind == "exceptions":
             cells = table_cells(line)
             if cells and len(cells) >= 2 and CASE_ID_RE.match(clean(cells[0])):
                 cid, kind = clean(cells[0]), clean(cells[1])
@@ -223,14 +479,288 @@ def parse_approval(path: Path) -> Approval:
                 if kind not in EXCEPTION_KINDS:
                     problems.append(f"例外種類不合法：{cid} 的「{kind}」（只接受 {'、'.join(EXCEPTION_KINDS)}）")
                 exceptions[cid] = (kind, risk)
+        elif section_kind == "diff":
+            cells = table_cells(line)
+            if cells:
+                if tbl_header is None:
+                    tbl_header = [clean(c) for c in cells]
+                    continue
+                if not tbl_sep and all(re.match(r"^:?-+:?$", c) for c in cells):
+                    tbl_sep = True
+                    continue
+                padded = [clean(c) for c in cells] + [""] * 4
+                diff_rows.append((padded[0], padded[1], padded[2], padded[3]))
+        elif section_kind == "table":
+            cells = table_cells(line)
+            if cells:
+                if tbl_header is None:
+                    tbl_header = [clean(c) for c in cells]
+                    continue
+                if not tbl_sep and all(re.match(r"^:?-+:?$", c) for c in cells):
+                    tbl_sep = True
+                    continue
+                padded = [clean(c) for c in cells] + [""] * 4
+                item, fp, status, approved_in = padded[0], padded[1], padded[2], padded[3]
+                if item:
+                    if item in table:
+                        problems.append(f"指紋表項目重複：{item}")
+                    table[item] = TableRow(fp, status, approved_in)
+                    if status not in ("有效", "作廢"):
+                        problems.append(f"指紋表「狀態」不合法：{item} 的「{status}」（只接受 有效、作廢）")
+                    if not VERSION_RE.match(approved_in):
+                        problems.append(f"指紋表「核准於」格式不合法：{item} 的 {approved_in!r}（必須符合 v<數字>）")
     for key, label in APPROVAL_FIELDS.items():
         if key not in values:
             problems.append(f"核准紀錄缺少欄位：{label}")
         elif not values[key]:
             problems.append(f"核准紀錄欄位空白：{label}")
+    if has_prev_field and not has_table_section:
+        problems.append("核准紀錄有「前一版」欄卻缺少「指紋表」一節")
+    legacy = (not has_table_section) and (not has_prev_field)
+    if legacy and role == "current":
+        problems.append("舊格式核准紀錄不被接受：需要新格式（含「## 指紋表」一節）")
+    if not legacy:
+        ver_str = values.get("version", "")
+        m_ver = VERSION_RE.match(ver_str) if ver_str else None
+        if ver_str and not m_ver:
+            problems.append(f"核准紀錄「版本」格式不合法：{ver_str!r}（必須符合 v<正整數>）")
+        sc_str = values.get("spec_commit", "")
+        if sc_str and not HEX40_RE.match(sc_str):
+            problems.append(f"核准紀錄「規格 commit」格式不合法：{sc_str!r}（必須為 40 碼十六進位）")
+        if m_ver and int(m_ver.group(1)) > 1:
+            if "prev_version" not in opt_values:
+                problems.append("核准紀錄 v2 以後缺少欄位：前一版")
+            elif not opt_values["prev_version"]:
+                problems.append("核准紀錄 v2 以後欄位空白：前一版")
+            if "prev_hash" not in opt_values:
+                problems.append("核准紀錄 v2 以後缺少欄位：前一版雜湊")
+            elif not opt_values["prev_hash"]:
+                problems.append("核准紀錄 v2 以後欄位空白：前一版雜湊")
+            elif not HEX40_RE.match(opt_values["prev_hash"]):
+                problems.append(
+                    f"核准紀錄「前一版雜湊」格式不合法：{opt_values['prev_hash']!r}（必須為 40 碼十六進位）")
+        if role != "chain" and m_ver and table is not None:
+            rec_ver_num = int(m_ver.group(1))
+            for item, row in table.items():
+                m_app = VERSION_RE.match(row.approved_in)
+                if m_app and int(m_app.group(1)) > rec_ver_num:
+                    problems.append(
+                        f"指紋表「核准於」不可大於本紀錄版本：{item} 的 {row.approved_in} > {ver_str}")
     if problems:
         raise UsageError("核准紀錄格式錯誤（%s）：\n%s" % (path, "\n".join(problems)))
-    return Approval(exceptions=exceptions, **values)
+    return Approval(
+        exceptions=exceptions,
+        prev_version=opt_values.get("prev_version", ""),
+        prev_hash=opt_values.get("prev_hash", ""),
+        table=table,
+        diff_rows=diff_rows,
+        legacy=legacy,
+        **values,
+    )
+
+
+def table_from_legacy(repo: Path, approval: Approval) -> dict[str, TableRow]:
+    """將舊格式核准紀錄換算為指紋表（設計 6.6）；驗證失敗時拋 UsageError。"""
+    if not SHA_RE.match(approval.spec_commit):
+        raise UsageError(f"舊格式核准紀錄的規格 commit 格式不合法：{approval.spec_commit!r}")
+    rc, out, err = _git(repo, "rev-parse", "--verify", "--quiet",
+                        f"{approval.spec_commit}:{approval.spec_path}")
+    if rc != 0:
+        raise UsageError(
+            f"無法從規格 commit {approval.spec_commit} 取得規格路徑 {approval.spec_path} 的 blob：{err}")
+    commit_blob = out.strip()
+    if commit_blob != approval.spec_hash:
+        raise UsageError(
+            f"舊格式核准紀錄的規格雜湊 {approval.spec_hash} 與 commit {approval.spec_commit} 中 "
+            f"{approval.spec_path} 的 blob {commit_blob} 不符")
+    text = read_spec_blob(repo, approval.spec_hash)
+    if text is None:
+        raise UsageError(f"無法讀取規格 blob：{approval.spec_hash}")
+    old_spec = parse_spec_text(text, f"blob {approval.spec_hash}")
+    fps = fingerprints(old_spec)
+    return {item: TableRow(fp, "有效", approval.version) for item, fp in fps.items()}
+
+
+def id_rule_violations(spec: Spec, prev_table: dict[str, TableRow]) -> list[Finding]:
+    """依設計 6.5 以前一版指紋表為基準檢查 ID 規則。"""
+    findings: list[Finding] = []
+    case_parts_re = re.compile(r"^([A-Z0-9]{2,6}_S(\d{2}))_(\d+)$")
+    prev_by_scen: dict[str, list[tuple[str, int, str]]] = {}
+    prev_max_scen = 0
+    for item, row in prev_table.items():
+        if item.startswith("區段："):
+            continue
+        m = case_parts_re.match(item)
+        if not m:
+            continue
+        scen_id = m.group(1)
+        scen_num = int(m.group(2))
+        case_num = int(m.group(3))
+        if scen_num > prev_max_scen:
+            prev_max_scen = scen_num
+        prev_by_scen.setdefault(scen_id, []).append((item, case_num, row.status))
+
+    retired_scenarios = {
+        sid for sid, entries in prev_by_scen.items()
+        if entries and all(st == "作廢" for _, _, st in entries)
+    }
+    max_case_by_scen = {
+        sid: max(num for _, num, _ in entries)
+        for sid, entries in prev_by_scen.items()
+    }
+
+    for cid in spec.cases:
+        if cid in prev_table and prev_table[cid].status == "作廢":
+            findings.append(Finding(
+                "retired-case-reused", cid, f"{cid}：已作廢的 ID 被重新使用"))
+
+    for sec in spec.sections:
+        if sec.kind != "scenario":
+            continue
+        sid = sec.scenario_id
+        if sid in retired_scenarios:
+            findings.append(Finding(
+                "retired-scenario-reused", sid, f"{sid}：已作廢的情境 ID 被重新使用"))
+        elif sid not in prev_by_scen:
+            s_num = int(sid.rsplit("_S", 1)[1])
+            if s_num <= prev_max_scen:
+                findings.append(Finding(
+                    "scenario-number-not-greater", sid,
+                    f"{sid}：新增情境編號 {s_num:02d} 必須大於前一版最大情境編號 {prev_max_scen:02d}"))
+
+    for cid, case in spec.cases.items():
+        if cid not in prev_table and case.scenario in prev_by_scen:
+            c_num = int(cid.rsplit("_", 1)[1])
+            prev_max = max_case_by_scen[case.scenario]
+            if c_num <= prev_max:
+                findings.append(Finding(
+                    "case-number-not-greater", cid,
+                    f"{cid}：新增案例流水號 {c_num} 必須大於前一版同情境最大流水號 {prev_max}"))
+
+    return findings
+
+
+def compute_diff(spec: Spec, prev_table: dict[str, TableRow] | None, prev_version: str | None) -> DiffResult:
+    """計算本版差異與指紋表（設計 6.2、6.3、6.5）。"""
+    curr_fps = fingerprints(spec)
+    rows: list[tuple[str, str, str]] = []
+    table: dict[str, TableRow] = {}
+    sec_changes: list[str] = []
+
+    if prev_table is None:
+        version = "v1"
+        violations: list[Finding] = []
+        added = 0
+        for cid, case in spec.cases.items():
+            added += 1
+            rows.append(("新增", cid, _one_line(case.desc)))
+            table[cid] = TableRow(curr_fps[cid], "有效", version)
+        for sec in spec.sections:
+            if sec.kind == "scenario":
+                continue
+            key = f"區段：{sec.name}"
+            desc = "全部案例的指紋隨之改變" if sec.kind == "common" else "不影響案例指紋"
+            sec_changes.append(sec.name)
+            rows.append(("區段新增", key, desc))
+            table[key] = TableRow(curr_fps[key], "有效", version)
+        summary = (
+            f"新增 {added}、修改 0、移除 0、未變 0；"
+            f"區段變動：{'、'.join(sec_changes) if sec_changes else '無'}"
+        )
+        return DiffResult(rows=rows, table=table, violations=violations, version=version, summary=summary)
+
+    m_ver = re.match(r"^v([1-9][0-9]*)$", (prev_version or "").strip())
+    if not m_ver:
+        raise UsageError(f"前一版核准紀錄的版本號格式不合法：{prev_version!r}（應為 v<數字>）")
+    version = f"v{int(m_ver.group(1)) + 1}"
+    violations = id_rule_violations(spec, prev_table)
+
+    added = modified = removed = unchanged = 0
+    for cid, case in spec.cases.items():
+        if cid not in prev_table:
+            added += 1
+            rows.append(("新增", cid, _one_line(case.desc)))
+            table[cid] = TableRow(curr_fps[cid], "有效", version)
+        else:
+            prev_row = prev_table[cid]
+            if curr_fps[cid] != prev_row.fingerprint or prev_row.status == "作廢":
+                modified += 1
+                change = "修改（既有，不要求紅燈）" if case.status == "既有" else "修改"
+                rows.append((change, cid, _one_line(case.desc)))
+                table[cid] = TableRow(curr_fps[cid], "有效", version)
+            else:
+                unchanged += 1
+                table[cid] = TableRow(prev_row.fingerprint, "有效", prev_row.approved_in)
+
+    for item, prev_row in prev_table.items():
+        if item.startswith("區段：") or item in spec.cases:
+            continue
+        if prev_row.status == "有效":
+            removed += 1
+            rows.append(("移除", item, ""))
+            table[item] = TableRow(prev_row.fingerprint, "作廢", version)
+        else:
+            table[item] = TableRow(prev_row.fingerprint, "作廢", prev_row.approved_in)
+
+    for sec in spec.sections:
+        if sec.kind == "scenario":
+            continue
+        key = f"區段：{sec.name}"
+        desc = "全部案例的指紋隨之改變" if sec.kind == "common" else "不影響案例指紋"
+        if key not in prev_table:
+            sec_changes.append(sec.name)
+            rows.append(("區段新增", key, desc))
+            table[key] = TableRow(curr_fps[key], "有效", version)
+        else:
+            prev_row = prev_table[key]
+            if curr_fps[key] != prev_row.fingerprint:
+                sec_changes.append(sec.name)
+                rows.append(("區段修改", key, desc))
+                table[key] = TableRow(curr_fps[key], "有效", version)
+            else:
+                table[key] = TableRow(prev_row.fingerprint, "有效", prev_row.approved_in)
+
+    for item in prev_table:
+        if item.startswith("區段：") and item not in curr_fps:
+            sec_name = item[len("區段："):]
+            desc = "全部案例的指紋隨之改變" if item == "區段：共同約定" else "不影響案例指紋"
+            sec_changes.append(sec_name)
+            rows.append(("區段移除", item, desc))
+
+    summary = (
+        f"新增 {added}、修改 {modified}、移除 {removed}、未變 {unchanged}；"
+        f"區段變動：{'、'.join(sec_changes) if sec_changes else '無'}"
+    )
+    return DiffResult(rows=rows, table=table, violations=violations, version=version, summary=summary)
+
+
+def render_diff(result: DiffResult) -> str:
+    """輸出 --diff 的 Markdown 內容；違反 ID 規則時只輸出結論與違規項目。"""
+    if result.violations:
+        lines = ["結論：不通過", ""]
+        for f in result.violations:
+            lines.append(f"- {f.detail}")
+        return "\n".join(lines) + "\n"
+    lines = [
+        "## 本版差異",
+        "",
+        f"- 摘要：{result.summary}",
+        "",
+        "| 異動 | 項目 | 說明 | 來源 |",
+        "|---|---|---|---|",
+    ]
+    for change, item, desc in result.rows:
+        lines.append(f"| {change} | {item} | {desc} |  |")
+    lines += [
+        "",
+        "## 指紋表",
+        "",
+        "| 項目 | 指紋 | 狀態 | 核准於 |",
+        "|---|---|---|---|",
+    ]
+    for item, row in result.table.items():
+        lines.append(f"| {item} | {row.fingerprint} | {row.status} | {row.approved_in} |")
+    return "\n".join(lines) + "\n"
 
 
 def parse_manifest(path: Path) -> list:
@@ -266,15 +796,154 @@ def git_out(cwd: Path, *args: str) -> str:
     return p.stdout.strip()
 
 
+def spec_repo(spec_path: Path) -> Path:
+    """取得規格檔所在 git repo／worktree 的根目錄；失敗時拋 UsageError。"""
+    p = Path(spec_path).resolve()
+    parent = p if p.is_dir() else p.parent
+    if not parent.is_dir():
+        raise UsageError(f"找不到規格所在目錄：{spec_path}")
+    return Path(git_out(parent, "rev-parse", "--show-toplevel"))
+
+
+def spec_file_findings(
+    spec_path: Path,
+    spec_hash: str,
+    s_repo: Path | None = None,
+    raw_spec: str | None = None,
+) -> list[Finding]:
+    """在規格檔所屬 git repo 獨立執行三項檢查：已追蹤、與 HEAD 相同、git 物件存在。"""
+    repo = (s_repo or spec_repo(spec_path)).resolve()
+    display = raw_spec if raw_spec is not None else str(spec_path)
+    try:
+        rel = Path(spec_path).resolve().relative_to(repo).as_posix()
+    except ValueError:
+        rel = str(spec_path).replace("\\", "/")
+    findings: list[Finding] = []
+
+    rc_ls, _, err_ls = _git(repo, "ls-files", "--error-unmatch", "--", rel)
+    if rc_ls != 0:
+        findings.append(Finding(
+            "spec-untracked", None,
+            f"非正式證據：規格檔 {display} 未追蹤" + (f"（{err_ls}）" if err_ls else "")))
+
+    rc_diff, _, err_diff = _git(repo, "diff", "--quiet", "HEAD", "--", rel)
+    if rc_diff != 0:
+        findings.append(Finding(
+            "spec-dirty", None,
+            f"非正式證據：規格檔 {display} 與 HEAD 不同"
+            + (f"（{err_diff}）" if rc_diff != 1 and err_diff else "")))
+
+    rc_obj, _, err_obj = _git(repo, "cat-file", "-e", spec_hash)
+    if rc_obj != 0:
+        findings.append(Finding(
+            "spec-object-missing", None,
+            f"非正式證據：規格檔 {display} 的雜湊 {spec_hash} 在 git 物件庫中沒有對應的物件"
+            + (f"（{err_obj}）" if err_obj else "")))
+
+    return findings
+
+
 # ---------- 核對 ----------
+
+def approval_findings(ctx: Context) -> list[Finding]:
+    """核對新格式核准紀錄：使用者原話、規格與指紋表、從規格 commit 重算與祖先關係。"""
+    findings: list[Finding] = []
+    approval = ctx.approval
+    curr_fps = ctx.fingerprints
+    table = approval.table or {}
+
+    # 使用者原話檢查（ACT_S16_6）
+    if not re.search(rf"(?<![A-Za-z0-9]){re.escape(approval.version)}(?![0-9])", approval.user_quote):
+        findings.append(Finding(
+            "user-quote-missing-version", None,
+            f"核准紀錄使用者原話缺少版本號：{approval.version}"))
+    if approval.spec_commit[:7].lower() not in approval.user_quote.lower():
+        findings.append(Finding(
+            "user-quote-missing-spec-commit", None,
+            f"核准紀錄使用者原話缺少規格 commit 前 7 碼：{approval.spec_commit[:7]}"))
+
+    # 規格與指紋表核對（ACT_S17_1–S17_6、ACT_S02_4）
+    for cid in ctx.spec.cases:
+        if cid not in table:
+            findings.append(Finding("unapproved-case", cid, f"{cid}：尚未核准的案例（不在核准紀錄指紋表中）"))
+        elif table[cid].status == "作廢":
+            findings.append(Finding("retired-id-reused", cid, f"{cid}：已作廢的 ID 被重新使用"))
+        elif table[cid].fingerprint != curr_fps[cid]:
+            findings.append(Finding("case-modified", cid, f"{cid}：核准後被修改（指紋與核准紀錄不符）"))
+
+    for item, row in table.items():
+        if item.startswith("區段："):
+            continue
+        if row.status == "有效" and item not in ctx.spec.cases:
+            findings.append(Finding(
+                "approved-case-removed", item,
+                f"{item}：已核准的案例被移除，尚未重新核准"))
+
+    for sec in ctx.spec.sections:
+        if sec.kind == "scenario":
+            continue
+        key = f"區段：{sec.name}"
+        if key not in table:
+            findings.append(Finding("unapproved-section", None, f"{key}：尚未核准的區段（不在核准紀錄指紋表中）"))
+        elif table[key].status == "作廢":
+            findings.append(Finding("retired-section-reused", None, f"{key}：已作廢的 ID 被重新使用（尚未核准的區段）"))
+        elif table[key].fingerprint != curr_fps[key]:
+            findings.append(Finding("section-modified", None, f"{key}：核准後被修改（指紋與核准紀錄不符）"))
+
+    for item, row in table.items():
+        if not item.startswith("區段："):
+            continue
+        if row.status == "有效" and item not in curr_fps:
+            findings.append(Finding(
+                "approved-section-removed", None,
+                f"{item}：已核准的區段被移除，尚未重新核准"))
+
+    # 從規格 commit 重算與祖先關係（ACT_S18_1–S18_6）
+    sc = approval.spec_commit
+    s_repo = ctx.spec_repo or spec_repo(Path(ctx.args.spec))
+    rc_commit, _, err_commit = _git(s_repo, "cat-file", "-e", f"{sc}^{{commit}}")
+    if rc_commit != 0:
+        findings.append(Finding(
+            "spec-commit-missing", None,
+            f"找不到規格 commit：{sc}" + (f"（{err_commit}）" if err_commit else "")))
+    else:
+        rc_anc, _, err_anc = _git(ctx.root, "merge-base", "--is-ancestor", sc, "HEAD")
+        if rc_anc != 0:
+            findings.append(Finding(
+                "spec-commit-not-ancestor", None,
+                f"規格 commit {sc} 不是 HEAD 的祖先" + (f"（{err_anc}）" if rc_anc != 1 and err_anc else "")))
+
+        spec_rel_git = approval.spec_path.replace("\\", "/")
+        rc_blob, blob_out, _ = _git(s_repo, "rev-parse", "--verify", "--quiet", f"{sc}:{spec_rel_git}")
+        if rc_blob != 0 or not blob_out.strip():
+            findings.append(Finding(
+                "spec-commit-content-mismatch", None,
+                f"核准紀錄與規格 commit 的內容不符：無法從 {sc} 取得 {spec_rel_git}"))
+        else:
+            blob_sha = blob_out.strip()
+            try:
+                blob_text = read_spec_blob(s_repo, blob_sha)
+                if blob_text is None:
+                    raise UsageError(f"無法讀取規格 blob {blob_sha}")
+                commit_spec = parse_spec_text(blob_text, f"{sc}:{spec_rel_git}")
+                commit_fps = fingerprints(commit_spec)
+            except UsageError as e:
+                findings.append(Finding(
+                    "spec-commit-content-mismatch", None,
+                    f"核准紀錄與規格 commit 的內容不符（{e}）"))
+            else:
+                active_table = {item: row.fingerprint for item, row in table.items() if row.status == "有效"}
+                if active_table != commit_fps:
+                    findings.append(Finding(
+                        "spec-commit-content-mismatch", None,
+                        f"核准紀錄的指紋表與規格 commit 的內容不符（{sc}）"))
+
+    return findings
+
 
 def coverage_findings(ctx: Context) -> list:
     findings = []
-    spec, approval = ctx.spec, ctx.approval
-    if ctx.spec_hash != approval.spec_hash:
-        findings.append(Finding(
-            "spec-hash-mismatch", None,
-            f"規格雜湊不符：核准紀錄 {approval.spec_hash}，目前檔案 {ctx.spec_hash}"))
+    spec = ctx.spec
     by_case: dict = {}
     for row in ctx.manifest:
         by_case.setdefault(row.case_id, []).append(row)
@@ -445,6 +1114,28 @@ def execution_findings(run: RunResult) -> list:
     out = [Finding("informal-evidence", None, f"非正式證據：{d}") for d in run.integrity]
     out += [Finding("junit", None, d) for d in run.errors]
     return out
+
+
+_BLOB_FP_CACHE: dict[tuple[str, str], dict[str, str] | None] = {}
+
+
+def fingerprint_at_blob(repo: Path, blob: str, case_id: str) -> str | None:
+    """依指定 git repo 與 blob 雜湊計算並快取案例指紋；失敗或無該案例時回傳 None。"""
+    if not isinstance(blob, str) or not blob:
+        return None
+    key = (str(repo), blob)
+    if key not in _BLOB_FP_CACHE:
+        try:
+            text = read_spec_blob(repo, blob)
+            if text is None:
+                _BLOB_FP_CACHE[key] = None
+            else:
+                spec = parse_spec_text(text, f"blob {blob}")
+                _BLOB_FP_CACHE[key] = fingerprints(spec)
+        except UsageError:
+            _BLOB_FP_CACHE[key] = None
+    fps = _BLOB_FP_CACHE[key]
+    return fps.get(case_id) if fps is not None else None
 
 
 def tool_info(path) -> dict:
@@ -629,40 +1320,41 @@ def _trace_red(ctx: Context, red: str, sources: list) -> dict:
         return {"notes": [], "errors": errors, "fail": "無法追溯到紅燈 commit " + red + "：" +
                 ("；".join(reasons) or "HEAD 歷史中沒有帶 Reviewed-SHA 的 commit")}
     sha, phase, rs = traced
-    rc, _, err = _git(ctx.root, "diff", "--quiet", rs, "HEAD", "--", *sources)
-    if rc == 0:
-        return {"notes": [f"- 紅燈 commit {red} 不是 HEAD 的祖先；經 squash commit {sha}（Phase {phase}、"
-                          f"Reviewed-SHA {rs}）追溯，測試檔在 Reviewed-SHA 與 HEAD 相同"],
-                "fail": None, "errors": errors}
-    if rc == 1:
-        rc, names, err = _git(ctx.root, "diff", "--name-only", rs, "HEAD", "--", *sources)
-        if rc != 0:
-            errors.append(f"無法列出 Reviewed-SHA {rs} 與 HEAD 之間有差異的測試檔 git diff --name-only（結束碼 {rc}）：{err}")
-            return {"notes": [], "fail": _errors_text(red, errors), "errors": errors}
-        files = "、".join(names.split()) or "、".join(sources)
-        return {"notes": [], "errors": errors,
-                "fail": f"經 squash commit {sha}（Phase {phase}、Reviewed-SHA {rs}）追溯，但測試檔在 Reviewed-SHA 與 HEAD "
-                        f"之間有差異，原證據不能沿用：{files}"}
-    errors.append(f"無法比對 Reviewed-SHA {rs} 與 HEAD 的測試檔差異（結束碼 {rc}）：{err}")
-    return {"notes": [], "fail": _errors_text(red, errors), "errors": errors}
+    rc, out, err = _git(ctx.root, "diff", "--stat", rs, "HEAD", "--", *sources)
+    if rc != 0:
+        errors.append(f"無法列出 Reviewed-SHA {rs} 到 HEAD 的 git diff --stat（結束碼 {rc}）：{err}")
+        return {"notes": [], "fail": _errors_text(red, errors), "errors": errors}
+    stat_lines = ["    " + ln for ln in out.splitlines() if ln.strip()]
+    if stat_lines:
+        notes.append(f"- 紅燈 commit {red} 不是 HEAD 的祖先；經 squash commit {sha}（Phase {phase}、"
+                     f"Reviewed-SHA {rs}）追溯；測試檔 git diff --stat（Reviewed-SHA 到 HEAD）：")
+        notes += stat_lines
+    else:
+        notes.append(f"- 紅燈 commit {red} 不是 HEAD 的祖先；經 squash commit {sha}（Phase {phase}、"
+                     f"Reviewed-SHA {rs}）追溯，測試檔在 Reviewed-SHA 與 HEAD 相同")
+    return {"notes": notes, "fail": None, "errors": errors}
 
 
 def _errors_text(red: str, errors: list) -> str:
     return f"紅燈 commit {red} 的核對遇到 git 操作失敗，不能判定：" + "；".join(errors)
 
 
-def bind_red_evidence(ctx: Context, evidence: list) -> tuple:
+def bind_red_evidence(ctx: Context, evidence: list, case_ids: list | None = None) -> tuple:
     """逐測試核對紅燈證據（設計 6.5）。evidence 為 [(傳入路徑, 證據區塊 dict)]。
     每個測試逐份檢查規格雜湊相符的報告，採用第一份符合完整綁定條件（含 commit 關係追溯）者；
     結果與 --red-evidence 的順序無關（多份都成立時取 head、路徑排序最前者）。
     回傳 (發現清單, 報告用的綁定說明行, {(案例 ID, 測試識別): (採用的報告路徑, 證據區塊)})。
     git 操作失敗一律是致命發現，不會被其他報告或後續追溯掩蓋。"""
     findings, notes = [], []
-    approved = ctx.approval.spec_hash
-    items = []  # (案例 ID, 測試識別, 原始檔, [(路徑, 證據區塊)])，後者為規格雜湊相符且 head 有效者
+    s_repo = ctx.spec_repo or spec_repo(Path(ctx.args.spec))
+    target_ids = set(case_ids) if case_ids is not None else None
+    items = []  # (案例 ID, 測試識別, 原始檔, [(路徑, 證據區塊)])，後者為案例指紋相符且 head 有效者
     for cid, case in ctx.spec.cases.items():
+        if target_ids is not None and cid not in target_ids:
+            continue
         if case.status != "新增" or cid in ctx.approval.exceptions:
             continue
+        curr_fp = ctx.fingerprints.get(cid)
         seen = set()
         for r in ctx.manifest:
             if r.case_id != cid or r.test_id in seen:
@@ -670,7 +1362,10 @@ def bind_red_evidence(ctx: Context, evidence: list) -> tuple:
             seen.add(r.test_id)
             tid = r.test_id
             matches = [(p, d) for p, d in evidence if _covers(d, cid, tid)]
-            valid = [(p, d) for p, d in matches if d.get("spec_hash") == approved]
+            valid = [
+                (p, d) for p, d in matches
+                if curr_fp is not None and fingerprint_at_blob(s_repo, d.get("spec_hash") or "", cid) == curr_fp
+            ]
             failing = [(p, d) for p, d in valid if _red_result(d, cid, tid) is None]
             usable = [(p, d) for p, d in failing if isinstance(d.get("head"), str) and SHA_RE.match(d["head"])]
             if not evidence:
@@ -685,7 +1380,7 @@ def bind_red_evidence(ctx: Context, evidence: list) -> tuple:
                 hashes = "、".join(sorted({str(d.get("spec_hash")) for _, d in matches}))
                 findings.append(Finding(
                     "red-evidence-spec-hash", cid,
-                    f"{cid}：{tid} 找不到有效的紅燈紀錄（紅燈證據的規格雜湊 {hashes} 與核准紀錄 {approved} 不符）"))
+                    f"{cid}：{tid} 找不到有效的紅燈紀錄（紅燈證據的規格雜湊 {hashes} 對應案例指紋與目前規格 {curr_fp} 不符）"))
             elif not failing:
                 why = "；".join(sorted({_red_result(d, cid, tid) for _, d in valid}))
                 findings.append(Finding(
@@ -737,7 +1432,7 @@ def _source_lines(ctx: Context, rel: str):
     return cache[rel]
 
 
-def case_views(ctx: Context, run: RunResult) -> list:
+def case_views(ctx: Context, run: RunResult, case_ids: list | None = None) -> list:
     """逐案例整理本次結果（判定與報告共用）。"""
     declared: dict = {}
     for d in run.data_sources:
@@ -745,7 +1440,8 @@ def case_views(ctx: Context, run: RunResult) -> list:
         if isinstance(t, str) and d.get("mode") is not None:
             declared.setdefault(t, []).append(str(d["mode"]))
     views = []
-    for cid, case in ctx.spec.cases.items():
+    selected = [(cid, ctx.spec.cases[cid]) for cid in case_ids] if case_ids is not None else list(ctx.spec.cases.items())
+    for cid, case in selected:
         rows = [r for r in ctx.manifest if r.case_id == cid]
         exc = ctx.approval.exceptions.get(cid)
         tids = list(dict.fromkeys(r.test_id for r in rows))
@@ -807,10 +1503,10 @@ def case_views(ctx: Context, run: RunResult) -> list:
     return views
 
 
-def judge_run(ctx: Context, run: RunResult, views=None) -> list:
+def judge_run(ctx: Context, run: RunResult, views=None, case_ids: list | None = None) -> list:
     """--run 的逐筆核對：案例結果、未登記、孤兒 ID、資料來源、核准例外、測試指令結束碼。
     不含紅燈證據綁定（Task 7）。"""
-    views = views if views is not None else case_views(ctx, run)
+    views = views if views is not None else case_views(ctx, run, case_ids)
     findings = []
     for v in views:
         cid = v.case.id
@@ -973,12 +1669,25 @@ def render_run_report(ctx: Context, mode: str, findings: list, run: RunResult, e
     ok_n = sum(1 for v in required if v.ok)
     if mode == "run":
         lines = ["# 完整驗收（--run）", ""]
+    elif mode == "partial":
+        lines = ["# 部分驗收（僅指定案例，非完整驗收）", "",
+                 "本次只判定指定的案例，非完整驗收；不能用於 4.6／4.7 合併驗收。", ""]
     else:
         lines = ["# 回歸執行（未核對紅燈證據）", "",
                  "本次只執行測試並照常核對其餘規則，沒有核對紅燈證據，不能當成完整驗收。", ""]
-    lines += ["## 結論與執行資訊", "", verdict, "",
-              f"- 必驗案例 {len(required)} 個（規格共 {len(views)} 個案例，核准例外 {len(views) - len(required)} 個）："
-              f"通過 {ok_n} 個、未通過 {len(required) - ok_n} 個"]
+    lines += ["## 結論與執行資訊", "", verdict, ""]
+    if mode == "partial":
+        selected_ids = extra.get("case_ids") or [v.case.id for v in views]
+        lines.append(f"- 指定案例（{len(selected_ids)} 個）：{'、'.join(selected_ids)}")
+        lines.append(
+            f"- 必驗案例 {len(required)} 個（指定共 {len(views)} 個案例，核准例外 {len(views) - len(required)} 個；"
+            f"規格共 {len(ctx.spec.cases)} 個案例）：通過 {ok_n} 個、未通過 {len(required) - ok_n} 個"
+        )
+    else:
+        lines.append(
+            f"- 必驗案例 {len(required)} 個（規格共 {len(views)} 個案例，核准例外 {len(views) - len(required)} 個）："
+            f"通過 {ok_n} 個、未通過 {len(required) - ok_n} 個"
+        )
     lines += execution_info_lines(ctx, run, extra["info"])
     fatal = [f for f in findings if f.fatal]
     lines += ["", "## 未通過案例", ""]
@@ -988,7 +1697,12 @@ def render_run_report(ctx: Context, mode: str, findings: list, run: RunResult, e
     exc_rows = []
     for cid, (kind, risk) in ctx.approval.exceptions.items():
         v = by_id.get(cid)
-        now = _case_label(v) if v else "規格沒有這個案例"
+        if v is not None:
+            now = _case_label(v)
+        elif mode == "partial" and cid in ctx.spec.cases:
+            now = "本次未指定"
+        else:
+            now = "規格沒有這個案例"
         exc_rows.append(f"- {cid}｜{kind}｜剩餘風險：{risk}｜本次結果：{now}")
     lines += exc_rows or ["- 無"]
     lines += ["", "## 逐案例證據表", "",
@@ -1009,6 +1723,22 @@ def render_run_report(ctx: Context, mode: str, findings: list, run: RunResult, e
         lines += [title, ""] + (buckets[key] or ["- 無"]) + [""]
     lines.pop()
     return lines
+
+
+MODE_TITLES = {
+    "red": "# 紅燈證據（--red）",
+    "run": "# 完整驗收（--run）",
+    "regression": "# 回歸執行（未核對紅燈證據）",
+    "partial": "# 部分驗收（僅指定案例，非完整驗收）",
+}
+
+
+def render_spec_file_rejected(mode: str, findings: list) -> str:
+    """規格檔檢查不符時的精簡失敗輸出（無證據區塊、無測試結果）。"""
+    title = MODE_TITLES.get(mode, f"# {mode}")
+    found = ["- " + (f.detail if "\n" in f.detail else _one_line(f.detail)) for f in findings] or ["- 無"]
+    lines = [title, "", "結論：不通過", "", "## 發現", ""] + found + ["", REPORT_FOOTER]
+    return "\n".join(lines) + "\n"
 
 
 def render_report(ctx: Context, mode: str, findings: list, run=None, extra=None) -> str:
@@ -1050,10 +1780,229 @@ def render_report(ctx: Context, mode: str, findings: list, run=None, extra=None)
         if passed:
             lines += ["", "## 證據區塊", "", "```json ac-trace-evidence",
                       json.dumps(extra["evidence"], ensure_ascii=False), "```"]
-    elif mode in ("run", "regression"):
+    elif mode in ("run", "regression", "partial"):
         lines = render_run_report(ctx, mode, findings, run, extra or {}, verdict)
     else:
         raise UsageError(f"尚未實作的報告模式：{mode}")
+    lines += ["", REPORT_FOOTER]
+    return "\n".join(lines) + "\n"
+
+
+def _diff_row_map(diff_rows: list) -> tuple[dict[str, tuple[str, str]], list[str]]:
+    out: dict[str, tuple[str, str]] = {}
+    dups: list[str] = []
+    for row in diff_rows:
+        change, item, desc = row[0], row[1], _one_line(row[2])
+        if item in out:
+            dups.append(item)
+        else:
+            out[item] = (change, desc)
+    return out, dups
+
+
+def _compare_chain_tables(
+    exp_ver: str,
+    path: Path,
+    rec_table: dict[str, TableRow],
+    exp_table: dict[str, TableRow],
+) -> list[Finding]:
+    findings: list[Finding] = []
+    for item, exp_row in exp_table.items():
+        if item not in rec_table:
+            findings.append(Finding(
+                "chain-table-missing", exp_ver,
+                f"{exp_ver}（{path}）：指紋表缺少項目 {item}"))
+            continue
+        rec_row = rec_table[item]
+        if (rec_row.fingerprint, rec_row.status, rec_row.approved_in) != (
+            exp_row.fingerprint, exp_row.status, exp_row.approved_in
+        ):
+            findings.append(Finding(
+                "chain-table-mismatch", exp_ver,
+                f"{exp_ver}（{path}）：指紋表項目 {item} 不符（紀錄為 {rec_row.status}/{rec_row.approved_in}/{rec_row.fingerprint[:12]}，"
+                f"重算為 {exp_row.status}/{exp_row.approved_in}/{exp_row.fingerprint[:12]}）"))
+    for item in rec_table:
+        if item not in exp_table:
+            findings.append(Finding(
+                "chain-table-extra", exp_ver,
+                f"{exp_ver}（{path}）：指紋表多出未預期項目 {item}"))
+    return findings
+
+
+def _compare_chain_diff(
+    exp_ver: str,
+    path: Path,
+    rec_diff_rows: list | None,
+    exp_diff_rows: list[tuple[str, str, str]],
+) -> list[Finding]:
+    if rec_diff_rows is None:
+        return [Finding("chain-diff-missing", exp_ver, f"{exp_ver}（{path}）：缺少「本版差異」一節")]
+    findings: list[Finding] = []
+    rec_map, dups = _diff_row_map(rec_diff_rows)
+    for item in dups:
+        findings.append(Finding(
+            "chain-diff-duplicate", exp_ver,
+            f"{exp_ver}（{path}）：本版差異重複項目 {item}"))
+    exp_map = {item: (change, _one_line(clean(desc))) for change, item, desc in exp_diff_rows}
+    for item, exp_val in exp_map.items():
+        if item not in rec_map:
+            findings.append(Finding(
+                "chain-diff-missing-row", exp_ver,
+                f"{exp_ver}（{path}）：本版差異缺少項目 {item}"))
+        elif rec_map[item] != exp_val:
+            findings.append(Finding(
+                "chain-diff-mismatch", exp_ver,
+                f"{exp_ver}（{path}）：本版差異項目 {item} 不符（紀錄為 {rec_map[item]}，重算為 {exp_val}）"))
+    for item in rec_map:
+        if item not in exp_map:
+            findings.append(Finding(
+                "chain-diff-extra-row", exp_ver,
+                f"{exp_ver}（{path}）：本版差異多出未預期項目 {item}"))
+    return findings
+
+
+def verify_chain(paths: list[Path], repo: Path) -> list[Finding]:
+    """從第 1 版到最新版逐版重算並核對核准紀錄（設計 6.8，嚴格唯讀）。"""
+    findings: list[Finding] = []
+    parsed: list[Approval | None] = []
+    for idx, path in enumerate(paths):
+        if not path.is_file():
+            parsed.append(None)
+            continue
+        app = parse_approval(path, role="chain")
+        if idx > 0 and app.legacy:
+            raise UsageError(
+                f"核准紀錄格式錯誤（{path}）：第 2 版以後不可使用舊格式（需要新格式含「## 指紋表」一節）")
+        parsed.append(app)
+
+    prev_verified_table: dict[str, TableRow] | None = None
+    for idx, path in enumerate(paths):
+        exp_ver = f"v{idx + 1}"
+        app = parsed[idx]
+        if app is None:
+            findings.append(Finding(
+                "chain-record-missing", exp_ver,
+                f"{exp_ver}（{path}）：找不到核准紀錄檔"))
+            prev_verified_table = None
+            continue
+
+        if app.version != exp_ver:
+            if idx == 0:
+                findings.append(Finding(
+                    "chain-version-mismatch", exp_ver,
+                    f"{exp_ver}（{path}）：第一份核准紀錄的版本必須為 v1，實際為 {app.version}"))
+            else:
+                findings.append(Finding(
+                    "chain-version-mismatch", exp_ver,
+                    f"{exp_ver}（{path}）：版本號應為 {exp_ver}，實際為 {app.version}"))
+
+        if idx > 0:
+            exp_prev = f"v{idx}"
+            if app.prev_version != exp_prev:
+                findings.append(Finding(
+                    "chain-prev-version-mismatch", exp_ver,
+                    f"{exp_ver}（{path}）：前一版欄位為 {app.prev_version!r}，應為 {exp_prev}"))
+            if parsed[idx - 1] is not None:
+                actual_prev_hash = git_out(repo, "hash-object", str(paths[idx - 1].resolve()))
+                if app.prev_hash != actual_prev_hash:
+                    findings.append(Finding(
+                        "chain-prev-hash-mismatch", exp_ver,
+                        f"{exp_ver}（{path}）：前一版雜湊不符（紀錄為 {app.prev_hash}，實際為 {actual_prev_hash}）"))
+
+        if not (idx == 0 and app.legacy):
+            if not re.search(rf"(?<![A-Za-z0-9]){re.escape(app.version)}(?![0-9])", app.user_quote):
+                findings.append(Finding(
+                    "chain-quote-missing-version", exp_ver,
+                    f"{exp_ver}（{path}）：核准紀錄使用者原話缺少版本號：{app.version}"))
+            if app.spec_commit[:7].lower() not in app.user_quote.lower():
+                findings.append(Finding(
+                    "chain-quote-missing-spec-commit", exp_ver,
+                    f"{exp_ver}（{path}）：核准紀錄使用者原話缺少規格 commit 前 7 碼：{app.spec_commit[:7]}"))
+
+        sc = app.spec_commit
+        rc_commit, _, err_commit = _git(repo, "cat-file", "-e", f"{sc}^{{commit}}")
+        if not HEX40_RE.match(sc) or rc_commit != 0:
+            findings.append(Finding(
+                "chain-spec-commit-missing", exp_ver,
+                f"{exp_ver}（{path}）：找不到規格 commit {sc}" + (f"（{err_commit}）" if err_commit else "")))
+            prev_verified_table = None
+            continue
+
+        spec_rel_git = app.spec_path.replace("\\", "/")
+        rc_blob, blob_out, _ = _git(repo, "rev-parse", "--verify", "--quiet", f"{sc}:{spec_rel_git}")
+        if rc_blob != 0 or not blob_out.strip():
+            findings.append(Finding(
+                "chain-spec-path-missing", exp_ver,
+                f"{exp_ver}（{path}）：規格 commit {sc} 中沒有規格路徑 {spec_rel_git}"))
+            prev_verified_table = None
+            continue
+
+        commit_blob = blob_out.strip()
+        try:
+            blob_text = read_spec_blob(repo, commit_blob)
+            if blob_text is None:
+                raise UsageError(f"無法讀取規格 blob {commit_blob}")
+            ver_spec = parse_spec_text(blob_text, f"{sc}:{spec_rel_git}")
+        except UsageError as e:
+            findings.append(Finding(
+                "chain-spec-invalid", exp_ver,
+                f"{exp_ver}（{path}）：規格無法解析（{e}）"))
+            prev_verified_table = None
+            continue
+
+        if idx == 0 and app.legacy:
+            if commit_blob != app.spec_hash:
+                findings.append(Finding(
+                    "chain-legacy-hash-mismatch", exp_ver,
+                    f"{exp_ver}（{path}）：舊格式核准紀錄的規格雜湊 {app.spec_hash} 與規格 commit {sc} 中 "
+                    f"{spec_rel_git} 的 blob {commit_blob} 不符"))
+            curr_fps = fingerprints(ver_spec)
+            prev_verified_table = {item: TableRow(fp, "有效", app.version) for item, fp in curr_fps.items()}
+            continue
+
+        if idx == 0:
+            diff_res = compute_diff(ver_spec, None, None)
+            findings += _compare_chain_tables(exp_ver, path, app.table or {}, diff_res.table)
+            findings += _compare_chain_diff(exp_ver, path, app.diff_rows, diff_res.rows)
+            prev_verified_table = diff_res.table
+        else:
+            if prev_verified_table is None:
+                findings.append(Finding(
+                    "chain-prev-unverified", exp_ver,
+                    f"{exp_ver}（{path}）：前一版 v{idx} 無法重算指紋表，無法核對本版差異與指紋表"))
+                continue
+            diff_res = compute_diff(ver_spec, prev_verified_table, f"v{idx}")
+            if diff_res.violations:
+                for v in diff_res.violations:
+                    findings.append(Finding(
+                        "chain-id-rule", exp_ver,
+                        f"{exp_ver}（{path}）：違反 ID 規則：{v.detail}"))
+            findings += _compare_chain_tables(exp_ver, path, app.table or {}, diff_res.table)
+            findings += _compare_chain_diff(exp_ver, path, app.diff_rows, diff_res.rows)
+            prev_verified_table = diff_res.table
+
+    return findings
+
+
+def render_chain_report(paths: list[Path], findings: list[Finding]) -> str:
+    passed = not any(f.fatal for f in findings)
+    verdict = "結論：通過" if passed else "結論：不通過"
+    by_ver: dict[str, list[Finding]] = {}
+    for f in findings:
+        by_ver.setdefault(f.case_id or "", []).append(f)
+    lines = ["# 逐版核對", "", verdict, ""]
+    for idx, p in enumerate(paths):
+        ver = f"v{idx + 1}"
+        ver_findings = by_ver.get(ver, [])
+        if ver_findings:
+            details = "；".join(_one_line(f.detail) for f in ver_findings)
+            lines.append(f"- {ver}（{p}）：不通過｜{details}")
+        else:
+            lines.append(f"- {ver}（{p}）：通過")
+    extra_findings = by_ver.get("", [])
+    if extra_findings:
+        lines += ["", "## 其他發現", ""]
+        lines += ["- " + _one_line(f.detail) for f in extra_findings]
     lines += ["", REPORT_FOOTER]
     return "\n".join(lines) + "\n"
 
@@ -1071,11 +2020,15 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--coverage-only", action="store_true")
     mode.add_argument("--red", nargs="+", metavar="ID")
     mode.add_argument("--run", action="store_true")
+    mode.add_argument("--diff", action="store_true")
+    mode.add_argument("--verify-chain", nargs="+", metavar="RECORD")
     p.add_argument("--regression", action="store_true")
-    p.add_argument("--spec", required=True)
-    p.add_argument("--approval", required=True)
-    p.add_argument("--manifest", required=True)
-    p.add_argument("--tests", required=True)
+    p.add_argument("--cases", nargs="+", metavar="ID")
+    p.add_argument("--spec")
+    p.add_argument("--approval")
+    p.add_argument("--manifest")
+    p.add_argument("--tests")
+    p.add_argument("--prev", metavar="RECORD")
     p.add_argument("--exclude", nargs="+", action="extend", default=[], metavar="GLOB")
     p.add_argument("--report")
     p.add_argument("--cmd")
@@ -1086,8 +2039,58 @@ def build_parser() -> argparse.ArgumentParser:
 
 def run(argv) -> int:
     args = build_parser().parse_args(argv)
+    if args.verify_chain is not None:
+        if args.report:
+            raise UsageError("--verify-chain 不接受 --report")
+        if args.regression or args.cases is not None:
+            raise UsageError("--verify-chain 不使用 --regression 或 --cases")
+        if args.cmd or args.red_evidence or args.external_tool or args.prev:
+            raise UsageError("--verify-chain 不使用測試執行或 --prev 參數")
+        if args.spec or args.approval or args.manifest or args.tests:
+            raise UsageError("--verify-chain 不需要 --spec、--approval、--manifest、--tests")
+        repo = Path(git_out(Path.cwd(), "rev-parse", "--show-toplevel"))
+        record_paths = [Path(p) for p in args.verify_chain]
+        findings = verify_chain(record_paths, repo)
+        sys.stdout.write(render_chain_report(record_paths, findings))
+        return 1 if any(f.fatal for f in findings) else 0
+
+    if not args.spec:
+        raise UsageError("缺少必要參數：--spec")
+
+    if args.diff:
+        if args.report:
+            raise UsageError("--diff 不接受 --report")
+        if args.regression or args.cases is not None:
+            raise UsageError("--regression 與 --cases 只能搭配 --run")
+        if args.cmd or args.red_evidence or args.external_tool:
+            raise UsageError("--diff 不使用測試執行參數")
+        spec_path = Path(args.spec)
+        spec = parse_spec(spec_path)
+        prev_table = None
+        prev_version = None
+        if args.prev:
+            prev_approval = parse_approval(Path(args.prev), role="prev")
+            if prev_approval.legacy:
+                s_repo = spec_repo(spec_path)
+                prev_table = table_from_legacy(s_repo, prev_approval)
+            else:
+                prev_table = prev_approval.table
+            prev_version = prev_approval.version
+        diff_res = compute_diff(spec, prev_table, prev_version)
+        sys.stdout.write(render_diff(diff_res))
+        return 1 if diff_res.violations else 0
+
+    if args.prev:
+        raise UsageError("--prev 只能搭配 --diff")
+    missing = [f"--{name}" for name in ("approval", "manifest", "tests") if not getattr(args, name)]
+    if missing:
+        raise UsageError("缺少必要參數：" + "、".join(missing))
     if args.regression and not args.run:
         raise UsageError("--regression 只能搭配 --run")
+    if args.cases is not None and not args.run:
+        raise UsageError("--cases 只能搭配 --run")
+    if args.cases is not None and args.regression:
+        raise UsageError("--cases 不能與 --regression 併用")
     executing = args.run or args.red is not None
     if executing and not args.cmd:
         raise UsageError("--red 與 --run 必須提供 --cmd")
@@ -1096,20 +2099,40 @@ def run(argv) -> int:
     if not tests_dir.is_dir():
         raise UsageError(f"找不到測試目錄：{tests_dir}")
     spec = parse_spec(spec_path)
-    approval = parse_approval(approval_path)
+    approval = parse_approval(approval_path, role="current")
     manifest = parse_manifest(manifest_path)
     root = Path(git_out(Path.cwd(), "rev-parse", "--show-toplevel"))
+    s_repo = spec_repo(spec_path)
     spec_hash = git_out(spec_path.resolve().parent, "hash-object", str(spec_path.resolve()))
     ctx = Context(root=root, spec=spec, approval=approval, manifest=manifest,
-                  args=args, spec_hash=spec_hash)
+                  args=args, spec_hash=spec_hash, spec_repo=s_repo, fingerprints=fingerprints(spec))
     if not executing:
-        findings = coverage_findings(ctx)
+        findings = approval_findings(ctx) + coverage_findings(ctx)
         report = render_report(ctx, "coverage", findings)
     else:
         if args.red is not None:
             unknown = [c for c in args.red if c not in spec.cases]
             if unknown:
                 raise UsageError("--red 指定的案例 ID 不在規格中：" + "、".join(unknown))
+        selected_cases = None
+        if args.cases is not None:
+            unknown = [c for c in args.cases if c not in spec.cases]
+            if unknown:
+                raise UsageError("--cases 指定的案例 ID 不在規格中：" + "、".join(unknown))
+            selected_cases = list(dict.fromkeys(args.cases))
+        if args.red is not None:
+            mode = "red"
+        elif args.regression:
+            mode = "regression"
+        elif selected_cases is not None:
+            mode = "partial"
+        else:
+            mode = "run"
+        spec_findings = spec_file_findings(spec_path, spec_hash, s_repo, args.spec)
+        if spec_findings:
+            findings = spec_findings + approval_findings(ctx)
+            sys.stdout.write(render_spec_file_rejected(mode, findings))
+            return 1
         tool = tool_info(Path(__file__))
         externals = [tool_info(p) for p in args.external_tool]
         outside = is_outside(tool["path"], root)
@@ -1125,26 +2148,20 @@ def run(argv) -> int:
                     evidence_findings.append(Finding(
                         "red-evidence-invalid", None, f"紅燈證據：{ev_path} 無法使用（{e}）"))
         run_result = execute(ctx, args.cmd)
-        findings = []
-        if ctx.spec_hash != approval.spec_hash:
-            findings.append(Finding(
-                "spec-hash-mismatch", None,
-                f"規格雜湊不符：核准紀錄 {approval.spec_hash}，目前檔案 {ctx.spec_hash}"))
-        findings += execution_findings(run_result)
+        findings = approval_findings(ctx) + execution_findings(run_result)
         extra = {"info": info}
         if args.run:
-            views = case_views(ctx, run_result)
-            findings += evidence_findings + judge_run(ctx, run_result, views)
+            views = case_views(ctx, run_result, selected_cases)
+            findings += evidence_findings + judge_run(ctx, run_result, views, selected_cases)
             bind_notes, adopted = [], {}
             if not args.regression:
-                bind_findings, bind_notes, adopted = bind_red_evidence(ctx, evidence)
+                bind_findings, bind_notes, adopted = bind_red_evidence(ctx, evidence, selected_cases)
                 findings += bind_findings
-            extra.update(views=views, adopted=adopted, bind_notes=bind_notes)
+            extra.update(views=views, adopted=adopted, bind_notes=bind_notes, case_ids=selected_cases)
         if args.red is not None:
             findings += judge_red(ctx, run_result, args.red)
             evidence = red_evidence_block(ctx, run_result, args.red, info)
             extra.update(evidence=evidence, evidence_cases=evidence["cases"])
-        mode = "red" if args.red is not None else ("regression" if args.regression else "run")
         report = render_report(ctx, mode, findings, run=run_result, extra=extra)
     sys.stdout.write(report)
     if args.report:
@@ -1154,7 +2171,9 @@ def run(argv) -> int:
             out.write_bytes(report.encode("utf-8"))
         except OSError as e:
             raise UsageError(f"無法寫入報告 {out}：{e}")
-    return 1 if any(f.fatal for f in findings) else 0
+    if any(f.fatal for f in findings):
+        return 1
+    return 3 if executing and mode == "partial" else 0
 
 
 def main(argv=None) -> int:
