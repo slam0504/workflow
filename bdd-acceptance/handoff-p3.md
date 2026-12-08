@@ -292,3 +292,12 @@
   - `junit_runner.py` 與 `acceptance-spec.md` 未變更：`FORBIDDEN_UNCHANGED=OK`
   - 工作樹狀態：`/Users/eason/playground/workflow-bdd-p3` `git status --porcelain --untracked-files=all` 為空，`M9_ACCEPTANCE_EXIT=0`
 - **下一步**：送 Codex M9 審計；通過後進入 M10（p3 Task 9 整合者：補齊 `acceptance-approval-v2.md`、逐版核對、完整驗收與 4.4–4.6）。
+
+### M10 前半段（p3 Task 9 Steps 1–4，準備送審 4.4）
+- 補齊 `acceptance-approval-v2.md`（提交於紀錄分支 `da0784d`）：
+  - 以 `ac_trace.py --diff --spec bdd-acceptance/tools/acceptance-spec.md --prev $R/acceptance-approval-v1.md` 產出「本版差異」與「指紋表」，與核准之 `git diff 99fec75 0694e5d` 完全吻合（`新增 80、修改 3、移除 0、未變 50；區段變動：開頭、案例展開檢查清單`；修改僅 `ACT_S02_4`、`ACT_S08_2`、`ACT_S08_5`；無移除），填妥「來源」欄並同步「核准範圍」，版本／規格 commit／原話未改；`acceptance-approval-v1.md` 無任何新 commit。
+- 驗證指令 5（逐版核對）：`git -C $REC ls-files --error-unmatch`、`git -C $REC diff --quiet HEAD` 與 `ac_trace.py --verify-chain v1 v2` 全部通過（結束碼 `0`，`結論：通過`）。
+- 驗證指令 1（unittest）：267/267 `OK`（見 `m9-evidence.txt`）。
+- 驗證指令 2（自我完整驗收）：`$R/acceptance-run-p3.md` 結束碼 `0`、`結論：通過`、`EV_ROWS=133`（50 個未變案例沿用 `red-p1-replay.md` 並經 `Phase bdd-acceptance-p1` / `Reviewed-SHA ba1f9b4767e5346dabd0bf23442aa054b0c7ea1a` 追溯、81 個案例採用 `red-p3.md`、`ACT_S02_4` 8 測試與 `ACT_S08_2` 2 測試列於 `## 核准例外` 且全數通過）。
+- 驗證指令 3（`sim-v0.6.sh`）：`結果：68 過 0 敗，共 68 項（預期 68 項）`。
+- 送審版本：基準 SHA `0694e5dee7e975739189a4a18bea2c3aabd0ab20`（`origin/feat/bdd-acceptance`），受審 SHA `c1c7e706843e99825e4b834e42315853a01d35fb`（`origin/feat/bdd-acceptance-p3-per-case`）。
