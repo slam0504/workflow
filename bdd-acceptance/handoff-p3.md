@@ -238,3 +238,33 @@
   - `! grep -q 'spec-hash-mismatch'`、`! grep -q '規格雜湊不符'`、AST 片段 D 檢查全數通過
   - 工作樹狀態：`git status --porcelain --untracked-files=all` 為空，`M7_ACCEPTANCE_EXIT=0`
 - **下一步**：送 Codex M7 審計後，啟動 M8（p3 Task 7：規格檔三項檢查、`fingerprint_at_blob` 與 `bind_red_evidence` 指紋綁定、`_trace_red` 跨階段差異、`ACT_S19_4` mutation）。
+
+---
+
+## M8（p3 Task 7：規格檔三項檢查、紅燈證據指紋綁定、跨階段測試檔差異、`ACT_S19_4` mutation）
+- **分支／SHA**：`feat/bdd-acceptance-p3-per-case` @ `aba57c35604f3ae7e3f729609ee842490d806d64`（已推送至 `origin`）
+  1. Commit 1：`a472f62a820f6a40bc1a4e8e582f5c8e01c4ed81` — `fix(bdd-acceptance-p3): test_red_fingerprint 產生 v2 紅燈前更新 approval_path`（僅修改 `bdd-acceptance/tools/tests/test_red_fingerprint.py`，+5/-0 行）
+  2. Commit 2：`aba57c35604f3ae7e3f729609ee842490d806d64` — `feat(bdd-acceptance-p3): 規格檔檢查與以指紋綁定紅燈證據`（僅修改 `bdd-acceptance/tools/ac_trace.py`，+125/-21 行；`git diff --name-only HEAD~1 HEAD` = `bdd-acceptance/tools/ac_trace.py`）
+- **實作摘要（`ac_trace.py`，保留 `table_cells` 不動）**：
+  - `spec_file_findings(spec_path, spec_hash, s_repo, raw_spec)` 與 `render_spec_file_rejected`：於規格檔所屬 git repo（`spec_repo(spec_path)`，支援跨 worktree 與子目錄路徑）各自獨立執行三項檢查（`ls-files --error-unmatch`、`diff --quiet HEAD`、`cat-file -e`）；任一不符時不執行 `execute`、stdout 輸出該模式標題＋`結論：不通過`＋`## 發現`（含 `spec_file_findings` 與 `approval_findings`）、無證據區塊與測試結果、不寫入 `--report`（不建立檔案或上層目錄，已存在檔案維持不變）、回傳結束碼 `1`。其他檔案有未 commit 修改時 `ACT_S04_1` 行為不變。
+  - `fingerprint_at_blob(repo, blob, case_id)`：經 `read_spec_blob`、`parse_spec_text`、`fingerprints` 計算並快取 `(str(repo), blob)` 解析結果；blob 為空、取不到、無法解碼／解析或不含 `case_id` 時回傳 `None`，絕不改用目前規格；通過 AST Fragment D（不含 `splitlines(`、`text=True`、`git_out(`、`.strip()`）。
+  - `bind_red_evidence`：改以 `fingerprint_at_blob(s_repo, d.get("spec_hash") or "", cid) == ctx.fingerprints.get(cid)` 比對案例指紋；多份紅燈報告時僅採用指紋相符者並於證據表印出採用路徑；`ACT_S18_4_synced_by_merge` 與 `ACT_S20_1`–`ACT_S20_7` 全數通過。
+  - `_trace_red`：跨階段追溯後改呼叫 `git diff --stat rs HEAD -- *sources`，將 stat 輸出（含 `<測試檔路徑> |` 與完整 40 碼 `Reviewed-SHA`）寫入 `notes` 並回傳 `"fail": None`。
+- **紅燈後測試準備漏洞修正說明（`test_red_fingerprint.py` 5 行，經主控依 `plan.md:389` 核准，供 4.4 額外要求第 4 項審查）**：
+  - 緣由：`ACT_S20_1_row_added`、`ACT_S20_3_case_not_in_blob`、`ACT_S20_5_selects_matching_fingerprint_report` 於 `v2 = fx.approve("v2", [])` 後呼叫 `red_evidence(fx, ...)`／`stage_with_red(fx, ...)` 時未更新 `fx.approval_path = v2`（且前兩者呼叫 `add_test` 後未將新增列同步至記憶體內的 `fx.manifest`），致使 `--red` 仍以 `v1` 核准紀錄核對 `v2` 規格或漏跑新增測試；在 M5 紅燈階段因停在 `make(self)` 之 `差異輸出不可用` 而未暴露。
+  - 修正：於 `test_red_fingerprint.py` L40、L42、L180、L182、L229 補上 3 行 `fx.approval_path = v2` 與 2 行 `fx.manifest = list(fx.manifest) + [...]`（採方案 A，未修改 `helpers.py`、測試名稱、`test-manifest.md` 或任何斷言）。
+- **`ACT_S19_4` 自動化 Mutation 驗證（Task 7 Step 4）**：
+  - 輸出檔：`/Users/eason/playground/workflow-records/bdd-acceptance/mutation-s19-4-p3.txt`（未於 `workflow-records` commit，待整合者提交）。
+  - 暫時停用第三項檢查（`git cat-file -e`）實測：`Ran 2 tests in 1.651s` / `FAILED (failures=2)`、`0 ERROR`、`exit=1`（`_object_missing` 缺「沒有對應的物件」、`_object_missing_only` 出現 `AssertionError: 0 != 1`）。
+  - 還原暫時修改並於 `aba57c3` 重跑 `-k test_ACT_S19_4`：`Ran 2 tests in 1.463s` / `OK`（2/2 通過）。
+- **M8 完整自動化驗收實測（commit 後於 `aba57c3` 執行，皆帶 `PYTHONDONTWRITEBYTECODE=1`）**：
+  - `test_red_fingerprint.py`：`Ran 14 tests in 18.942s` / `OK`
+  - `test_red_binding.py`：`Ran 14 tests in 17.947s` / `OK`
+  - `test_exceptions.py`：`Ran 4 tests in 4.844s` / `OK`
+  - `test_spec_binding.py -k test_ACT_S19_4`：`Ran 2 tests in 1.463s` / `OK`
+  - `mutation-s19-4-p3.txt` 檢查：`MUTATION_FILE_OK=2_FAIL_0_ERROR_EXIT_1`
+  - `git diff --name-only HEAD~1 HEAD` = `bdd-acceptance/tools/ac_trace.py`（`HEAD_DIFF_ONLY_AC_TRACE=OK`）
+  - AST 片段 D（含 `fingerprint_at_blob`）：`AST_FRAGMENT_D=OK`（退出碼 0）
+  - 全套探索（`PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests`）：`Ran 267 tests in 187.662s` / `FAILED (failures=44)`（**223 通過、44 FAIL、0 ERROR**）；剩餘 44 筆 FAIL 皆為 M9 `--cases`/`--verify-chain` 測試（`ACT_S21_*` 18、`ACT_S22_*` 23、`ACT_S17_5_cases` 1、`ACT_S18_2_not_ancestor_cases` 1、`ACT_S19_1_cases` 1），`M8_FULL_SUITE_ACCEPTED=0`。
+  - 工作樹狀態：`/Users/eason/playground/workflow-bdd-p3` `git status --porcelain --untracked-files=all` 為空。
+- **下一步**：送 Codex M8 審計後，啟動 M9（p3 Task 8：`--run --cases` 與 `--verify-chain`）。
