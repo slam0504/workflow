@@ -268,3 +268,27 @@
   - 全套探索（`PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests`）：`Ran 267 tests in 187.662s` / `FAILED (failures=44)`（**223 通過、44 FAIL、0 ERROR**）；剩餘 44 筆 FAIL 皆為 M9 `--cases`/`--verify-chain` 測試（`ACT_S21_*` 18、`ACT_S22_*` 23、`ACT_S17_5_cases` 1、`ACT_S18_2_not_ancestor_cases` 1、`ACT_S19_1_cases` 1），`M8_FULL_SUITE_ACCEPTED=0`。
   - 工作樹狀態：`/Users/eason/playground/workflow-bdd-p3` `git status --porcelain --untracked-files=all` 為空。
 - **下一步**：送 Codex M8 審計後，啟動 M9（p3 Task 8：`--run --cases` 與 `--verify-chain`）。
+
+---
+
+## M9（p3 Task 8：`--run --cases` 與 `--verify-chain`，全套 267 測試綠燈）
+- **分支／SHA**：`feat/bdd-acceptance-p3-per-case` @ `c1c7e706843e99825e4b834e42315853a01d35fb`（已推送至 `origin`）
+  1. Commit 1：`18ee79955d2505788f0cf4c888d7dfbf57ff39f8` — `fix(bdd-acceptance-p3): ACT_S22_5 移除案例時同步更新 fixture manifest`（僅修改 `bdd-acceptance/tools/tests/test_verify_chain.py`，+3/-0 行）
+  2. Commit 2：`c1c7e706843e99825e4b834e42315853a01d35fb` — `feat(bdd-acceptance-p3): 只驗指定案例與逐版核對`（僅修改 `bdd-acceptance/tools/ac_trace.py`，+301/-42 行）
+- **M8 紀錄狀態備註**：M8 之 `/Users/eason/playground/workflow-records/bdd-acceptance/mutation-s19-4-p3.txt` 已由整合者提交於 `workflow-records` commit `88b9c8f`。
+- **實作摘要（`ac_trace.py`，保留 `table_cells` 不動）**：
+  - 清理 M8 審計建議項：移除 `ac_trace.py:427-446` 重複定義之 `_BLOB_FP_CACHE` 與 `fingerprint_at_blob`，僅保留單一份定義。
+  - `--run --cases ID [ID ...]`：`build_parser` 新增 `--cases`，`run` 擋下與 `--regression` 併用或非 `--run` 模式及不在規格中之 ID（皆拋 `UsageError` → 結束碼 `2`）；`case_views`、`judge_run`、`bind_red_evidence` 只判定指定的 `case_ids`（未指定案例測試不在結果中不標 `未執行`，共用測試依指定案例規則判定，選定案例缺紅燈／缺清單列／skip／資料模式不符仍失敗，未登記測試／孤兒 ID／JUnit 缺失損壞／測試指令非 0 結束碼／核准例外實際失敗仍結束碼 `1`，規格檔檢查不符仍不執行 `--cmd`、不寫 `--report`、結束碼 `1`）；報告模式 `"partial"` 標題為 `# 部分驗收（僅指定案例，非完整驗收）`，`## 結論與執行資訊` 列出指定案例 ID、`## 逐案例證據表` 僅列指定案例；全部通過回傳結束碼 `3`。
+  - `--verify-chain RECORD [RECORD ...]`：新增 `verify_chain`、`render_chain_report`、`_compare_chain_tables`、`_compare_chain_diff`、`_diff_row_map`；嚴格唯讀（不建立任何檔案或目錄，不接受 `--report`、`--spec` 等無關參數），以目前工作目錄所在 git repo（`git rev-parse --show-toplevel`）依序核對 `v1`..`vN`：缺檔回傳結束碼 `1` 並標註該版本號，有「前一版」卻缺「指紋表」維持結束碼 `2`（`UsageError`），核對版本號逐版遞增、`prev_version`、`prev_hash`（`git hash-object`）、使用者原話（舊格式 `v1` 允許不含版本字串，新格式必含版本號與 commit 前 7 碼）、`spec_commit` 與 `spec_commit:<spec_path>` 存在性、舊格式 `v1` blob 雜湊與可解析性、新格式 `v1` 與後續版本經 `compute_diff` 重算之 `violations`（ID 規則）、`## 指紋表` 與 `## 本版差異`（以項目為鍵，忽略「來源」欄與列順序）；輸出標題 `# 逐版核對`、`結論：` 與每版一行。
+- **紅燈後測試準備漏洞修正說明（`test_verify_chain.py` 3 行，經主控／整合者依 `plan.md:389` 核准，供 4.4 額外要求第 4 項審查）**：
+  - 緣由：`test_ACT_S22_5_tampered_retired_row_after_verify`（`test_verify_chain.py:193`）自 `spec.md` 移除 `INV_S01_2` 並 commit 為 `v2` 規格後，未比照 `test_spec_binding.py:46-48` 同步自 fixture `manifest.md` 移除 `INV_S01_2` 該列，導致後續 `fx.ac("--coverage-only", "--approval", v2)` 依既有 `ACT_S02_3` 判定 `INV_S01_2：孤兒 ID` 而以結束碼 1 失敗（在 M5 紅燈階段因停在 `make(self)` 之 `差異輸出不可用` 而未暴露）。
+  - 修正：於 `test_verify_chain.py:196-198` 補上 3 行從 fixture `manifest.md` 移除 `INV_S01_2` 該列；未更動任何測試名稱、`test-manifest.md` 或斷言。
+- **M9 完整自動化驗收實測（commit 並推送至 `origin` 後於 `c1c7e70` 執行，皆帶 `PYTHONDONTWRITEBYTECODE=1`）**：
+  - 全套探索（`PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests`）：`Ran 267 tests in 206.374s` / `OK`（**267/267 全部通過、0 FAIL、0 ERROR**）
+  - `test_partial.py`：`Ran 20 tests in 22.030s` / `OK`
+  - `test_verify_chain.py`：`Ran 24 tests in 17.165s` / `OK`
+  - AST Fragment D（含 `fingerprint_at_blob`）：`AST_FRAGMENT_D=OK`
+  - 變更範圍檢查（`git diff --name-only bdd-acceptance-base-v3 HEAD` 僅限 `ac_trace.py`、`test-manifest.md`、`tests/`）：`DIFF_SCOPE=OK`
+  - `junit_runner.py` 與 `acceptance-spec.md` 未變更：`FORBIDDEN_UNCHANGED=OK`
+  - 工作樹狀態：`/Users/eason/playground/workflow-bdd-p3` `git status --porcelain --untracked-files=all` 為空，`M9_ACCEPTANCE_EXIT=0`
+- **下一步**：送 Codex M9 審計；通過後進入 M10（p3 Task 9 整合者：補齊 `acceptance-approval-v2.md`、逐版核對、完整驗收與 4.4–4.6）。
