@@ -107,5 +107,35 @@
   - `git status --porcelain --untracked-files=all` 為空
 - **下一步**：送 Codex M3 r2 複審。
 
+---
+
+## M3 r3 修正（依 Codex M3 r2 審計報告修正唯一阻塞項 B1）
+- **分支／SHA**：`feat/bdd-acceptance-p3-per-case` @ `987e2c6ac1f11d7fddfdb927a394fe590096b41a`（已推送至 `origin`）
+- **修改檔案**：`bdd-acceptance/tools/tests/test_fingerprint.py`（+209/-121 行；僅修正 `ACT_S13_6` 兩個測試與測試內區域輔助函式，不改方法名、不改 `helpers.py`）
+- **修正內容摘要（解除 B1）**：
+  - 於 `test_fingerprint.py` 實作對齊 `plan.md`「指紋定義」與 Task 5 `Section.lines` 的區域擷取與指紋輔助函式：`_spec_cells`（保留行尾 `|` 產生的空欄位 `""`）、`_parse_normalized_sections`（`utf-8-sig`、`\r\n`→`\n`、fenced block 狀態、非 fenced 區段結尾空白行剔除）、`_extract_case_inputs`（完整擷取含 `## 共同約定` 標題的 `common_lines`、含 `## <情境ID> ...` 標題與 fenced 圍欄／Gherkin／表頭／分隔列的 `scenario_lines_without_case_rows`、以及 `row_cells`）、`_structured_case_fp`、`_flatten_full`、`_flat_all_fp`、`_flat_common_scenario_fp`、`_flat_scenario_row_fp`、`_raw_concat_fp`。
+  - **`test_ACT_S13_6_gherkin_to_row`**：
+    - 移除前輪僅局部比較 `gherkin + desc` 的誤導性前提斷言；
+    - 對 `INV_S02_1` 取出完整正規化輸入（無省略任何標題、圍欄、表頭或欄位），斷言 `_flatten_full(v1) == _flatten_full(v2)`、`v1_s02_cells != v2_s02_cells`、`old_table["INV_S02_1"]["指紋"] == v1_s02_fp`、`new_table["INV_S02_1"]["指紋"] == v2_s02_fp`，兩者不同且皆不等於 `_flat_scenario_row_fp`、`_flat_all_fp` 與 `_raw_concat_fp`；
+    - 對 `INV_S01_1` 取出完整正規化輸入，斷言 `old_table["INV_S01_1"]["指紋"] == v1_s01_fp`、`new_table["INV_S01_1"]["指紋"] == v2_s01_fp`，兩者不同且皆不等於 `_flat_scenario_row_fp`、`_flat_all_fp` 與 `_raw_concat_fp`；
+    - 保留 `INV_S01_1`、`INV_S01_2`、`INV_S02_1` 列為 `修改` 及 `INV_S03_1` 未變的斷言。
+  - **`test_ACT_S13_6_common_to_scenario`**：
+    - 移除前輪排除情境標題的局部拼接斷言；
+    - 直接從 v1/v2 `spec.md` 取出完整正規化輸入（含 `## 共同約定` 標題與 `## INV_S01 情境一` 標題、圍欄、表頭、分隔列），斷言 `v1_common != v2_common`、`v1_s01_lines != v2_s01_lines`、`"- 搬移B"` 由 `v1_common` 移入 `v2_s01_lines`；
+    - 斷言 `old_table["INV_S01_1"]["指紋"] == v1_fp`、`new_table["INV_S01_1"]["指紋"] == v2_fp`，兩者不同且皆不等於 `_flat_common_scenario_fp`、`_flat_all_fp` 與 `_raw_concat_fp`；
+    - 保留 `INV_S01_1`、`INV_S01_2`、`INV_S02_1` 列為 `修改`、`區段：共同約定` 列為 `區段修改`、`區段：開頭` 未變的斷言。
+- **post-commit one-liner 實測（於 `987e2c6` 以 `FixtureProject(..., record_format="legacy")` 執行）**：
+  - `GHERKIN_TO_ROW_VERIFIED s02_flatten_eq= True s02_fp_diff= True v1_s01_fp= fd1a30240aa8 v2_s01_fp= d9d52418d49e v1_s02_fp= 3fe574966497 v2_s02_fp= fcd233195917`
+  - `COMMON_TO_SCENARIO_VERIFIED v1_common= ['## 共同約定', '- 共用A', '- 搬移B'] v2_common= ['## 共同約定', '- 共用A'] fp_diff= True cfp1= 527a754829ff cfp2= 272ac4eec342`
+- **M3 r3 完整驗收實測（commit 後於 `987e2c6` 執行）**：
+  - `test_spec_sections.py`：`Ran 9 tests in 2.303s` / `FAILED (failures=9)`（9 FAIL、0 ERROR、0 通過）
+  - `test_fingerprint.py`：`Ran 31 tests in 8.312s` / `FAILED (failures=31)`（31 FAIL、0 ERROR、0 通過）
+  - `test_diff.py`：`Ran 24 tests in 6.519s` / `FAILED (failures=24)`（24 FAIL、0 ERROR、0 通過）
+  - AST 方法數與特殊字元：`AST_COUNTS= {'bdd-acceptance/tools/tests/test_spec_sections.py': 9, 'bdd-acceptance/tools/tests/test_fingerprint.py': 31, 'bdd-acceptance/tools/tests/test_diff.py': 24}`、`SPECIAL_CHARS_BAD= []`
+  - `ac_trace.py --coverage-only`（v2 核准紀錄）：`COVERAGE_EXIT=1`，僅缺 S16–S22 測試，無 S12–S15 缺漏／孤兒診斷
+  - 禁止修改檔案核對：`FORBIDDEN_UNCHANGED=OK`；`git diff --name-only 8d2d3ce HEAD` 僅為 `bdd-acceptance/tools/tests/test_fingerprint.py`
+  - 工作樹與快取：`git status --porcelain --untracked-files=all` 為空；無 `__pycache__` 或 `.pyc`
+- **下一步**：送 Codex M3 r3 複審。
+
 
 
