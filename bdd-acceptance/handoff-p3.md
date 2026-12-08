@@ -188,3 +188,28 @@
   - 正式紅燈報告：`/Users/eason/playground/workflow-records/bdd-acceptance/red-p3.md`（`結論：通過`、`當時執行`、結束碼 0，涵蓋 81 個案例：`ACT_S08_5` 與 `ACT_S12_1`–`ACT_S22_12` 全數 80 個新案例；不含已核准延後驗證例外 `ACT_S02_4`、`ACT_S08_2`）
   - 紅燈證明範圍說明（依計畫「紅燈的歸因」）：`ACT_S12`–`ACT_S22` 的紅燈係因 v4 尚無 `--diff` 觸發 `差異輸出不可用`，僅證明新格式前提在 v4 不存在，不代表已執行至各案例的行為斷言；各案例斷言對應由 `assert-map-p3.md` 與 `gate-p3-r1.md` 把關。
 - 81 個 `<IDS>` 完整清單：`ACT_S12_1`–`ACT_S12_6`、`ACT_S13_1`–`ACT_S13_8`、`ACT_S14_1`–`ACT_S14_9`、`ACT_S15_1`–`ACT_S15_6`、`ACT_S16_1`–`ACT_S16_6`、`ACT_S17_1`–`ACT_S17_6`、`ACT_S18_1`–`ACT_S18_7`、`ACT_S19_1`–`ACT_S19_5`、`ACT_S20_1`–`ACT_S20_7`、`ACT_S21_1`–`ACT_S21_8`、`ACT_S22_1`–`ACT_S22_12`、`ACT_S08_5`。
+
+---
+
+## M6（p3 Task 5：區段解析、案例指紋、`--diff`、ID 規則）
+- **分支／SHA**：`feat/bdd-acceptance-p3-per-case` @ `f3b16bd946a75b07dbfb9850869dc79639c408d0`（已推送至 `origin`）
+  1. `aa2ced9956d2de705ae67476c09c47a6fb73ff2d`：`feat(bdd-acceptance-p3): 區段解析、案例指紋與差異輸出`（僅修改 `bdd-acceptance/tools/ac_trace.py`，+554/-32 行）
+  2. `f3b16bd946a75b07dbfb9850869dc79639c408d0`：`fix(bdd-acceptance-p3): mark_red_commit 與 implement 支援同一 fixture 多次呼叫`（僅修改 `bdd-acceptance/tools/tests/helpers.py`，+2/-2 行）
+- **實作摘要（`ac_trace.py`，保留既有 `table_cells` 不動）**：
+  - 資料結構：`Section`、`TableRow`、`DiffResult`；`Spec` 新增 `sections`、`Case` 新增 `scenario`/`cells`、`Approval` 新增 `prev_version`/`prev_hash`/`table`/`diff_rows`/`legacy`。
+  - 規格解析與正規化：`decode_spec`（`utf-8-sig`）、`spec_lines`（僅 CRLF→LF 與 `\n` 切行）、`spec_cells`（只去 `" \t"` 並保留行尾 `|` 空字串）、`read_spec_blob`（`git -C <repo> cat-file blob <sha>` 位元組輸出）、`parse_spec_text`、`parse_spec`（支援 fenced code block、四種區段分類、設計 6.1 封閉四項正規化與 S12 結構驗證）。
+  - 指紋與差異：`common_for`、`fingerprints`（案例三段式結構化 SHA-256 與區段指紋）、`parse_approval(..., role=...)`（`--prev` 擋下有「前一版」卻無「指紋表」者，一般模式暫維持相容至 Task 6）、`table_from_legacy`、`id_rule_violations`（S15_1–S15_6）、`compute_diff`、`render_diff`；`build_parser`/`run` 新增唯讀 `--diff`／`--prev`（禁 `--report`）並調整 `--approval`/`--manifest`/`--tests` 為依模式必填。
+- **測試基礎設施 2 行修正（`helpers.py`，供 Codex M6 及 4.4 第 4 項審查）**：
+  - 緣由：實作 `--diff` 後，既有測試 `test_ACT_S20_5_selects_matching_fingerprint_report`（`test_red_fingerprint.py:223, 227`）首次執行至第二次 `stage_with_red(fx)`；因 `helpers.mark_red_commit`（L450）與 `implement`（L456）寫入固定字串 `"紅燈基準\n"`／`"實作\n"`，同一 fixture 第二次呼叫時工作樹無變更而使 `git commit` 退出碼 1（ERROR）。
+  - 修正：經主控／整合者核准於 commit `f3b16bd` 僅調整 L450 與 L456，改為附加 `fx.head()[:12]`（`"紅燈基準 %s\n" % fx.head()[:12]` 與 `"實作 %s\n" % fx.head()[:12]`）；未更動任何測試檔、測試名稱、`test-manifest.md` 或斷言。
+- **M6 完整自動化驗收實測（於 `f3b16bd` 執行）**：
+  - `test_fingerprint.py`：`Ran 31 tests in 12.938s` / `OK`
+  - `test_diff.py`：`Ran 24 tests in 12.179s` / `OK`
+  - `test_spec_sections.py`：`Ran 9 tests in 3.756s` / `OK`
+  - AST 片段 D 禁用檢查（`splitlines(`、`text=True`、`git_out(`、`.strip()`）：`AST_FRAGMENT_D=OK`（退出碼 0）
+  - 真實規格 `--diff --spec bdd-acceptance/tools/acceptance-spec.md --prev $R/acceptance-approval-v1.md`：
+    - 摘要行：`- 摘要：新增 80、修改 3、移除 0、未變 50；區段變動：開頭、案例展開檢查清單`
+    - `修改` 僅 `ACT_S02_4`、`ACT_S08_2`、`ACT_S08_5`；`新增` 僅 `ACT_S12`–`ACT_S22`（80 筆）；`區段修改` 僅 `區段：開頭`、`區段：案例展開檢查清單`；無 `移除`／`區段移除`（`REAL_SPEC_DIFF=OK`）
+  - 全套探索（`PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests`）：`Ran 267 tests in 171.343s` / `FAILED (failures=99)`（0 ERROR；既有 89 測試中僅 `test_ACT_S02_4_spec_changed_after_approval` 與 `test_ACT_S08_5_integration_test_file_changed` 失敗）
+  - 工作樹狀態：`git status --porcelain --untracked-files=all` 為空，`M6_ACCEPTANCE_EXIT=0`
+- **下一步**：送 Codex M6 審計後，啟動 M7（p3 Task 6：新格式核准紀錄與所有模式的核對）。
