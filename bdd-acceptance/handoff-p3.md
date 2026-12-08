@@ -83,4 +83,29 @@
   - `git status --porcelain --untracked-files=all` 為空
 - **下一步**：M3 Codex 複審後，啟動 M4（p3 Task 3：`ACT_S16`–`ACT_S19` 測試與既有測試調整）。
 
+---
+
+## M3 r2 修正（依 Codex M3 r1 審計報告修正 B1、S1）
+- **分支／SHA**：`feat/bdd-acceptance-p3-per-case` @ `8d2d3ceaf51699fe1970791f7390f5a7a818bc86`（已推送至 `origin`）
+- **修改檔案**：
+  - `bdd-acceptance/tools/tests/test_fingerprint.py`（強化 `test_ACT_S13_6_gherkin_to_row` 與 `test_ACT_S13_6_common_to_scenario`，不改方法名、不改 `helpers.py`）
+  - `bdd-acceptance/tools/tests/test_diff.py`（強化 `test_ACT_S14_5_read_only`，預置 `.scratch/existing.txt`）
+- **修正內容摘要**：
+  - **B1（`test_ACT_S13_6_gherkin_to_row`）**：改為三情境（`INV_S01`、`INV_S02`、`INV_S03` 對照），於 `INV_S01` 將 `"B"` 由 Gherkin 最後一行（`"  Given AB"` → `"  Given A"`）搬到 `INV_S01_1` 描述欄開頭（`"CD"` → `"BCD"`），直接從 v1/v2 `spec.md` 解析並斷言 `v1_gherkin_body != v2_gherkin_body`、`v1_desc != v2_desc`、`v1_gherkin_body + v1_desc == v2_gherkin_body + v2_desc`；同時於 `INV_S02_1` 將 `"Y"` 由描述欄結尾搬到預期結果開頭（`desc="XY", expected="Z"` → `desc="X", expected="YZ"`），斷言正規化欄位清單 `v1_cells != v2_cells`、`"".join(v1_cells) == "".join(v2_cells)` 且 `INV_S02` 其餘行完全相同；最後斷言 `INV_S01_1`、`INV_S01_2`、`INV_S02_1` 列為 `修改` 且指紋不同、`INV_S03_1` 未變。
+  - **B1（`test_ACT_S13_6_common_to_scenario`）**：v1 設 `common = "- 共用A\n- 搬移B"` 並於 `## INV_S01 情境一` 後、Gherkin 前加入 `"- 情境C"` 再 commit 並 `approve("v1", [])`；v2 將 `"- 搬移B"` 搬至 `INV_S01` 標題後、`"- 情境C"` 前；直接從 v1/v2 `spec.md` 擷取 `common_body` 與 `s01_body`，斷言 `v1_common_body != v2_common_body`、`v1_s01_body != v2_s01_body`、`v1_common_body + v1_s01_body == v2_common_body + v2_s01_body` 與行拼接字串完全相等；最後斷言全部案例（`INV_S01_1`、`INV_S01_2`、`INV_S02_1`）列為 `修改`、`區段：共同約定` 列為 `區段修改`、`區段：開頭` 未變。
+  - **S1（`test_ACT_S14_5_read_only`）**：呼叫 `fx.diff(fx.approval_path)` 前於 `fx.root` 預先寫入 `.scratch/existing.txt`（`"keep me\n"`）並斷言其已納入 `before` 摘要，涵蓋既有 `.scratch/` 檔案不被刪除／覆寫與不新增檔案。
+- **前提邏輯實測（`FixtureProject(..., record_format="legacy")` Python one-liner）**：
+  - `GHERKIN_TO_ROW_PREMISE_OK 'Scenario: 邊界測試\n  Given ABCD' 'INV_S02_1XYZ正常新增integrationfake'`
+  - `COMMON_TO_SCENARIO_PREMISE_OK ['- 共用A', '- 搬移B'] ['- 共用A'] concat_len= 10`
+- **M3 r2 完整驗收實測（於 `8d2d3ce` 執行）**：
+  - `test_spec_sections.py`：`Ran 9 tests in 2.510s` / `FAILED (failures=9)`（9 FAIL、0 ERROR、0 通過）
+  - `test_fingerprint.py`：`Ran 31 tests in 8.755s` / `FAILED (failures=31)`（31 FAIL、0 ERROR、0 通過）
+  - `test_diff.py`：`Ran 24 tests in 6.915s` / `FAILED (failures=24)`（24 FAIL、0 ERROR、0 通過）
+  - 總數確認：AST 方法數 `9 / 31 / 24 = 64`
+  - 字面特殊字元檢查（`\u2028`、`\u2029`、`\u3000`）：`SPECIAL_CHARS_BAD= []`
+  - `ac_trace.py --coverage-only`：無 `ACT_S12_`–`ACT_S15_` 缺漏／孤兒診斷
+  - `git status --porcelain --untracked-files=all` 為空
+- **下一步**：送 Codex M3 r2 複審。
+
+
 
