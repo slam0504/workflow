@@ -34,3 +34,31 @@
 - 規劃書：`/Users/eason/playground/workflow-records/bdd-acceptance/plan.md`（tag `bdd-acceptance-plan-v4`）
 - 核准紀錄 v2：`/Users/eason/playground/workflow-records/bdd-acceptance/acceptance-approval-v2.md`
 - Teamwork 執行紀錄：`/Users/eason/.gemini/antigravity-cli/brain/3054d652-958a-4a77-9db5-8bb764dcbf3f/scratch/teamwork-bdd-acceptance/`（含 `m1-evidence.txt`）
+
+---
+
+## M2（p3 Task 1：測試輔助程式擴充）
+- **分支／SHA**：`feat/bdd-acceptance-p3-per-case` @ `b2d1038d7ce20a70777576c34c070fdc3bf8a808`（已推送至 `origin`）
+- **修改檔案**：`bdd-acceptance/tools/tests/helpers.py`（+193/-21 行，`RECORD_FORMAT_DEFAULT = "legacy"`）
+- **步驟 2 實測（既有 89 測試）**：
+  - 指令：`cd /Users/eason/playground/workflow-bdd-p3 && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests`
+  - 輸出：`Ran 89 tests in 62.630s` / `OK`（退出碼 0）
+- **步驟 3 實測（暫時測試驗證 `table` 格式失敗型態，已於確認後刪除）**：
+  - 指令：`cd /Users/eason/playground/workflow-bdd-p3 && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .scratch -p 'test_table_tmp.py' -v`
+  - 輸出：
+    ```text
+    test_table_format_fails_without_diff (test_table_tmp.TableFormatRedTests) ... FAIL
+    AssertionError: 差異輸出不可用（結束碼 2）：錯誤：the following arguments are required: --approval, --manifest, --tests
+    Ran 1 test in 0.306s
+    FAILED (failures=1)
+    ```
+  - 確認：1 FAIL、0 ERROR、訊息含「差異輸出不可用」；暫時測試檔已刪除。
+- **M2 完整自動化驗收（commit 後於 `b2d1038` 執行）**：
+  - 既有 89 測試：`Ran 89 tests in 62.843s` / `OK`
+  - `RECORD_FORMAT_DEFAULT = "legacy"` 存在於 `helpers.py`
+  - `git diff --quiet bdd-acceptance-base-v3 HEAD -- bdd-acceptance/tools/ac_trace.py bdd-acceptance/tools/junit_runner.py` 通過
+  - `git diff --name-only bdd-acceptance-base-v3 HEAD` = `bdd-acceptance/tools/tests/helpers.py`
+  - `git status --porcelain --untracked-files=all` 為空
+  - 整體退出碼：`M2_ACCEPTANCE_EXIT=0`
+- **下一步**：M2 Codex 複審後，啟動 M3（p3 Task 2：`ACT_S12`–`ACT_S15` 測試）。
+
