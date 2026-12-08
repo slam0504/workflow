@@ -139,3 +139,9 @@
 
 
 
+
+### M4 暫停交接（2026-12-08 11:36 CST）
+- M3 已通過 Codex 第 3 輪審計（`audit-m3-r3.md`，`審計結論：通過`，受審 SHA `987e2c6ac1f11d7fddfdb927a394fe590096b41a`）。
+- 啟動 M4 Builder（p3 Task 3：`ACT_S16`–`ACT_S19` 與 5 個既有測試調整）時，`inherit` 與 `flash` 子代理皆遭遇 `RESOURCE_EXHAUSTED (code 429): Individual quota reached`（預計約 1 小時 23 分後重置）。
+- 已清理中斷殘留之未追蹤檔 `bdd-acceptance/tools/tests/test_approval_format.py`，確認 `/Users/eason/playground/workflow-bdd-p3` 乾淨且位於 `987e2c6`（已推送至 `origin`）。
+- 完整 Teamwork 交接檔位於 `/Users/eason/.gemini/antigravity-cli/brain/3054d652-958a-4a77-9db5-8bb764dcbf3f/scratch/teamwork-bdd-acceptance/handover.md`（已通過 `check-artifacts.sh handover`），下次接續可直接從 M4 開始。
