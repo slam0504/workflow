@@ -213,3 +213,28 @@
   - 全套探索（`PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests`）：`Ran 267 tests in 171.343s` / `FAILED (failures=99)`（0 ERROR；既有 89 測試中僅 `test_ACT_S02_4_spec_changed_after_approval` 與 `test_ACT_S08_5_integration_test_file_changed` 失敗）
   - 工作樹狀態：`git status --porcelain --untracked-files=all` 為空，`M6_ACCEPTANCE_EXIT=0`
 - **下一步**：送 Codex M6 審計後，啟動 M7（p3 Task 6：新格式核准紀錄與所有模式的核對）。
+
+---
+
+## M7（p3 Task 6：新格式核准紀錄與所有模式的核對）
+- **分支／SHA**：`feat/bdd-acceptance-p3-per-case` @ `2bf5dc56e5342b0c528e34d8f17eb705610cc870`（已推送至 `origin`）
+- **修改檔案**：
+  1. `bdd-acceptance/tools/ac_trace.py`（+153/-19 行，保留 `table_cells` 不動，AST 片段 D 通過）
+  2. `bdd-acceptance/tools/tests/helpers.py`（`git diff HEAD~1 HEAD --numstat` 精確為 `1+1`：僅將 `RECORD_FORMAT_DEFAULT = "legacy"` 改為 `"table"`）
+- **實作摘要**：
+  - `parse_approval(path: Path, role: str = "current")`：舊格式只在 `"prev"`／`"chain"` 接受，`"current"` 拋 `UsageError`（含 `需要新格式`）；任何角色有「前一版」欄卻無「指紋表」一節皆拋 `UsageError`；新格式驗證 `版本`（`^v[1-9][0-9]*$`）、`規格 commit`（`^[0-9a-fA-F]{40}$`）、`v2+` 必填 `前一版` 與 40 碼十六進位 `前一版雜湊`、`## 指紋表` 無重複項目／`狀態` 必為 `有效` 或 `作廢`／`核准於` 符合 `^v[1-9][0-9]*$`；依 `gate-p3-r1.md` 提醒，`role == "chain"` 時不於解析期因 `核准於 > 版本` 拋 `UsageError`，保留給 M9 `verify_chain` 產出結束碼 1（`ACT_S22_7`）。
+  - `spec_repo(spec_path: Path) -> Path` 與 `Context` 新增 `spec_repo`、`fingerprints` 欄位。
+  - `approval_findings(ctx)`：核對使用者原話（版本號邊界正則 + 規格 commit 前 7 碼不分大小寫）、規格與指紋表（案例與非情境區段之未核准／修改／移除／作廢重用）、規格 commit 存在性（`git -C spec_repo cat-file -e <commit>^{commit}`）、祖先關係（`git -C ctx.root merge-base --is-ancestor <commit> HEAD`）、從規格 commit 經 `rev-parse` + `read_spec_blob` + `parse_spec_text` + `fingerprints` 重算比對 `有效` 項目；接進 `--coverage-only`、`--red`、`--run`、`--run --regression`。
+  - 移除 `coverage_findings` 與 `run` 中兩處 `spec-hash-mismatch`／`規格雜湊不符` 判定（執行資訊「規格雜湊」一行保留）。
+- **既有測試於 `RECORD_FORMAT_DEFAULT = "table"` 下之確認**：
+  - 未修改任何測試檔：`test_ACT_S04_3_execution_info_in_report`、`test_ACT_S05_9_spec_modified_after_approval`、`test_ACT_S09_3_exception_revoked_in_new_version`、`test_ACT_S02_1_crlf_inputs_parse_same` 與 `test_ACT_S02_4_*` 全數通過。
+- **M7 完整自動化驗收實測（commit 後於 `2bf5dc5` 執行）**：
+  - `helpers.py`：`RECORD_FORMAT_DEFAULT = "table"` 且 `git diff HEAD~1 HEAD --numstat` = `1+1`
+  - `test_approval_format.py`：13/13 `OK`
+  - `test_coverage.py`：15/15 `OK`
+  - 全套探索（`PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests`）：`Ran 267 tests in 186.297s` / `FAILED (failures=64)`（**203 通過、64 FAIL、0 ERROR**）
+    - 剩餘 64 筆失敗皆屬預期尚未實作之項目：`ACT_S21_*`（18）、`ACT_S20_*`（8）、`ACT_S22_*`（23）、`ACT_S19_*`（11）、`ACT_S08_5`（1）、`ACT_S17_5_cases`（1）、`ACT_S18_2_not_ancestor_cases`（1）、以及 **`test_ACT_S18_4_synced_by_merge`（1）**。
+    - `test_ACT_S18_4_synced_by_merge` 說明：該測試於 `v2` 核准（新增非情境區段 `## 索取清單`）後沿用 `v1` 紅燈報告執行 `--run`，目前因 `bind_red_evidence` 仍比對整份 `spec_hash`（須待 **M8 / p3 Task 7** 改為 `fingerprint_at_blob` 以案例指紋比對），故於 M7 屬預期失敗（主控已同步更新 `milestones.md` M7 排除清單納入 `ACT_S18_4`）。原預留至 M8 之 `ACT_S18_7` 已提前通過。
+  - `! grep -q 'spec-hash-mismatch'`、`! grep -q '規格雜湊不符'`、AST 片段 D 檢查全數通過
+  - 工作樹狀態：`git status --porcelain --untracked-files=all` 為空，`M7_ACCEPTANCE_EXIT=0`
+- **下一步**：送 Codex M7 審計後，啟動 M8（p3 Task 7：規格檔三項檢查、`fingerprint_at_blob` 與 `bind_red_evidence` 指紋綁定、`_trace_red` 跨階段差異、`ACT_S19_4` mutation）。
