@@ -301,3 +301,13 @@
 - 驗證指令 2（自我完整驗收）：`$R/acceptance-run-p3.md` 結束碼 `0`、`結論：通過`、`EV_ROWS=133`（50 個未變案例沿用 `red-p1-replay.md` 並經 `Phase bdd-acceptance-p1` / `Reviewed-SHA ba1f9b4767e5346dabd0bf23442aa054b0c7ea1a` 追溯、81 個案例採用 `red-p3.md`、`ACT_S02_4` 8 測試與 `ACT_S08_2` 2 測試列於 `## 核准例外` 且全數通過）。
 - 驗證指令 3（`sim-v0.6.sh`）：`結果：68 過 0 敗，共 68 項（預期 68 項）`。
 - 送審版本：基準 SHA `0694e5dee7e975739189a4a18bea2c3aabd0ab20`（`origin/feat/bdd-acceptance`），受審 SHA `c1c7e706843e99825e4b834e42315853a01d35fb`（`origin/feat/bdd-acceptance-p3-per-case`）。
+
+### M10 完成（p3 4.4 審查通過、4.5 squash 合併與 4.6 整合驗證）
+- Codex 4.4 審查紀錄：`/Users/eason/playground/workflow-records/bdd-acceptance/review-p3-r1.md`（`審查結論：通過`，受審 SHA `c1c7e706843e99825e4b834e42315853a01d35fb`，12 項額外要求全數通過；紀錄分支 `51edf0b`）。
+- 4.5 squash 合併進 `feat/bdd-acceptance`：`MERGED_SHA = 24fd6749cc495b21892d11db7b7b32df3b78bfdd`（`feat(bdd-acceptance-p3)`，trailer 經 `git interpret-trailers --parse` 核對通過）。
+- 4.6 整合驗證通過並建立 `chore(verify)` commit：`a07278bf298b912bfb10aea3c8834cd311e37b2f`（`Validated-SHA: 24fd6749cc495b21892d11db7b7b32df3b78bfdd`，已推送至 `origin/feat/bdd-acceptance`）：
+  - 驗證 1（unittest）：`Ran 267 tests in 198.933s` / `OK`（見 `m10-int-unittest.txt`）
+  - 驗證 2（`--run` 全 133 案例）：`/Users/eason/playground/workflow-records/bdd-acceptance/acceptance-run-int-p3.md`（`結論：通過`、133 案例 = 50 沿用 `red-p1-replay.md` + 81 採 `red-p3.md` + 2 例外全通過）
+  - 驗證 3（`sim-v0.6.sh`）：`結果：68 過 0 敗，共 68 項`
+  - 驗證 5（`--verify-chain v1 v2`）：`結論：通過`
+- p3 整合完成，可進入 M11（p2 worktree 同步 `origin/feat/bdd-acceptance`）。
