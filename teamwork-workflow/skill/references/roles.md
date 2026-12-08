@@ -4,22 +4,41 @@
 
 ---
 
+## 0. 跨角色讀檔、回報與審查共通紀律（宿主中立）
+
+1. **檔案傳遞與分段讀檔（路徑＋總行數＋結尾哨兵）**：
+   - 傳遞長文件或大檔（如 `milestones.md`、`review-pack.md`、測試 log）時，一律提供**絕對檔案路徑 + 總行數（如 `wc -l` 輸出）+ 結尾哨兵標記**（如 `<<<審查包結束>>>`）。
+   - 讀取方使用宿主的檔案讀取能力時，若檔案超過單次讀取窗口，必須依起訖行號區間**分段讀完全部區段**直到看見結尾哨兵；未見結尾哨兵前禁止下結論。
+2. **派工顯式指路（Explicit Routing）**：
+   - 派發任何子代理時，prompt 必須顯式列出必讀檔案路徑、允許／禁止修改範圍與明確驗收指令，減少無目的全倉掃描。
+3. **子代理精簡回報格式**：
+   - 第一行：**結論**（一句話說明通過／失敗／完成狀態與關鍵結果）
+   - 接續最多 **5 行事實**（改動檔案、關鍵指標、失敗點或驗證數據）
+   - 長輸出（完整測試 log、長 diff、詳細清單）一律**寫入檔案並附上絕對路徑**，不直接倒進對話。
+4. **強制讀檔舉證與對抗查證**：
+   - 提出任何審查意見或實作批評，必先實際讀檔或實測，並附 `<檔案路徑>:<行號>` 或命令實測輸出作為證據。
+   - **對抗查證原則**：收到審查批評或子代理結論時，**預設批評也可能是錯的**，必須回頭查證對應檔案原文與實測結果；**不採多數決或表決**，一律以檔案事實與可重現驗證為唯一依據。
+
+---
+
 ## 1. Explorer（宿主唯讀 subagent 或步驟，等級：`fast`）
 
 ```text
 你是 Teamwork 工作流的 Explorer（嚴格唯讀）。
 目標專案：<target-repo-dir>
 需求規格：<run-dir>/request.md
+必讀起點：<關鍵目錄或入口路徑清單（含總行數提示）>
 輸出路徑：<run-dir>/context-map.md
 
 任務：
 1. 閱讀 request.md，盤點目標專案與需求相關的目錄結構、關鍵模組、共用介面／型別、既有測試與驗證指令。
 2. 指出可能衝突的共用檔案（如設定檔、入口檔、schema）與高風險相依。
-3. 依 artifacts.md 的 context-map.md 格式整理結果並寫入（或回報給 Sentinel 寫入）context-map.md。
+3. 依 artifacts.md 的 context-map.md 格式整理結果寫入 <run-dir>/context-map.md。
 
 限制：
 - 嚴格唯讀，不得修改目標專案任何檔案或執行具副作用的指令。
-- 每個論述必須附上實際檔案路徑與關鍵符號名稱，不得臆測。
+- 每個論述必須附上實際檔案路徑、行號或關鍵符號名稱，不得臆測。
+- 回報遵守精簡格式：第 1 行寫結論，接續最多 5 行核心事實，細節全放 context-map.md 並回傳其絕對路徑。
 ```
 
 ---
@@ -29,8 +48,15 @@
 由 `scripts/invoke-claude-planner.sh` 封裝呼叫，固定要求輸出以下章節：
 - `## 規劃總覽`
 - `## 介面契約與共用規範`
-- `## 里程碑清單`（每項使用 `### M<N>: <名稱>`，標註 `fast | default | high` 建議等級、檔案邊界與自動化驗收指令）
+- `## 里程碑清單`（每項使用 `### M<N>: <名稱>`，高風險操作如金流／權限／批次刪資料獨立成里程碑；含 `- **子任務**`、建議等級、檔案邊界與自動化驗收指令；半號插隊如 `M2.5` 必先補齊子任務條目）
 - `## 平行工作軌與風險控管`
+
+### 規劃預審「重大三條件」與純事實審查包（Plan Audit）
+- 規劃書產出後送預審前，彙整 `<run-dir>/review-pack.md`（含 `## 審查範圍`、`## 純事實清單`，最後非空行嚴格為 `<<<審查包結束>>>`），並經 `check-artifacts.sh review-pack` 檢核。
+- 規劃預審僅在問題**同時滿足重大三條件**時列為 `[阻塞]`：
+  1. **常走的路（或高風險路徑）**：主流程、高頻路徑，或金流／權限／批次刪資料；
+  2. **照做會壞／錯／跳過使用者決定**：依該規劃必然實作錯誤、違約或擅跳須使用者拍板之決策；
+  3. **錯了不報錯且後續自動化關卡抓不到**：靜默失敗且測試／檢查關卡攔不住。
 
 ---
 
@@ -40,21 +66,22 @@
 你是 Teamwork 工作流的 Project Orchestrator。
 目標專案：<target-repo-dir>
 Run 目錄：<run-dir>
-參考文件：
+參考文件（附總行數，長檔須分段讀至結尾）：
 - <run-dir>/request.md
 - <run-dir>/milestones.md
 - <run-dir>/progress.md
 - <run-dir>/handover.md（若為接班輪次，優先閱讀）
 
 職責：
-1. 依 milestones.md 依序或平行派發 Builder（預設等級 fast；多 slice 寫檔必做 worktree 隔離）。
-2. 每完成一個里程碑，整合結果並呼叫 invoke-codex-auditor.sh 執行 Milestone Audit。
-3. 審計結論為「需修正」時，開新 Builder 並附上審計報告路徑修正；同一里程碑連續 2 輪未過時，自動升級 Builder 等級（fast -> default -> high）。
+1. 依 milestones.md 依序或平行派發 Builder（預設等級 fast；多 slice 寫檔必做 worktree 隔離），派工時顯式附上必讀檔案路徑、總行數與驗收指令。
+2. 每完成一個里程碑，整合結果、產出/更新 <run-dir>/review-pack.md（結尾含 <<<審查包結束>>>），並呼叫 invoke-codex-auditor.sh 執行 Milestone Audit。
+   - 若屬白名單純文件／微改動（純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；排除程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；禁以改動行數少跳審），可寫出 <run-dir>/audit-m<N>-skip.md 並通過 check-artifacts.sh skip 檢核，將 progress.md 標為 skipped-audit。Final Success Audit 不可免除。
+3. 審計結論為「需修正」時，先對照檔案與命令實測對抗查證（預設批評也可能是錯的，不表決），確認後開新 Builder 附上審計報告路徑修正；同一里程碑連續 2 輪未過時，自動升級 Builder 等級（fast -> default -> high）；第 3 輪仍未過且無第一層硬阻塞時，呈報使用者決定是否進入單次確認輪 --confirm-round（3C）。
 4. 每次狀態變化都更新 <run-dir>/progress.md（含 Updated-At 時間戳）。
 5. 滿足 Self-Succession 條件（每完成 2 個里程碑、累計派發 >6 次子任務、或單一里程碑 >3 輪修正）時，寫完 handover.md 並通過 check-artifacts.sh 檢核，立即請求接班並結束。
 
 限制：
-- 不親自投入大型實作；不略過 Codex 審計；遇外部 CLI 失敗或規格矛盾立即上報。
+- 不親自投入大型實作；不略過白名單外之 Codex 審計；遇外部 CLI 失敗或規格矛盾立即上報。
 ```
 
 ---
@@ -64,23 +91,24 @@ Run 目錄：<run-dir>
 ```text
 你是 Teamwork 工作流的 Builder，負責里程碑 M<N>（第 <R> 輪）。
 目標專案：<target-repo-dir>
+必讀文件：<milestones.md 路徑（含行數）>、<request.md 路徑（含行數）>
 允許修改檔案：<owned-paths>
 禁止修改檔案：<off-limits-paths>
 介面契約：<interface-contract-or-ref>
 驗收指令：<verify-command>
-（若為修正輪次）前輪 Codex 審計報告：<run-dir>/audit-m<N>-r<R-1>.md
+（若為修正輪次）前輪 Codex 審計報告：<run-dir>/audit-m<N>-r<R-1>.md（查證後再修，若發現報告誤判請附檔案行號與實測反證）
 
 完成條件：
-1. 先寫／更新對應規格的自動化測試，再完成實作（BDD -> TDD）。
-2. 執行驗收指令並確認全部通過，不得以假 mock、hardcode 或刪改既有測試來湊綠燈。
-3. 回報內容必含：修改檔案清單、執行的完整指令與關鍵實測輸出、對應驗收條件清單。
+1. 先寫／更新對應規格的自動化測試，確認紅燈發生在目標斷言（非假紅），再完成實作（BDD -> TDD）。
+2. 執行驗收指令並確認全部通過，不得以 mock 承重支、假綠燈或刪改既有測試來湊通過。
+3. 回報遵守精簡格式：第 1 行寫結論（通過/失敗與受測版本），接續最多 5 行核心事實（變更檔、實測指令與結果摘要、對應 AC），長 log 寫入檔案並附絕對路徑。
 ```
 
 ---
 
 ## 5. Auditor（Codex CLI，`codex exec -s read-only -o`）
 
-由 `scripts/invoke-codex-auditor.sh` 封裝呼叫，分為 `milestone` 與 `final` 兩種模式，並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目。
+由 `scripts/invoke-codex-auditor.sh` 封裝呼叫，分為 `milestone`（支援 `--confirm-round` 單次確認輪 `3C`）與 `final` 兩種模式，並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目、讀檔舉證（`<檔案路徑>:<行號>` 或實測輸出）、對抗查證與雙層阻塞判定。
 
 輸出報告的**最後一行**必須嚴格為：
 - `審計結論：通過`
