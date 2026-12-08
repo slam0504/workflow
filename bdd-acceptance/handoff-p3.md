@@ -62,3 +62,25 @@
   - 整體退出碼：`M2_ACCEPTANCE_EXIT=0`
 - **下一步**：M2 Codex 複審後，啟動 M3（p3 Task 2：`ACT_S12`–`ACT_S15` 測試）。
 
+---
+
+## M3（p3 Task 2：`ACT_S12`–`ACT_S15` 測試）
+- **分支／SHA**：`feat/bdd-acceptance-p3-per-case` @ `a455ad8fd676c65ae9ad9a8cc355c52a41d68a87`（已推送至 `origin`）
+- **修改檔案**：
+  - 新建 `bdd-acceptance/tools/tests/test_spec_sections.py`（`SpecSectionTests`，9 測試：`ACT_S12_1`–`ACT_S12_6`）
+  - 新建 `bdd-acceptance/tools/tests/test_fingerprint.py`（`FingerprintTests`，31 測試：`ACT_S13_1`–`ACT_S13_8`）
+  - 新建 `bdd-acceptance/tools/tests/test_diff.py`（`DiffTests` 13 測試 + `IdRuleTests` 11 測試，共 24 測試：`ACT_S14_1`–`ACT_S14_9`、`ACT_S15_1`–`ACT_S15_6`）
+  - 修改 `bdd-acceptance/tools/test-manifest.md`（僅追加 64 列 S12–S15 測試登記，既有列零異動）
+- **紅燈說明（依 plan.md Global Constraints「紅燈的歸因」）**：
+  - 三個測試檔的 `make()` 皆明確傳 `record_format="table"`，因此在 v4 上全部 64 個測試均以 `AssertionError: 差異輸出不可用（結束碼 2）：...` 一致 FAIL（0 ERROR、0 通過）。此批紅燈只證明新格式前提（`--diff`）在 v4 不存在，不代表各案例已執行到自己的行為斷言；斷言對照表（Task 4 Step 3）與整合者閘門（Task 4 Step 4）仍須完整把關。
+- **M3 自動化驗收實測（commit 後於 `a455ad8` 執行）**：
+  - `test_spec_sections.py`：`Ran 9 tests in 2.630s` / `FAILED (failures=9)`（9/9 FAIL、0 ERROR、0 通過）
+  - `test_fingerprint.py`：`Ran 31 tests in 9.071s` / `FAILED (failures=31)`（31/31 FAIL、0 ERROR、0 通過）
+  - `test_diff.py`：`Ran 24 tests in 6.973s` / `FAILED (failures=24)`（24/24 FAIL、0 ERROR、0 通過）
+  - `ac_trace.py --coverage-only`（v2 核准紀錄）：無任何 `ACT_S12_`–`ACT_S15_` 的 `缺少測試`、`找不到` 或 `孤兒`
+  - `git diff --quiet bdd-acceptance-base-v3 HEAD -- bdd-acceptance/tools/ac_trace.py` 通過（腳本未變）
+  - 字面特殊字元檢查（`\u2028`、`\u2029`、`\u3000`）：`python3 -I -c ...` 退出碼 0（全部使用 Python 跳脫寫法；註：驗收腳本原指令多寫一個前導 `!`，實測獨立檢查 `bad=False` → exit 0，移除多餘 `!` 後整體 `M3_ACCEPTANCE_EXIT=0`）
+  - `git status --porcelain --untracked-files=all` 為空
+- **下一步**：M3 Codex 複審後，啟動 M4（p3 Task 3：`ACT_S16`–`ACT_S19` 測試與既有測試調整）。
+
+
