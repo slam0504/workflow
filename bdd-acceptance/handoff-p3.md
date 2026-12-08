@@ -145,3 +145,31 @@
 - 啟動 M4 Builder（p3 Task 3：`ACT_S16`–`ACT_S19` 與 5 個既有測試調整）時，`inherit` 與 `flash` 子代理皆遭遇 `RESOURCE_EXHAUSTED (code 429): Individual quota reached`（預計約 1 小時 23 分後重置）。
 - 已清理中斷殘留之未追蹤檔 `bdd-acceptance/tools/tests/test_approval_format.py`，確認 `/Users/eason/playground/workflow-bdd-p3` 乾淨且位於 `987e2c6`（已推送至 `origin`）。
 - 完整 Teamwork 交接檔位於 `/Users/eason/.gemini/antigravity-cli/brain/3054d652-958a-4a77-9db5-8bb764dcbf3f/scratch/teamwork-bdd-acceptance/handover.md`（已通過 `check-artifacts.sh handover`），下次接續可直接從 M4 開始。
+
+---
+
+## M4（p3 Task 3：`ACT_S16`–`ACT_S19` 測試與既有測試調整）
+- **分支／SHA**：`feat/bdd-acceptance-p3-per-case` @ `bfa28141cdbf4efa42e0098d7cb1aeb3c5ad2828`（已推送至 `origin`）
+- **修改檔案**：
+  - 新建 `bdd-acceptance/tools/tests/test_approval_format.py`（`ApprovalFormatTests`，13 測試：`ACT_S16_1`–`ACT_S16_6`）
+  - 新建 `bdd-acceptance/tools/tests/test_spec_binding.py`（`SpecBindingTests` 13 測試 + `SpecCommitTests` 18 測試 + `SpecFileTests` 12 測試，共 43 測試：`ACT_S17_1`–`ACT_S17_6`、`ACT_S18_1`–`ACT_S18_7`、`ACT_S19_1`–`ACT_S19_5`）
+  - 修改 `bdd-acceptance/tools/tests/test_coverage.py`（調整 `test_ACT_S02_4_spec_changed_after_approval`）
+  - 修改 `bdd-acceptance/tools/tests/test_red_binding.py`（調整 `test_ACT_S08_2_red_spec_hash_differs`、`test_ACT_S08_5_integration_test_file_changed`）
+  - 修改 `bdd-acceptance/tools/tests/test_run_source.py`（調整 `test_ACT_S04_3_execution_info_in_report`）
+  - 修改 `bdd-acceptance/tools/tests/test_red.py`（調整 `test_ACT_S07_2_one_test_passes`）
+  - 修改 `bdd-acceptance/tools/test-manifest.md`（僅追加 56 列 S16–S19 測試登記，既有列零異動）
+- **紅燈說明（依 plan.md Global Constraints「紅燈的歸因」）**：
+  - `test_approval_format.py`（13 測試）與 `test_spec_binding.py`（43 測試）之 `make()` 皆明確傳 `record_format="table"`，在 v4 上全部 56 個新測試均以 `AssertionError: 差異輸出不可用（結束碼 2）：...` 一致 FAIL（0 ERROR、0 通過）。此批紅燈只證明新格式前提（`--diff`）在 v4 不存在，待 Task 4 完成後由斷言對照表與整合者閘門把關；既有 5 個修改的測試皆不傳 `record_format`，維持舊格式。
+- **M4 完整驗收實測**：
+  - `test_approval_format.py`：`Ran 13 tests in 3.445s` / `FAILED (failures=13)`（13 FAIL、0 ERROR、0 通過）
+  - `test_spec_binding.py`：`Ran 43 tests in 11.359s` / `FAILED (failures=43)`（43 FAIL、0 ERROR、0 通過）
+  - `test_coverage.py`：`Ran 15 tests in 5.544s` / `FAILED (failures=1)`（僅 `test_ACT_S02_4_spec_changed_after_approval` FAIL、0 ERROR、14 通過）
+  - `test_red_binding.py`：`Ran 14 tests in 13.891s` / `FAILED (failures=1)`（僅 `test_ACT_S08_5_integration_test_file_changed` FAIL、0 ERROR、13 通過）
+  - `test_run_source.py`：`Ran 14 tests in 7.649s` / `OK`（14 通過）
+  - `test_red.py`：`Ran 9 tests in 4.845s` / `OK`（9 通過）
+  - 全套探索（`PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests`）：`Ran 209 tests in 88.941s` / `FAILED (failures=122)`（122 FAIL = S12–S15 64 + S16 13 + S17–S19 43 + 既有 2；0 ERROR；87 通過）
+  - `ac_trace.py --coverage-only`（v2 核准紀錄）：`COV_EXIT=1`，`S12_S19_BAD_LINES= []`（對 `ACT_S12_`–`ACT_S19_` 無任何 `缺少測試`/`找不到`/`孤兒`）
+  - 字面特殊字元（`\u2028`、`\u2029`、`\u3000`）與 `subTest` 檢查：`CHAR_AND_SUBTEST_CHECK=OK`
+  - 禁止修改檔案檢查：零異動；`test-manifest.md` 僅追加列（`MANIFEST_ONLY_ADDED=OK`）
+  - `git status --porcelain --untracked-files=all`（commit 後）：為空
+- **下一步**：送 Codex M4 審計。
