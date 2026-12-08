@@ -17,7 +17,7 @@
 
 - 只用 Python 3 標準函式庫；macOS、Linux、Windows 都要能跑。不呼叫 `bash`、`sed` 等只有 POSIX 才有的工具（測試的 fixture 也一樣），git 一律用 `git` CLI。
 - 所有檔案以 UTF-8 讀寫；讀取文字檔時接受 CRLF。`ac_trace.py` 啟動時把 `sys.stdout`、`sys.stderr` 重設為 UTF-8（`reconfigure(encoding="utf-8")`）。
-- 結束碼：`0` 成功、`1` 核對或驗收不通過、`2` 使用錯誤（缺參數、輸入檔不存在或格式錯誤）。
+- 結束碼：`0` 成功、`1` 核對或驗收不通過、`2` 使用錯誤（缺參數、輸入檔不存在或格式錯誤）、`3` 只驗指定案例且指定案例全部通過（p3 新增，設計 v5 6.4）。
 - 被測腳本的路徑一律由測試檔自己的位置推得：`Path(__file__).resolve().parent.parent / "ac_trace.py"`（`junit_runner.py` 同理）。不得用環境變數或 `PATH` 覆寫，否則事後回放會測到外部的新版腳本。
 - 測試自建的暫存目錄一律放在 `<git toplevel>/.scratch/ac-tests/`，用完刪除；不得用 `/tmp`、`$TMPDIR`、`tempfile` 的預設位置。repo 沒有 `.gitignore`；本機的 `.scratch/` 是由 `.git/info/exclude` 排除（各 worktree 共用）。測試與腳本都不得假設 `.gitignore` 存在；`ac_trace.py` 在 `.scratch/` 未被 ignore 時自行加進 `info/exclude`（ACT_S03_1）。
 - **Python 執行環境（2026-12-06 使用者核定，採方案 A）**：本計畫中每一次執行 Python 的入口都要帶環境變數 `PYTHONDONTWRITEBYTECODE=1`，包括各 Task「跑…測試」步驟（沒有寫出指令的也一樣）、Task 2 Step 9 的紅燈紀錄、Task 8 的事後回放、「驗證指令」1–4、送審時的 `--coverage-only`，以及合併後的回歸執行。原因：repo 沒有 `.gitignore`，unittest 匯入 `tests/` 時寫出的 `__pycache__` 是未追蹤檔，會讓 `ac_trace.py` 執行前後的乾淨檢查判定為非正式證據。
@@ -84,15 +84,15 @@
 - 共用契約：`bdd-acceptance/tools/acceptance-spec.md`（已 commit 於整合分支）與核准紀錄 `$R/acceptance-approval-v1.md`。兩者完成後才打 `bdd-acceptance-base-v1`。
 - 不改：`git-branch-workflow-draft.md` 與其歷史版本、模擬腳本、`trial-templates.md`、設計文件本身。`git-branch-workflow/skill/SKILL.md` 只在 p2 加一行指向本 skill。
 
-| 欄位 | p1（slug：`ac-trace`） | p2（slug：`skill`） |
-|---|---|---|
-| 範圍 | `bdd-acceptance/tools/`：`ac_trace.py`、`junit_runner.py`、`test-manifest.md`、`tests/` | `bdd-acceptance/skill/SKILL.md`、`bdd-acceptance/templates/*`、`README.md`、`git-branch-workflow/skill/SKILL.md`（一行） |
-| 前置階段 | 無 | p1（已整合並通過 4.6） |
-| 共用檔案負責者 | `acceptance-spec.md` 由整合者負責；p1 不得修改（任何修改都要重新核准） | p2 不得修改 `bdd-acceptance/tools/` 下任何檔案 |
-| 允許開始條件 | `bdd-acceptance-base-v1` 已建立並推送 | p1 已整合並通過 4.6，`bdd-acceptance-base-v2` 已建立並推送 |
-| 完成條件 | 規格中全部 53 個 `ACT_*` 案例在 `--run` 中通過；見「p1 完成條件」 | 見「p2 完成條件」 |
-| 分支／worktree | `feat/bdd-acceptance-p1-ac-trace`／`/Users/eason/playground/workflow-bdd-p1` | `feat/bdd-acceptance-p2-skill`／`/Users/eason/playground/workflow-bdd-p2` |
-| 交接紀錄 | `$R/handoff-p1.md`（模板 A） | `$R/handoff-p2.md` |
+| 欄位 | p1（slug：`ac-trace`） | p2（slug：`skill`） | p3（slug：`per-case`） |
+|---|---|---|---|
+| 範圍 | `bdd-acceptance/tools/`：`ac_trace.py`、`junit_runner.py`、`test-manifest.md`、`tests/` | `bdd-acceptance/skill/SKILL.md`、`bdd-acceptance/templates/*`、`README.md`、`git-branch-workflow/skill/SKILL.md`（一行） | `bdd-acceptance/tools/ac_trace.py`、`bdd-acceptance/tools/test-manifest.md`、`bdd-acceptance/tools/tests/` |
+| 前置階段 | 無 | p1（已整合並通過 4.6）；Task 9 更新與 Task 10–11 須在 p3 整合通過 4.6 並同步後進行 | p1（已整合並通過 4.6，`49623b3`） |
+| 共用檔案負責者 | `acceptance-spec.md` 由整合者負責；p1 不得修改（任何修改都要重新核准） | p2 不得修改 `bdd-acceptance/tools/` 下任何檔案 | `acceptance-spec.md`、`bdd-acceptance-design*.md` 由整合者負責；p3 不得修改 |
+| 允許開始條件 | `bdd-acceptance-base-v1` 已建立並推送 | p1 已整合並通過 4.6，`bdd-acceptance-base-v2` 已建立並推送；後續銜接待 p3 整合通過 4.6 | v2 規格 commit 已獲核准、`$R/acceptance-approval-v2.md` 已提交、`bdd-acceptance-base-v3` 已建立並推送、使用者放行 |
+| 完成條件 | 規格中全部 53 個 `ACT_*` 案例在 `--run` 中通過；見「p1 完成條件」 | 見「p2 完成條件」與 p3「後續銜接」 | 規格 v2 全部 133 個 `ACT_*` 案例在 `--run` 中通過；見「p3 完成條件」 |
+| 分支／worktree | `feat/bdd-acceptance-p1-ac-trace`／`/Users/eason/playground/workflow-bdd-p1` | `feat/bdd-acceptance-p2-skill`／`/Users/eason/playground/workflow-bdd-p2` | `feat/bdd-acceptance-p3-per-case`／`/Users/eason/playground/workflow-bdd-p3` |
+| 交接紀錄 | `$R/handoff-p1.md`（模板 A） | `$R/handoff-p2.md` | `$R/handoff-p3.md`（模板 A） |
 
 p2 的 `SKILL.md` 要描述 p1 定案的 CLI 與檔案格式，模板也要能被 p1 的解析器讀取，所以兩階段依序進行。
 
@@ -108,7 +108,7 @@ p2 的 `SKILL.md` 要描述 p1 定案的 CLI 與檔案格式，模板也要能�
 - [x] **Step 6：派 p1 Task 1**。
   - 完成紀錄（2026-12-06）：`bdd-acceptance-plan-v1` = `78035e3`（紀錄分支）、`bdd-acceptance-base-v1` = `99fec75`，皆已推送。
 
-## 檔案格式契約（p1 的解析器與 p2 的模板都以此為準）
+## 檔案格式契約（p1 的解析器與 p2 的模板都以此為準；註：p3 完成後依下方「階段 p3（per-case）實作計畫」更新為新格式核准紀錄、區段解析與 CLI）
 
 **驗收規格**（解析規則）
 - `- ID 前綴：<PREFIX>`：第一個符合 `^- ID 前綴：([A-Z0-9]{2,6})\s*$` 的行。
@@ -468,6 +468,737 @@ p2 執行者回報後、送 Codex 審查前，由整合者依 superpowers `writi
 - 規格內部不一致（2026-12-06 使用者決定本輪不改規格）：S09 情境描述寫「例外列在報告最前面」，ACT_S05_1 與設計 6.6 的段落順序中「核准例外」是第三段。本輪明確採 ACT_S05_1 與設計 6.6。完整 p1 審查不得把兩種要求都列為已符合，S09「最前面」須列為與實作衝突的未決事項。
 - 範圍外待使用者決定：是否在 ai-agent-config 全域 CLAUDE.md／AGENTS.md 加觸發規則。
 
+---
+
+## 以案例為核准與紅燈證據的單位 實作計畫（bdd-acceptance 階段 p3）
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. 本計畫是 `bdd-acceptance` 規劃書（`workflow-records` 分支 `bdd-acceptance/plan.md`，以下稱「規劃書」）的新增階段；階段執行者另須載入 `git-branch-workflow`（角色：階段執行者）。
+
+**狀態（2026-12-07）：** 計畫第 2 版，依審查第 1 輪（`plan-review-r1.md`，3 項 P2，結論「需修正」）修訂，待複審；修了什麼見最後的「修訂紀錄」。第 1 版備份於 `tools/plan-r0.bak.md`（SHA-256 `a777091d…`）。整合者前置作業 Step 1–3 與實作都尚未放行；p2 停在 Task 9，Task 10、11 不放行。本檔未 commit，也未寫入紀錄分支。
+
+**Goal:** 讓 `ac_trace.py` 以案例指紋取代整份規格雜湊作為核准與紅燈證據的判定依據，並提供差異輸出、逐版核對與只驗指定案例三種新用法，使規格補一筆案例時，內容沒變的案例沿用既有的核准與紅燈證據。
+
+**Architecture:** 仍是單一檔案、只用 Python 3 標準函式庫的 CLI。`parse_spec` 改為先切出區段（開頭、共同約定、一般區段、情境），再由區段算出案例指紋與區段指紋；核准紀錄新增指紋表，所有模式以指紋表核對目前的規格，並從核准紀錄記載的規格 commit 重算指紋表。紅燈報告格式不變，改由報告記錄的規格雜湊讀出當時的規格 blob 重算指紋。測試全部先寫完、一次留紅燈；留紅燈時工作目錄內的 `ac_trace.py` 仍與 base tag 的 v4 相同。
+
+**Tech Stack:** Python 3 標準函式庫（`unittest`、`subprocess`、`hashlib`、`json`、`argparse`）、git CLI。
+
+**Spec:**
+- 設計：`/Users/eason/playground/workflow/.scratch/sdlc-skills-discussion/2026-12-06-per-case-approval-design.md`。
+  - 第 11 版，SHA-256 `b3d0e83392f6cb47fea3da863b71b7a570e5467271e74620d37ccbc5c7b9fefe`（使用者 2026-12-07 核定），備份於同目錄 `tools/design-v11.bak.md`。以下「設計 L<行號>」一律指第 11 版備份檔的行號。
+  - 第 12 版，SHA-256 `da7f3956f551226ba593dd6e7a65c13bf5d28a8b0c382cc683a2afe81d86ead0`：依審查第 1 輪對齊 6.1 的例外清單、6.3 規格檔檢查不符時的輸出、第 7 節對應的驗收案例（由 `tools/rev12.py` 套用，共 11 筆取代）。**第 12 版相對第 11 版的變動尚未經使用者核准**；本計畫引用第 12 版新增內容的地方寫成「設計第 12 版 6.1」「設計第 12 版 6.3」。
+- 腳本的驗收規格：`bdd-acceptance/tools/acceptance-spec.md`（本階段修訂為 v2，內容見「規格修訂內容」）。
+- 既有慣例：規劃書的 Global Constraints、「報告文字呈現約定」、「測試基礎設施介面」全部沿用，本計畫只列新增與變更。
+
+### 已查證的現況（2026-12-07，本 session 實際執行）
+
+- 整合分支 `feat/bdd-acceptance` = `49623b3`；現行 89 個測試以 `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests` 執行為 `OK`（50 秒）。
+- 整合 worktree 有一個未追蹤檔 `bdd-acceptance/tools/__pycache__/ac_trace.cpython-315.pyc`（修改時間 01:03，早於本 session 的測試執行；不是本 session 產生，未刪除）。正式驗證前要先處理，否則執行前的乾淨檢查會判定為非正式證據。
+- `ACT_S07_2` 已有三個測試（一個通過、一個 skip、一個未執行），判定結果與設計 L565 相同；但沒有斷言「報告列出通過的測試」。
+- `table_cells` 以 `|` 直接切欄，不處理 `\|`；本階段不改這個行為。
+- 未驗證：本計畫所有新行為都還沒有程式；「v4 讀得懂不含指紋表的 v2 紀錄」引用審查第 5 輪的記憶體內檢查，本 session 沒有重做。
+
+第 2 版修訂時另外查證（2026-12-07，腳本與輸出在 `/Users/eason/playground/workflow/.scratch/plan-r1-fix/`）：
+
+- `str.splitlines()` 把 LF、CRLF、單獨的 CR、U+2028、U+0085、U+000B、U+000C、U+001C 都當成換行；`text.replace("\r\n", "\n").split("\n")` 只在 LF 與 CRLF 切開（`textmode.py`）。現行 `parse_spec` 用的是 `splitlines()`（`ac_trace.py` 第 180、189 行）。
+- 不帶參數的 `str.strip()` 會去除 U+3000（全形空白）、U+00A0、U+2028、U+0085、U+000B、U+000C；只含這些字元的行在 `strip()` 之後是空字串。現行 `table_cells` 用的是不帶參數的 `strip()`（第 164、170 行），而且會丟掉行尾的 `|`。
+- `subprocess.run(..., text=True)` 會把 CRLF 與單獨的 CR 都轉成 LF（`textmode.py`）；現行 `git_out` 用 `text=True` 而且對輸出做 `strip()`（第 257–266 行）。現行 `read_text` 用 `read_bytes().decode("utf-8-sig")`，不轉換換行，會去除檔案開頭的 BOM（第 153–155 行）。
+- 規格 blob 的 loose object 被刪除後（`blobtest.sh`，git 2.54.0，macOS）：
+  - 規格 commit 之後另有一個只改換行形式的規格 commit、刪除後者的 blob：`git ls-files --error-unmatch` 結束碼 0、`git diff --quiet HEAD` 結束碼 0（對規格檔 `touch` 之後仍是 0）、`git cat-file -e <規格雜湊>` 結束碼 1；`git show <規格 commit>:<路徑>`、`git merge-base --is-ancestor`、`git status --porcelain`、`git hash-object` 都不受影響。
+  - 只有一個規格 commit、刪除它的 blob：前兩項檢查同樣是 0，第三項是 1，但 `git show <規格 commit>:<路徑>` 結束碼 128。也就是「從規格 commit 重算」會同時失敗，審查第 1 輪 P2-2 指出的情況成立。
+  - 未驗證：其他 git 版本、Linux、Windows 上的結果。
+- 現行 `run` 在任何失敗情況都會把報告寫進 `--report` 指定的檔案（第 1150–1156 行）；`--red` 只有結論為通過時才附證據區塊（第 1050 行）。`test_ACT_S04_1_uncommitted_modification` 修改的是 `tests/test_fixture.py`，不是規格檔，而且只斷言 stdout。
+
+### 核准前檢查（設計第 7 節、使用者 2026-12-07 核定的附加要求）
+
+#### 1. 不修改的內容
+
+- 「共同約定」區段一個字都不改（含已過期的「腳本目前不存在」）。
+- `ACT_S01`–`ACT_S11` 十一個情境區段中，除了下面三個案例列，其餘每一行都不改：標題行、Gherkin 區塊、表頭列、分隔列、其他案例列、區段內的空白行。
+- 新行為一律寫成 `ACT_S12` 以後的新情境，接在檔案最後；不在既有情境內加列（加列不影響其他案例的指紋，但本階段沒有需要）。
+- 既有而不修改的案例，不得新增登記的測試：`ACT_S08_3` 規定紅燈之後才登記的測試找不到紅燈紀錄，新測試對現有實作通過，留不了紅燈。
+
+#### 2. 區段結尾的空白行（本檢查發現的風險）
+
+在 `ACT_S11` 的案例表後面接上 `## ACT_S12 …`，中間的空白行依設計 6.1 屬於 `ACT_S11` 區段。如果指紋把它算進去，`ACT_S11` 的 4 個案例會變成「修改」，而它們的測試對現有實作都通過，留不了紅燈。
+
+處理（審查第 1 輪同意；這是第三項例外，已寫進設計第 12 版 6.1 的封閉清單）：指紋的正規化規定「每個區段結尾的空白行不計」（Global Constraints「指紋定義」）。空白行指空字串，或只含半形空格與 Tab 的行；只含全形空白的行是內容。區段中間的空白行、fenced code block 內的空白行照算。驗收：`ACT_S13_1`（在最後一個情境後面新增情境，原本最後一個情境的案例未變）、`ACT_S13_4`（區段結尾增減空白行沒有異動；區段中間、Gherkin 區塊內增減空白行列為修改）。
+
+#### 3. 被修改的案例與登記測試的處理
+
+| 案例 | 修改內容 | 登記的測試（`test-manifest.md`） | 修改後對 v4 的結果 | 處理 |
+|---|---|---|---|---|
+| `ACT_S08_5` | 預期結果由「失敗；報告列出差異的檔案」改為「成功；報告列出 `Reviewed-SHA` 到 `HEAD` 之間這些測試檔的 `git diff --stat`」（設計 6.3） | `test_ACT_S08_5_integration_test_file_changed` | 失敗（v4 回傳結束碼 1，新測試斷言 0） | 留紅燈 |
+| `ACT_S02_4` | 描述改為「規格在核准後被修改（案例的指紋與核准紀錄的指紋表不符）」；預期結果改為「失敗；報告列出該案例 ID 並標『核准後被修改』」 | `test_ACT_S02_4_spec_changed_after_approval` | 失敗（v4 只印整份雜湊） | 改寫測試 |
+| | | `test_ACT_S02_4_approval_missing_version`、`_spec_path`、`_spec_commit`、`_spec_hash`、`_approved_on`、`_user_quote`、`_scope`（7 個） | 通過（七個必填欄位保留，行為不變） | 不改測試 |
+| | | 整個案例 | 8 個之中 7 個通過，`--red` 會拒絕 | **列為「延後驗證」例外候選** |
+| `ACT_S08_2` | 描述後半由「紅燈報告的規格雜湊與目前核准的不同」改為「紅燈報告重算出的案例指紋與指紋表不同」 | `test_ACT_S08_2_no_red_report` | 通過（沒有紅燈報告本來就失敗，行為不變） | 不改測試 |
+| | | `test_ACT_S08_2_red_spec_hash_differs` | 通過（v4 因整份雜湊不同而拒絕，結果相同） | 改寫為只修改 `INV_S01_1` 那一列；名稱不變 |
+| | | 整個案例 | 2 個都通過 | **列為「延後驗證」例外候選** |
+
+為什麼這三列一定要改（不能用「不改列、另寫新案例」處理）：
+
+- `ACT_S08_5`：設計明定預期結果反轉。
+- `ACT_S08_2`：p1 的紅燈報告記錄的規格雜湊是 `c2811c62…`，v2 規格的雜湊一定不同；未變的案例沿用 p1 報告是本階段的主要目標。原文「規格雜湊不同就失敗」與它直接矛盾。
+- `ACT_S02_4`：括號明寫以整份雜湊為依據。新增的 `ACT_S17_6`（只改換行或欄位前後空白，不算修改）與它並存時，同一個輸入（雜湊不同、指紋相同）會得到相反的預期結果。
+
+保留不改的案例：
+
+- `ACT_S05_9`「規格在核准後被修改 → 失敗」：保留不改（審查第 1 輪定案）。「被修改」依指紋變化解讀，與修改後的 `ACT_S02_4` 相同。
+- `ACT_S04_3`、`ACT_S07_1`、`ACT_S08_7`：報告保留規格雜湊欄位、紅燈報告格式不變、回歸執行「其餘規則照常」，預期結果的文字都仍然成立，不改。
+- `ACT_S04_1`（執行前有未 commit 的修改 → 報告含 `非正式證據`）與新增的 `ACT_S19_1`（規格檔有未 commit 的修改）輸入重疊。處理依設計第 12 版 6.3「檢查不符時的輸出」（審查第 1 輪 P2-3，第 1 版把「不產生報告」自行解讀成「不產生可被採用的證據」，已改為修正設計）：
+  - 規格檔本身不符時：stdout 輸出失敗診斷（`結論：不通過`、含 `非正式證據` 與是哪一項不符），結束碼 1；不執行測試指令；不附證據區塊；不寫入 `--report` 指定的檔案。確切規則見 Global Constraints「規格檔檢查不符時的輸出」。
+  - 只有其他檔案有未 commit 的修改時：依 `ACT_S04_1`，照常執行並產生標示 `非正式證據` 的報告，行為不變。
+  - 兩個條件同時成立（規格檔在受測工作目錄內而且被修改）時以前者為準。`ACT_S04_1` 的預期結果「失敗；報告含 `非正式證據`」仍然成立：依「共同約定」，「失敗」指結束碼 1 與 `結論：不通過` 的輸出，既有的兩個測試也只斷言 stdout。`ACT_S04_1` 的案例列與測試都不改。
+
+#### 4. 例外清單草稿（隨 v2 規格送核；使用者尚未接受）
+
+| 案例 ID | 例外種類 | 沒有紅燈證據的原因 | 剩餘風險 |
+|---|---|---|---|
+| `ACT_S02_4` | 延後驗證 | 判定依據由整份雜湊改為指紋；登記的 8 個測試中 7 個檢查必填欄位，行為不變，對實作前的腳本仍通過，`--red` 要求全部失敗 | 此案例無紅燈證據：無法由紅燈證明這 8 個測試在行為不存在時會失敗。「延後驗證」同時豁免未執行與 skip；由 4.4 審查對照驗收報告確認 8 個測試都實際執行且通過，並確認改寫後的 `spec_changed_after_approval` 斷言對應新的預期結果 |
+| `ACT_S08_2` | 延後驗證 | 判定依據改為指紋；登記的 2 個測試對實作前的腳本都通過（v4 以整份雜湊不同拒絕，結果相同） | 此案例無紅燈證據：同上，由 4.4 審查確認 2 個測試都實際執行且通過 |
+
+輔助紀錄（不是紅燈證據）：Task 4 在紅燈 commit 上保存完整的 unittest 輸出，可看出這 10 個測試當時 9 個通過、1 個失敗。
+
+#### 5. 新增案例與既有要求的矛盾檢查
+
+- 結束碼 3：「共同約定」只定義 0、1、2。`ACT_S21` 的案例列一律直接寫「結束碼 3」，不用「成功」一詞。
+- 格式錯誤：「共同約定」寫「使用錯誤（缺參數、檔案不存在）為結束碼 2」。新案例列直接寫「結束碼 2」，不用「使用錯誤」一詞描述格式錯誤。
+- 行為狀態：新案例全部為「新增」，與「共同約定」第三點一致。不使用「既有」來避開紅燈。
+- `ACT_S05` 的 Gherkin「只有每個必驗案例在本次執行都通過時才成功」：只驗指定案例永遠不會是結束碼 0，不矛盾。
+- `ACT_S08` 的 Gherkin「依紅燈 commit 與 HEAD 的關係核對，不符就失敗」：`ACT_S08_5` 改成成功的情況是「關係可追溯、測試檔有差異」，關係本身沒有不符，不矛盾。
+- 非情境區段的變動只有兩處：開頭的「依據」改為設計 v5；「案例展開檢查清單」各列補上對應的新情境。兩處都不是會改變案例判定的規則。
+
+#### 6. 送核前的機械檢查（整合者前置作業 Step 2 執行）
+
+差異輸出還沒有實作，這一步用 `git diff` 代替：
+
+```bash
+git diff -U0 99fec75 HEAD -- bdd-acceptance/tools/acceptance-spec.md
+```
+
+逐一確認：(a) 被刪除或被取代的行只有：`ACT_S02_4`、`ACT_S08_2`、`ACT_S08_5` 三個案例列（各一行），開頭的「依據」一行，以及「案例展開檢查清單」表格內被改寫的列；(b) 新增的行除了上述取代，全部位於原檔最後一行之後，而且第一個非空白行是 `## ACT_S12 `；(c) 「共同約定」的行號範圍內沒有任何 hunk。任何一項不符就不送核。實作完成後由 Task 5 Step 6 與 Task 9 以差異輸出再核對一次。
+
+### Global Constraints
+
+規劃書的 Global Constraints 全部適用（只用標準函式庫、UTF-8、`PYTHONDONTWRITEBYTECODE=1` 以環境變數設定、不用 `subTest`、暫存目錄在 `<git toplevel>/.scratch/ac-tests/`、被測腳本路徑由測試檔位置推得、fixture 不呼叫 `bash`）。本階段新增或變更：
+
+- **結束碼**：`0` 成功、`1` 不通過、`2` 使用錯誤或格式錯誤、`3` 只驗指定案例且指定案例全部通過（設計 6.4）。
+- **CLI**（設計第 8 節留給實作者，本計畫定案）：
+  ```
+  ac_trace.py (--coverage-only | --red ID [ID ...] | --run [--regression | --cases ID [ID ...]]
+               | --diff | --verify-chain RECORD [RECORD ...])
+              --spec PATH                      # --verify-chain 以外必填
+              --approval PATH --manifest PATH --tests DIR   # --diff、--verify-chain 不需要
+              [--prev RECORD]                  # 只用於 --diff：前一版核准紀錄
+              （其餘旗標不變）
+  ```
+  - `--cases` 只能搭配 `--run`，不能與 `--regression` 併用；違反為結束碼 2。
+  - `--diff`、`--verify-chain` 只寫 stdout、stderr，不接受 `--report`，不建立任何檔案或目錄。
+  - git 查詢的 repo：一般模式與 `--diff` 用規格檔所在的 repo；`--verify-chain` 用目前工作目錄所在的 repo。
+- **指紋定義**（設計 6.1 的性質，本計畫定案的步驟）：
+  - 適用範圍：以下步驟用於規格內容（規格檔，以及從 git blob 讀出的規格）。核准紀錄、測試清單等其他檔案的解析不在此列，沿用現行做法。
+  - 用詞：本定義的「空白」只指半形空格（U+0020）與 Tab（U+0009）。實作以 `strip(" \t")` 處理，不得使用不帶參數的 `str.strip()`；因此規格內容的解析不得沿用現行的 `table_cells`。「空白行」指空字串，或只含空白的行。
+  - 取得與解碼：規格內容一律以位元組取得，再經同一個函式解碼。檔案用 `read_bytes()`；blob 用 `git cat-file blob <雜湊>` 的位元組輸出，不得使用 `text=True`，也不得經過 `git_out`（兩者會轉換換行或去除前後空白）。解碼沿用現行的 `utf-8-sig`。
+  - 切行：把 `\r\n` 單次取代成 `\n`，再以 `\n` 切開，即 `text.replace("\r\n", "\n").split("\n")`。不得使用 `str.splitlines()`。單獨的 CR、U+2028、U+2029、U+0085、U+000B、U+000C、U+001C–U+001E 都不是換行，留在行的內容裡（審查第 1 輪 P2-1）。
+  - fenced code block：一行去除前後空白後以三個反引號開頭時，切換「區塊內／區塊外」的狀態；這一行本身屬於區塊。沒有關閉的區塊延伸到檔案結尾。區塊內的行一律原樣保留，不當成標題或表格列，區塊內的空白行也照算。
+  - 區段切分：以不在 fenced code block 內的二級標題行（`## `）為界；第一個二級標題之前為「開頭」。
+  - 正規化只做下列四項，不得多做（設計第 12 版 6.1 的封閉清單）：
+    1. 換行形式：如「切行」所述，只有 LF 與 CRLF 視為相同。
+    2. 表格列的欄位前後空白：不在 fenced code block 內、第一個 `|` 之前只有空白的行是表格列。以 `|` 切開整行，丟掉第一段（第一個 `|` 之前的空白），其餘各段去除前後空白後組成欄位清單。行尾的 `|` 之後會留下一個空字串，保留在清單裡，所以有沒有行尾的 `|` 指紋不同。取案例 ID、描述等欄位時另外處理行尾的空字串，不影響指紋的輸入。其他行原樣保留，不去除任何字元。
+    3. 區段結尾的空白行：每個區段最後連續的空白行不計；只適用於 fenced code block 之外的行。檔案最後一個換行之後的空字串屬於這一項，所以檔案結尾有沒有換行，指紋相同。區段中間的空白行照算。
+    4. 檔案開頭的 BOM：在解碼時去除（現行 `read_text` 的既有行為，設計第 12 版列入清單，待核准；見「待使用者確認」第 3 項）。
+  - 案例指紋 = `sha256(json.dumps(["case", <共同約定區段正規化後的行，沒有時為 []>, <所屬情境區段去掉全部案例列後的行>, <自己那一列的欄位清單>], ensure_ascii=False, separators=(",", ":")).encode("utf-8"))` 的 64 碼十六進位。
+  - 區段指紋 = 同樣方式雜湊 `["section", <區段名稱>, <區段正規化後的行>]`。指紋表的項目名稱為 `區段：<名稱>`，開頭為 `區段：開頭`。
+  - 共同約定的來源做成一個以案例為單位的函式（`common_for`），本版對每個案例回傳整個「共同約定」區段（設計 6.1）。
+  - 非情境區段名稱重複，或有區段取名為「開頭」：結束碼 2。
+- **規格檔檢查不符時的輸出**（設計第 12 版 6.3；`--red`、`--run`、`--run --regression`、`--run --cases` 都相同；審查第 1 輪 P2-3）：
+  - 三項檢查各自獨立執行，不因前一項不符而略過，也不因 `approval_findings` 有發現而略過。每一項不符各輸出一行，同一行含 `非正式證據`、`--spec` 的值與標記；標記依序為 `未追蹤`、`與 HEAD 不同`、`沒有對應的物件`。
+  - stdout：該模式原本的標題行、`結論：不通過`、發現清單（上述各行，以及 `approval_findings` 的發現）。不含 `## 證據區塊`，不含 `ac-trace-evidence`，不含任何測試結果。
+  - 不執行 `--cmd`。
+  - 不寫入 `--report`：指定的路徑不存在時不建立（上層目錄也不建立）；已存在時內容不變。
+  - 結束碼 1。
+  - 這個輸出不是報告，不能當成紅燈證據或驗收報告提交。
+  - 規格檔三項都成立、只有其他檔案有未 commit 的修改時，行為與現在相同（`ACT_S04_1`：照常執行，報告含 `非正式證據`，寫入 `--report`）。
+- **版本欄**：新格式核准紀錄的「版本」必須符合 `^v[1-9][0-9]*$`，否則結束碼 2。影響：`ACT_S04_3` 的測試原本用 `version="r-ac7"`（規劃書 v4.3 第 3 項，用來排除報告只印檔名的漏洞），改成版本 `v2`、檔名 `approval-a.md`（審查第 1 輪同意）。原測試的三項檢查都保留：預期值從核准紀錄檔的「版本」欄讀出、斷言報告中同一行含「核准紀錄版本」與這個值、斷言檔名不含這個值。
+- **使用者原話的檢查**：版本號以 `(?<![A-Za-z0-9])<版本>(?![0-9])` 比對（避免 `v1` 命中 `v12`）；規格 commit 比對前 7 碼。
+- **新增的固定字串**（測試會比對，不得改字）：
+  - 標題：`# 部分驗收（僅指定案例，非完整驗收）`、`# 逐版核對`
+  - 差異輸出成功時，stdout 只有兩節：`## 本版差異`（第一行 `- 摘要：新增 N、修改 N、移除 N、未變 N；區段變動：<名稱以「、」分隔，沒有時寫「無」>`，空一行後接表格，表頭 `| 異動 | 項目 | 說明 | 來源 |`）與 `## 指紋表`（表頭 `| 項目 | 指紋 | 狀態 | 核准於 |`）。「本版差異」只列有異動的項目；「說明」欄為案例的描述欄，區段寫 `不影響案例指紋`（共同約定寫 `全部案例的指紋隨之改變`）；「來源」欄輸出空白。
+  - 異動欄的值：`新增`、`修改`、`修改（既有，不要求紅燈）`、`移除`、`區段新增`、`區段修改`、`區段移除`。
+  - 違反 ID 規則時，`--diff` 的 stdout 第一行為 `結論：不通過`，不輸出兩節。
+  - 標記（案例層級的與案例 ID 同一行，區段層級的與 `區段：<名稱>` 同一行，逐版核對的與版本號同一行）：`尚未核准的案例`、`已作廢的 ID 被重新使用`、`核准後被修改`、`已核准的案例被移除，尚未重新核准`、`已作廢的情境 ID 被重新使用`、`尚未核准的區段`、`已核准的區段被移除`、`與規格 commit 的內容不符`、`不是 HEAD 的祖先`、`找不到規格 commit`、`未追蹤`、`與 HEAD 不同`、`沒有對應的物件`、`缺少版本號`、`缺少規格 commit`、`前一版雜湊不符`、`需要新格式`。
+  - 不再輸出 `規格雜湊不符`。執行資訊中的「規格雜湊」一行保留。
+- **移除的呈現約定**：規劃書「規格雜湊不符：stdout 同時含核准紀錄的雜湊與目前檔案的雜湊」。
+- **紅燈的歸因**：
+  - 既有情境（`ACT_S01`–`ACT_S11`）的測試，在紅燈 commit 上使用舊格式的 fixture 核准紀錄，因此只有斷言對應的行為在 v4 不存在時才會失敗。
+  - 新情境（`ACT_S12` 以後）的 Gherkin 都以「新格式核准紀錄（含指紋表）」為前提。fixture 的指紋表一律由被測腳本的 `--diff` 產生，不在測試輔助程式裡另寫一份指紋演算法；v4 沒有 `--diff`，這些測試在紅燈 commit 上以 `AssertionError`（訊息「差異輸出不可用」）失敗。審查第 1 輪定案採用這個做法，同時限定它能證明的範圍：這種紅燈只證明「新格式的前提在 v4 不存在」，**不能宣稱各案例已經執行到自己的行為斷言**。各案例的斷言是否對應預期結果，由斷言對照表（Task 4 Step 3）與整合者閘門（Task 4 Step 4）把關，兩者都必須執行，不得因為紅燈已經留下而省略。紅燈報告、交接紀錄與送審說明提到這批紅燈時，都要照這個範圍描述。
+  - 紅燈 commit 上每個失敗都必須是 FAIL，不得有 ERROR。
+- commit 訊息依 git-branch-workflow 草案 5.1；`Refs: bdd-acceptance-plan-v4`、`Phase: bdd-acceptance-p3`，trailer 連續不留空行，最後接當次 session 指定的 `Co-Authored-By` 行。
+
+### Review Focus
+
+1. **Gherkin 區塊內有以 `|` 開頭的行或 `## ` 開頭的行**（Examples 表、註解）：不得被當成表格列或標題；區塊內補空白要改變指紋。測試：Task 2 的 `test_ACT_S13_2_fenced_lines_are_verbatim`。
+2. **規格檔不在 repo 根目錄**（實際路徑是 `bdd-acceptance/tools/acceptance-spec.md`，fixture 都放在根目錄）：以相對路徑呼叫時，從規格 commit 重算與三項檢查都要正確。測試：Task 3 的 `test_ACT_S18_5_spec_in_subdirectory`。
+3. **核准紀錄以 CRLF 儲存**（Windows 編輯器存檔）：指紋表與「本版差異」的解析結果與 LF 相同。測試：Task 3 的 `test_ACT_S17_6_crlf_record_parses_same`。
+4. **指紋表或「本版差異」的列順序被調換**（貼上後人工整理）：逐版核對以項目為鍵比對，不因順序不同而失敗。測試：Task 4 的 `test_ACT_S22_3_rows_reordered`。
+5. **在最後一個情境後面新增情境**（本階段自己的規格修訂就是這個輸入）：原本最後一個情境的案例必須列為未變。測試：Task 2 的 `test_ACT_S13_1_scenario_appended_after_last`。
+6. **同一份規格內容由檔案與由 git blob 取得**：兩條路徑必須算出相同的指紋。以 `text=True` 讀 git 輸出會把單獨的 CR 轉成 LF，經 `git_out` 會去掉結尾的內容；這兩種寫法都會讓 blob 算出的指紋與檔案不同，造成「與規格 commit 的內容不符」的誤判或舊紅燈證據被拒絕。測試：Task 2 的 `test_ACT_S14_7_legacy_prev_special_chars_unchanged`。
+7. **規格檔裡的全形空白**（中文文件常見）：欄位前後的全形空白、只含全形空白的行都是內容，不得被當成排版去除。測試：Task 2 的 `test_ACT_S13_4_fullwidth_space`。
+
+---
+
+### git-branch-workflow 規劃資訊（草案 4.1，新增一欄）
+
+| 欄位 | p3（slug：`per-case`） |
+|---|---|
+| 範圍 | `bdd-acceptance/tools/ac_trace.py`、`bdd-acceptance/tools/test-manifest.md`、`bdd-acceptance/tools/tests/` |
+| 前置階段 | p1（已整合並通過 4.6，`49623b3`） |
+| 共用檔案負責者 | `acceptance-spec.md`、`bdd-acceptance-design.md` 由整合者負責；p3 不得修改 |
+| 允許開始條件 | v2 規格 commit 已獲使用者核准、不含指紋表的 `$R/acceptance-approval-v2.md` 已寫入紀錄分支、`bdd-acceptance-base-v3` 已建立並推送、使用者放行實作 |
+| 完成條件 | 見「p3 完成條件」 |
+| 分支／worktree | `feat/bdd-acceptance-p3-per-case`／`/Users/eason/playground/workflow-bdd-p3` |
+| 交接紀錄 | `$R/handoff-p3.md`（模板 A） |
+
+- `$R` = `/Users/eason/playground/workflow-records/bdd-acceptance`。
+- 階段代號 `p3`、base tag `bdd-acceptance-base-v3`、規劃書 tag `bdd-acceptance-plan-v4`：審查第 1 輪同意。整合者由新開的 Claude 主 session 承接；Codex session 維持唯讀審查。本 session 只修訂計畫與設計，不寫入整合分支與紀錄分支。
+- 執行方式沿用規劃書：同一個階段分支上依序每個 Task 派一個新的 subagent，每個 subagent 結束前更新 `$R/handoff-p3.md`；Codex 審查以整個階段為單位。
+- p2 與 p3 的關係：p2 已從 `bdd-acceptance-base-v2` 分出並停在 Task 9。p3 整合並通過 4.6 之後，p2 依草案 4.3 以 `git fetch origin && git merge origin/feat/bdd-acceptance` 同步（不用 rebase、不用 cherry-pick），再處理「後續銜接」所列項目。
+
+### 規格修訂內容（整合者前置作業 Step 1 的依據）
+
+三個既有案例列的修改見「核准前檢查」第 3 點。非情境區段的修改見第 5 點。以下是新增的情境；每個情境的 Gherkin 都以「Given 新格式核准紀錄（含指紋表）」開頭。案例列的確切文字在 Step 1 撰寫，須符合「核准前檢查」第 5 點；全部為 `新增`、`integration`、`fake（fixture repo）`。
+
+「測試」欄沒有寫的，一個案例一個測試，命名 `test_<案例 ID>_<描述>`。
+
+#### ACT_S12 規格的情境區段（`test_spec_sections.py`／`SpecSectionTests`）
+
+| 案例 | 描述 → 預期結果 | 設計 | 測試 |
+|---|---|---|---|
+| `ACT_S12_1` | 情境區段以外、以案例 ID 開頭的表格列（索取清單、人工例外申請）→ 不被當成案例：`--coverage-only` 成功，不報重複、不要求測試 | L460 | |
+| `ACT_S12_2` | 案例 ID 的情境編號與所在情境區段不符 → 結束碼 2 | L470 | |
+| `ACT_S12_3` | 情境區段沒有 Gherkin 區塊 → 結束碼 2 | L470 | |
+| `ACT_S12_4` | 同一案例 ID 出現兩次；同一情境 ID 出現兩次 → 結束碼 2 | L470 | `_duplicate_case_id`、`_duplicate_scenario_id` |
+| `ACT_S12_5` | 情境區段沒有任何案例列（一開始就沒有；移除了最後一列）→ 結束碼 2 | L474 | `_no_rows`、`_last_row_removed` |
+| `ACT_S12_6` | 非情境區段名稱重複，或區段取名為「開頭」→ 結束碼 2 | 第 8 節 | `_duplicate_section_name`、`_section_named_preamble` |
+
+#### ACT_S13 指紋的組成（`test_fingerprint.py`／`FingerprintTests`；以 `--diff --prev` 的輸出觀察）
+
+| 案例 | 描述 → 預期結果 | 設計 | 測試 |
+|---|---|---|---|
+| `ACT_S13_1` | 同一情境新增一列、移除一列、調換兩列；在最後一個情境後面新增情境 → 其餘案例不出現在「本版差異」，指紋與「核准於」和前一版相同 | L444、L475 | `_row_added`、`_row_removed`、`_rows_swapped`、`_scenario_appended_after_last` |
+| `ACT_S13_2` | 修改情境標題、Gherkin 文字、表頭列、區段內其他文字 → 該情境全部案例列為修改，其他情境不受影響；Gherkin 區塊內的行原樣計入 | L445、L446、L459、L492 | `_title`、`_gherkin`、`_header_row`、`_other_text`、`_fenced_lines_are_verbatim` |
+| `ACT_S13_3` | 只修改一個案例的描述、預期結果、類型、行為狀態、自動化手段、資料計畫其中一欄 → 只有該案例列為修改 | L447、L492 | 六個測試，每欄一個：`_desc`、`_expected`、`_kind`、`_status`、`_automation`、`_data_plan` |
+| `ACT_S13_4` | 換行由 LF 改成 CRLF、表格欄位前後補半形空格或 Tab、區段結尾增減空白行、檔案開頭加上 BOM → 沒有任何異動；欄位文字中間多一個空白、區段中間或 Gherkin 區塊內增減空白行、把一個換行改成其他分隔字元（單獨的 CR、U+2028、U+2029、U+0085、U+000B、U+000C、U+001C、U+001D、U+001E）、欄位前後補全形空白、區段結尾加一行只含全形空白的行 → 受影響的案例或區段列為修改 | L448、L493；第 12 版 6.1 | 沒有異動：`_crlf`、`_cell_padding`、`_trailing_blank_lines`、`_bom_added`。列為修改：`_inner_space`、`_blank_line_mid_section`、`_blank_line_in_fence`、`_other_line_separators`、`_fullwidth_space`。做法見表後說明 |
+| `ACT_S13_5` | 修改「共同約定」→ 全部案例列為修改，另列 `區段修改` 一筆 | L453 | |
+| `ACT_S13_6` | 文字在兩項輸入之間搬移而拼起來相同（Gherkin 區塊與案例列之間；共同約定與情境之間）→ 相關案例仍列為修改 | L477、L495 | `_gherkin_to_row`、`_common_to_scenario` |
+| `ACT_S13_7` | 規格沒有「共同約定」區段 → 正常輸出，結束碼 0 | L494 | |
+| `ACT_S13_8` | 開頭內容被修改、新增一個非情境區段、移除一個非情境區段 → 各列一筆 `區段修改`、`區段新增`、`區段移除`；案例全部未變 | L476、L469 | `_preamble`、`_section_added`、`_section_removed` |
+
+`ACT_S13_4` 的做法（審查第 1 輪 P2-1 與區段結尾空白行的判定）：
+
+- `_other_line_separators`：fixture 有九個非情境區段，各含兩行文字，每個區段對應一個分隔字元；另有一個對照區段，以及兩個情境。v1 核准後，把九個區段各自兩行之間的 LF 換成對應的字元，再把其中一個情境的表格後文字兩行之間的 LF 換成 U+2028，commit 後執行 `--diff --prev`。斷言：九個區段各有一筆 `區段修改`（以迴圈逐一斷言，失敗訊息寫出是哪個字元；不用 `subTest`）；被改動的情境全部案例列為 `修改`；對照區段與另一個情境的案例不出現在「本版差異」。這個輸入能分辨實作有沒有用 `splitlines()`：用了的話，換字元前後切出來的行相同，不會有任何異動。
+- `_trailing_blank_lines`：在一個非最後的情境區段結尾加兩行空白行（其中一行只含半形空格與 Tab），並刪掉檔案最後的換行；斷言沒有任何異動。
+- `_blank_line_mid_section`、`_blank_line_in_fence`：分別在情境的 Gherkin 區塊與案例表之間、Gherkin 區塊內加一行空白行；斷言該情境全部案例列為 `修改`，其他情境不出現。
+- `_fullwidth_space`：一個案例的描述欄前後各補一個 U+3000，另一個情境的區段結尾加一行只含 U+3000 的行；斷言前者只有該案例列為 `修改`，後者該情境全部案例列為 `修改`，第三個情境不出現。
+- `_bom_added`：在檔案開頭加上 `EF BB BF` 三個位元組；斷言沒有任何異動。BOM 是否列為例外待使用者決定（「待使用者確認」第 3 項）；決定為「算成內容」時，這個測試改為斷言 `區段：開頭` 列為 `區段修改`、案例全部未變。
+
+#### ACT_S14 差異輸出（`test_diff.py`／`DiffTests`）
+
+| 案例 | 描述 → 預期結果 | 設計 | 測試 |
+|---|---|---|---|
+| `ACT_S14_1` | 沒有前一版 → 全部列為新增，全部 `有效`，「核准於」都是 `v1` | L469 | |
+| `ACT_S14_2` | 有前一版，新增、修改、移除、未變各一 → 異動欄正確；移除的在指紋表為 `作廢`；未變的「核准於」沿用原版本，新增與修改為新版本；摘要行的數字正確 | L469 | |
+| `ACT_S14_3` | 作廢歷史跨多版：v2 作廢的案例，在 v3、v4 的輸出仍保留作廢列 | L481 | |
+| `ACT_S14_4` | 行為狀態為「既有」的案例被修改 → 異動欄為 `修改（既有，不要求紅燈）` | L537 | |
+| `ACT_S14_5` | 唯讀：執行前後工作目錄每個檔案的路徑與內容雜湊都相同（含 `.scratch/`） | L485 | |
+| `ACT_S14_6` | 規格與前一版不符 → 正常輸出，結束碼 0 | L486 | |
+| `ACT_S14_7` | 前一版是舊格式（原話沒有版本字串）→ 正常輸出；舊版有而本版規格沒有的案例列為 `作廢`；規格自舊版核准後沒有變動時沒有任何異動，規格內容含單獨的 CR 與 U+2028 時也一樣 | L549、L557、6.6；第 12 版第 7 節 | `_legacy_prev`、`_legacy_prev_removed_case`、`_legacy_prev_special_chars_unchanged`（規格的區段文字與情境文字各含一個單獨的 CR 與一個 U+2028；舊格式紀錄的指紋由 blob 算出、本版的由檔案算出，斷言摘要行為新增 0、修改 0、移除 0、區段變動「無」） |
+| `ACT_S14_8` | 前一版是舊格式，而它的規格 blob 取不到、無法解析，或規格雜湊不等於規格 commit 中規格路徑的 blob → 結束碼 2 | L464、6.6 | `_blob_missing`、`_blob_unparsable`、`_hash_not_in_commit` |
+| `ACT_S14_9` | 前一版有「前一版」欄卻沒有「指紋表」一節 → 結束碼 2 | L558 | |
+
+#### ACT_S15 ID 規則（`test_diff.py`／`IdRuleTests`；以 `--diff --prev` 檢查）
+
+| 案例 | 描述 → 預期結果 | 設計 | 測試 |
+|---|---|---|---|
+| `ACT_S15_1` | 前一版中案例全部作廢的情境 ID 再次出現（使用沒用過的流水號）→ 結束碼 1，不輸出兩節，標 `已作廢的情境 ID 被重新使用`；同一版移除情境的一個案例並新增另一個（情境仍有有效列）→ 結束碼 0 | L482、L516 | `_retired_scenario_reused`、`_scenario_still_active` |
+| `ACT_S15_2` | 新增案例的流水號小於或等於前一版同情境用過的最大流水號（含作廢的號碼、含空號）→ 結束碼 1 並指出該 ID；最大號碼加二、同一版新增兩筆 → 結束碼 0 | L483、L517 | `_number_not_greater`、`_gap_allowed`、`_two_new_rows` |
+| `ACT_S15_3` | 新增情境的號碼小於或等於前一版最大情境號碼 → 結束碼 1；新情境底下的案例流水號從 1 開始 → 結束碼 0 | L518、L550 | `_scenario_number_not_greater`、`_new_scenario_starts_at_one` |
+| `ACT_S15_4` | 第一版（沒有前一版）→ 不套用號碼規則 | L519 | |
+| `ACT_S15_5` | 以舊格式 v1 為前一版時，號碼規則同樣適用 | L549 | `_legacy_case_number`、`_legacy_scenario_number` |
+| `ACT_S15_6` | 前一版指紋表中已作廢的案例 ID 再次出現在規格 → 結束碼 1，標 `已作廢的 ID 被重新使用` | L451、L483 | |
+
+#### ACT_S16 新格式核准紀錄的格式（`test_approval_format.py`／`ApprovalFormatTests`）
+
+| 案例 | 描述 → 預期結果 | 設計 | 測試 |
+|---|---|---|---|
+| `ACT_S16_1` | 以舊格式的核准紀錄當作目前的核准紀錄 → 結束碼 2，訊息含 `需要新格式` | L465 | |
+| `ACT_S16_2` | 有「前一版」欄卻沒有「指紋表」一節 → 結束碼 2 | L558 | |
+| `ACT_S16_3` | 指紋表同一項目兩列；狀態不是 `有效` 或 `作廢`；「核准於」不是 `v<數字>`；「核准於」大於本紀錄的版本 → 各自結束碼 2 | L478、L525 | 四個測試 |
+| `ACT_S16_4` | v2 以後缺「前一版」；缺「前一版雜湊」或值為空；「前一版雜湊」不是 40 碼十六進位 → 各自結束碼 2 | L479、L548、L525 | 三個測試 |
+| `ACT_S16_5` | 「規格 commit」不是 40 碼十六進位；「版本」不是 `v<數字>` → 各自結束碼 2 | L456 | 兩個測試 |
+| `ACT_S16_6` | 使用者原話缺少版本號；缺少規格 commit 的前 7 碼 → 失敗，分別標 `缺少版本號`、`缺少規格 commit` | L458 | 兩個測試 |
+
+#### ACT_S17 規格與指紋表的核對（`test_spec_binding.py`／`SpecBindingTests`）
+
+| 案例 | 描述 → 預期結果 | 設計 | 測試 |
+|---|---|---|---|
+| `ACT_S17_1` | 規格中有案例不在指紋表 → 失敗；標 `尚未核准的案例` | L449 | |
+| `ACT_S17_2` | 指紋表中有效的案例從規格消失 → 失敗；標 `已核准的案例被移除，尚未重新核准` | L450 | |
+| `ACT_S17_3` | 指紋表標為作廢的 ID 出現在規格（含把仍存在的案例標成作廢）→ 失敗；標 `已作廢的 ID 被重新使用` | L451、L526 | |
+| `ACT_S17_4` | 「共同約定」以外的區段在核准後被修改、多出、缺少 → 失敗；分別標 `核准後被修改`、`尚未核准的區段`、`已核准的區段被移除` | L452、L476 | 三個測試 |
+| `ACT_S17_5` | 規格與指紋表不符時，ID 對照、紅燈、完整驗收、回歸執行、只驗指定案例各自失敗 | L484 | 五個測試，每種模式一個 |
+| `ACT_S17_6` | 已 commit 的規格只改了換行形式或欄位前後空白；核准紀錄以 CRLF 儲存 → 不視為修改，`--coverage-only` 成功 | L448 | `_format_only_change`、`_crlf_record_parses_same` |
+
+#### ACT_S18 核准紀錄與規格 commit 的核對（`test_spec_binding.py`／`SpecCommitTests`）
+
+| 案例 | 描述 → 預期結果 | 設計 | 測試 |
+|---|---|---|---|
+| `ACT_S18_1` | 指紋表與目前的規格吻合，但與「規格 commit」的內容不符 → 失敗；標 `與規格 commit 的內容不符` | L455 | |
+| `ACT_S18_2` | 「規格 commit」取不到，或取得到但不是 `HEAD` 的祖先 → ID 對照、紅燈、完整驗收、回歸執行、只驗指定案例各自失敗 | L456 | `_missing_commit`、`_not_ancestor_coverage`、`_not_ancestor_red`、`_not_ancestor_run`、`_not_ancestor_regression`、`_not_ancestor_cases` |
+| `ACT_S18_3` | 規格、指紋表、「規格 commit」欄位一起改寫（commit 欄位改成不存在的 SHA），以回歸執行 → 失敗 | L457 | |
+| `ACT_S18_4` | 整合分支新增規格修訂、階段分支尚未同步 → 完整驗收失敗；以 `git merge` 同步後成功；以 cherry-pick 帶入規格內容 → 仍然失敗 | L500 | `_not_synced`、`_synced_by_merge`、`_cherry_pick` |
+| `ACT_S18_5` | 祖先關係成立的時點（由含規格 commit 的 base 分出的階段分支、模擬 squash 之後的整合分支、以 `--no-ff` 合併回主線之後）→ 祖先檢查與規格檔檢查都不造成失敗 | L499、L501、L559 | `_stage_branch`、`_after_squash`、`_after_no_ff_merge`、`_spec_in_subdirectory` |
+| `ACT_S18_6` | 在早於規格 commit 的 commit 上另建回放 commit，執行 `--red` 或完整驗收 → 失敗 | L502 | `_replay_red`、`_replay_run` |
+| `ACT_S18_7` | 啟動回放（另一個目錄檢出歷史上既有、晚於規格 commit 的 commit，腳本由外部路徑呼叫）執行 `--red` → 成功；該報告被之後的完整驗收採用 | L503、L559 | |
+
+#### ACT_S19 規格檔必須是 HEAD 已提交的內容（`test_spec_binding.py`／`SpecFileTests`）
+
+| 案例 | 描述 → 預期結果 | 設計 | 測試 |
+|---|---|---|---|
+| `ACT_S19_1` | 規格檔有未 commit 的修改（含只改欄位空白、指紋不變的修改）→ `--red`、完整驗收、回歸執行、只驗指定案例各自結束碼 1；stdout 有 `結論：不通過`，同一行含 `非正式證據` 與 `與 HEAD 不同`；不執行測試指令；不附證據區塊；不寫入 `--report` 指定的檔案（原本不存在的不建立，原本存在的內容不變） | L507、L512；第 12 版 6.3 | 四個測試，每種模式一個（`_red`、`_run`、`_regression`、`_cases`），都傳 `--report` 指向不存在的路徑，並斷言該路徑與它的上層目錄在執行後都不存在；另 `_whitespace_only_change`、`_existing_report_untouched`（`--report` 指向已存在的檔案，斷言執行前後內容的 SHA-256 相同） |
+| `ACT_S19_2` | 規格檔位於另一個 worktree，該處有未 commit 的修改 → 同上 | L508 | |
+| `ACT_S19_3` | 規格檔未被追蹤；被 git 忽略的未追蹤規格檔（內容與核准的相同）→ 失敗；標 `未追蹤` | L509 | `_untracked`、`_ignored` |
+| `ACT_S19_4` | 規格雜湊沒有對應的物件 → 結束碼 1；同一行含 `非正式證據` 與 `沒有對應的物件`；其他檢查全部成立時，這是唯一的不符項目 | L510；第 12 版第 7 節 | `_object_missing`、`_object_missing_only`，見表後說明 |
+| `ACT_S19_5` | 規格檔位於另一個 worktree，已提交且沒有修改 → 不因此失敗 | L511 | |
+
+「不執行測試指令」的斷言方式：`fake_runner` 情境加 `echo_env`，確認指定的檔案沒有被建立。「不附證據區塊」的斷言方式：stdout 不含 `ac-trace-evidence`，也不含 `## 證據區塊`。
+
+`ACT_S19_4` 的兩個測試（審查第 1 輪 P2-2；建構方式已實測，見「已查證的現況」）。兩個都用真實的 fixture repo，以 `helpers.remove_loose_object` 刪除 blob 的 loose object 檔，不用 mock：
+
+- `_object_missing`（原本的建構，保留）：只有一個規格 commit，核准後刪除它的 blob，執行 `--red`。斷言結束碼 1、`結論：不通過`、有一行同時含 `非正式證據` 與 `沒有對應的物件`、測試指令沒有執行、沒有證據區塊。這個建構下「從規格 commit 重算」也會失敗，所以輸出可以同時有別的發現；測試不斷言它們不存在。因為三項檢查各自獨立執行（Global Constraints），`沒有對應的物件` 那一行必須出現。
+- `_object_missing_only`（新增，單獨驗證第三項檢查）：
+  1. 規格 commit `A`（LF），以它核准 v1。
+  2. 把規格檔整份改成 CRLF，commit `B`。指紋與 v1 相同（`ACT_S17_6` 同樣的建構），規格 commit `A` 是 `HEAD` 的祖先。
+  3. 對照組：執行 `--run --regression`，斷言結束碼 0。這證明 fixture 在刪除物件之前，除了待測條件之外全部成立。
+  4. 刪除 `B` 的規格 blob 的 loose object。
+  5. 前提自我檢查（直接呼叫 git，不經被測腳本）：`git ls-files --error-unmatch -- <規格檔>` 結束碼 0、`git diff --quiet HEAD -- <規格檔>` 結束碼 0、`git cat-file -e <A>:<規格路徑>` 結束碼 0、`git cat-file -e <B 的 blob>` 結束碼不是 0。任何一項不符就 `fail`，訊息寫明是 fixture 的前提不成立，不是被測行為。
+  6. 再執行同一個 `--run --regression`。斷言結束碼 1、`結論：不通過`、有一行同時含 `非正式證據` 與 `沒有對應的物件`；沒有任何一行含 `未追蹤`、`與 HEAD 不同`、`與規格 commit 的內容不符`、`找不到規格 commit`、`不是 HEAD 的祖先`、`核准後被修改`；測試指令沒有執行。
+  - 拿掉第三項檢查時，第 6 步會得到結束碼 0，測試失敗。這一點在 Task 7 Step 4 實際執行確認，不只靠推論。
+
+#### ACT_S20 紅燈證據以案例指紋綁定（`test_red_fingerprint.py`／`RedFingerprintTests`）
+
+| 案例 | 描述 → 預期結果 | 設計 | 測試 |
+|---|---|---|---|
+| `ACT_S20_1` | 規格新增一列，或非情境區段變動，並重新核准之後：其餘案例只有舊紅燈報告（報告的規格雜湊與目前不同）→ 成功；證據表寫出各案例採用的紅燈報告路徑 | L444、L452、L461、L476 | `_row_added`、`_section_changed` |
+| `ACT_S20_2` | 所屬情境的 Gherkin、標題，或「共同約定」被修改並重新核准，只有舊紅燈報告 → 失敗；受影響的每個案例都標缺少紅燈證據 | L445、L446、L453、L461 | `_gherkin`、`_title`、`_common` |
+| `ACT_S20_3` | 紅燈報告的規格雜湊對應的 blob 取不到、無法依規則解析、其中沒有這個案例 → 該報告對這個案例無效，不改用目前的規格 | L461 | 三個測試 |
+| `ACT_S20_4` | 案例修改並重新核准後，把舊紅燈報告的規格雜湊改成目前規格的雜湊 → 是否採用只取決於紅燈 commit 與 `HEAD` 的關係等既有規則（紅燈 commit 是祖先時被採用）。這是設計 6.8 列為靠程序把關的情況，案例只確認行為，不宣稱能擋下 | L462 | |
+| `ACT_S20_5` | 同一個測試有兩份紅燈報告，分別對應修改前後的規格 → 採用指紋相符的那一份，證據表寫出它的路徑 | L463 | |
+| `ACT_S20_6` | 行為狀態為「既有」的案例被修改並重新核准 → 不因缺紅燈而失敗；同一個案例改標「新增」而沒有新紅燈 → 失敗 | L537 | `_existing_modified`、`_relabelled_new` |
+| `ACT_S20_7` | 被修改的案例列在「接受的例外」（延後驗證）、沒有指紋相符的紅燈證據：測試執行且通過 → 不因缺紅燈而失敗，例外與剩餘風險出現在 `## 核准例外`；測試失敗 → 失敗 | L566 | `_deferred_passes`、`_deferred_test_fails` |
+
+#### ACT_S21 只驗指定案例（`test_partial.py`／`PartialRunTests`）
+
+| 案例 | 描述 → 預期結果 | 設計 | 測試 |
+|---|---|---|---|
+| `ACT_S21_1` | 指定的案例全部通過 → 結束碼 3；標題整行為 `# 部分驗收（僅指定案例，非完整驗收）`；報告列出指定的案例 ID | L466 | |
+| `ACT_S21_2` | 未指定案例的測試沒有出現在結果 → 不標「未執行」，結束碼 3；未指定案例的測試失敗（測試指令結束碼非 0）→ 結束碼 1 | L466 | `_unselected_absent`、`_unselected_fails` |
+| `ACT_S21_3` | 指定的 ID 不在規格中；與 `--regression` 併用 → 結束碼 2 | L466 | 兩個測試 |
+| `ACT_S21_4` | 指定的案例缺紅燈證據、測試被 skip、資料來源與資料計畫不符、登記的測試沒有出現在結果 → 各自結束碼 1 | L467 | 四個測試 |
+| `ACT_S21_5` | 一個測試同時登記在指定與未指定的案例下 → 依指定案例的規則判定 | L467 | |
+| `ACT_S21_6` | 指定的案例在測試清單沒有任何一列、結果中有未登記的測試、測試清單有孤兒 ID、JUnit 缺少、JUnit 損壞、受測內容與指定 commit 不一致 → 各自結束碼 1 | L531 | 六個測試 |
+| `ACT_S21_7` | 指定的案例有核准的例外且測試被 skip → 結束碼 3；有例外但測試實際失敗 → 結束碼 1 | L532 | 兩個測試 |
+| `ACT_S21_8` | 指定案例通過時，以 `&&` 接在後面的指令不會執行；接在 `chore(verify)` commit 指令之前時，不會建立該 commit | L468、L533 | `_and_chain_stops`、`_no_verify_commit`。以 `subprocess.run(…, shell=True)` 執行 `<指令> && <後續>`，不呼叫 `bash`。指令字串只由固定文字與經 `helpers.quote_path` 引號處理的 fixture 路徑組成，不含外部輸入（被測腳本的 `--cmd` 也是以 `shell=True` 執行，`ac_trace.py` 第 408 行） |
+
+#### ACT_S22 逐版核對（`test_verify_chain.py`／`VerifyChainTests`）
+
+| 案例 | 描述 → 預期結果 | 設計 | 測試 |
+|---|---|---|---|
+| `ACT_S22_1` | v1、v2、v3 都由差異輸出產生 → 成功；標題 `# 逐版核對`；執行前後每個檔案的路徑與內容雜湊相同 | L371–L374、L485 | `_valid_chain`、`_read_only` |
+| `ACT_S22_2` | 新紀錄刪掉前一版的作廢列；把未變項目的「核准於」改成別的版本 → 失敗 | L480 | 兩個測試 |
+| `ACT_S22_3` | 最新一版只有「來源」欄與重新輸出的結果不同；列的順序不同 → 成功 | L480 | `_source_column_only`、`_rows_reordered` |
+| `ACT_S22_4` | 修改較早版本的內容（「來源」欄；刪掉作廢列後再用它產生下一版）→ 失敗；標 `前一版雜湊不符` 或指出對不上的版本 | L480、L523 | `_older_source_edited`、`_older_rewritten_then_regenerated` |
+| `ACT_S22_5` | 逐版核對通過後改寫最新一版的作廢列：`--coverage-only` 仍成功（設計 6.8 明列的限制）；再次逐版核對 → 失敗 | L524 | |
+| `ACT_S22_6` | 「前一版」指向不相鄰的版本、版本號沒有逐版加一、少給中間一版、第一份不是 `v1` → 各自失敗 | L525、L527 | 四個測試 |
+| `ACT_S22_7` | 起點：舊格式 v1 的規格雜湊指向可解析、但不是規格 commit 中規格路徑的 blob → 失敗；新格式 v1 多出作廢列，或有「核准於」不是 `v1` 的列 → 失敗 | L547 | 三個測試 |
+| `ACT_S22_8` | 舊格式 v1（原話沒有版本字串）當第一份 → 成功；新格式紀錄的原話缺版本號 → 失敗 | L557 | 兩個測試 |
+| `ACT_S22_9` | 某一版的紀錄檔不存在、規格 commit 取不到、規格 commit 中沒有「規格路徑」那個檔案 → 各自結束碼 1，stdout 第一個結論行為 `結論：不通過`，訊息含該版本號（本案例的紀錄檔不存在不適用共同約定的結束碼 2） | L556 | 三個測試 |
+| `ACT_S22_10` | 鏈中有一份有「前一版」欄卻沒有「指紋表」的紀錄 → 結束碼 2 | L558 | |
+| `ACT_S22_11` | 某一版重新使用了前一版已作廢的情境 ID → 失敗 | L374、L516 | |
+| `ACT_S22_12` | 逐版核對失敗時，接在 `chore(verify)` commit 指令之前 → 不會建立該 commit | L551 | 同 `ACT_S21_8` 的做法 |
+
+#### 設計第 7 節中不新增案例的項目
+
+| 設計 | 對應 |
+|---|---|
+| L454 前半（測試檔在 `Reviewed-SHA` 與 `HEAD` 不同 → 不失敗） | 修改後的 `ACT_S08_5` |
+| L454 後半（找不到可追溯的 `Reviewed-SHA` → 失敗） | 既有 `ACT_S08_6`，不改 |
+| L565（紅燈模式一部分測試通過或未執行 → 失敗） | 既有 `ACT_S07_2` 的三個測試。Task 3 在 `test_ACT_S07_2_one_test_passes` 補一個斷言：同一行含通過的測試識別與報告對它的標示。這是加強斷言，不新增測試；v4 已有這個行為，補上後仍通過 |
+| L541–L543、L552、L560、L561、L567（靠程序把關、以審查情境驗收） | 「送審（4.4）額外要求」與「後續銜接」的 p2 Task 11 |
+
+---
+
+### 整合者前置作業（由新開的 Claude 主 session 擔任整合者，審查第 1 輪定案；本 session 沒有寫入整合分支與紀錄分支）
+
+**放行狀態（2026-12-08 更新）：** 設計第 12 版（SHA-256 `da7f3956…`）與本計畫（含 `ACT_S18_2`、`ACT_S22_9`、`\u2028` 三處同步修正）已於 2026-12-08 經使用者對話框直接核准；Step 1–4 已完成並核定通過（規格 commit `0694e5d`，核准紀錄 `acceptance-approval-v2.md`），Step 5 併入規劃書並標記 `bdd-acceptance-plan-v4`，授權完成 p3 與 p2 至 4.6 整合驗證（於 4.7 步驟 3 合併回 main 前回報確認）。
+
+- [x] **Step 1：規格修訂與設計併入**（整合 worktree `/Users/eason/playground/workflow-int-bdd`）。兩個 commit：
+  1. `docs(bdd-acceptance): 設計 v5（以案例為核准與紅燈證據的單位）`：把使用者核准的設計版本（第 12 版，或核准時的更新版本）併入 `bdd-acceptance/bdd-acceptance-design.md`；併入前以 `shasum -a 256` 確認檔案就是核准的那一版。
+  2. `docs(bdd-acceptance): ac-trace 驗收規格 v2`：依「規格修訂內容」修改 `bdd-acceptance/tools/acceptance-spec.md`。
+- [x] **Step 2：送核前的機械檢查**：執行「核准前檢查」第 6 點的指令，三項都符合才繼續。另執行 v4 的 ID 對照確認解析得動：
+  ```bash
+  PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py --coverage-only \
+    --spec bdd-acceptance/tools/acceptance-spec.md --approval $R/acceptance-approval-v1.md \
+    --manifest bdd-acceptance/tools/test-manifest.md --tests bdd-acceptance/tools/tests
+  ```
+  預期結束碼 1，輸出含 `規格雜湊不符`，並且每個 `ACT_S12` 以後的案例各有一行 `缺少測試`；不得出現「案例 ID 重複」或其他格式錯誤。
+- [x] **Step 3：請使用者核准**。提供：`git diff 99fec75 <規格 commit> -- bdd-acceptance/tools/acceptance-spec.md`、「核准前檢查」第 4 點的例外清單、第 3 點保留不改的案例與解讀。原話須包含 `v2` 與規格 commit 的前 7 碼（設計 6.2）。使用者不接受某個例外時停下來，不自行改列為其他處理。
+- [x] **Step 4：寫 `$R/acceptance-approval-v2.md`**（不含「本版差異」與「指紋表」）：九個欄位照設計 6.2；「前一版雜湊」為 `git hash-object $R/acceptance-approval-v1.md` 的輸出；「核准範圍」先依 `git diff` 寫摘要；「接受的例外」填使用者接受的項目。再以 Step 2 的指令改用 v2 紀錄執行一次，預期輸出不含 `規格雜湊不符`。commit 並推送紀錄分支。
+- [x] **Step 5：規劃書修訂**：把本計畫併入 `$R/plan.md`（新增 p3、「檔案格式契約」待 p3 完成後更新的註記、結束碼加 `3`），經使用者核准後 commit，打 tag `bdd-acceptance-plan-v4` 並推送。
+- [ ] **Step 6：打 base tag 並建立階段分支**（使用者放行實作之後）：`git tag bdd-acceptance-base-v3`（規格 commit 之後的整合分支頂端），推送；依草案 4.3 建立 `feat/bdd-acceptance-p3-per-case` 與 worktree。
+- [ ] **Step 7：派 Task 1**。
+
+---
+
+### 階段 p3：per-case
+
+所有執行 Python 的步驟都帶 `PYTHONDONTWRITEBYTECODE=1`。「跑單一測試檔」的指令格式：
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s bdd-acceptance/tools/tests -p '<檔名>'
+```
+
+#### Task 1：測試輔助程式擴充
+
+**Files:**
+- Modify: `bdd-acceptance/tools/tests/helpers.py`
+
+**Interfaces:**
+- Consumes：規劃書「測試基礎設施介面」的既有名稱（都不改名、不改既有參數的意義）。
+- Produces：
+  - `RECORD_FORMAT_DEFAULT = "legacy"`（Task 6 改為 `"table"`）。
+  - `FixtureProject.__init__(self, tc, cases, manifest, exceptions=(), dir_name="proj", record_format=None, scenarios=None, sections=(), common="- fixture 共同約定", spec_rel="spec.md")`
+    - `record_format`：`"legacy"`、`"table"` 或 `None`（用 `RECORD_FORMAT_DEFAULT`）。
+    - `scenarios: dict[str, dict]`：鍵為情境 ID（例如 `INV_S01`），值可含 `title: str`、`gherkin: list[str]`、`extra: str`（案例表之後的文字）。沒給的用預設內容。
+    - `sections: list[tuple[str, str]]`：非情境區段（名稱、內文），依序放在情境之前。
+    - `common`：「共同約定」的內文；空字串表示不產生這個區段。
+    - `spec_rel`：規格檔在 fixture repo 內的相對路徑；`ac()` 的 `--spec` 預設值跟著它。
+  - `_spec_text` 產生的規格：`# 驗收規格：fixture`、`- ID 前綴：<PREFIX>`、（共同約定）、（非情境區段）、每個情境一個 `## <情境 ID> <標題>` 區段，內含 gherkin 區塊、表頭、分隔列與案例列。情境 ID 由案例 ID 推得。
+  - `FixtureProject.rewrite_spec(self, old: str, new: str) -> None`：把規格中恰好出現一次的 `old` 換成 `new` 並寫回（不 commit）；出現次數不是 1 時 `tc.fail`。讀寫都以位元組進行（`read_bytes().decode("utf-8")`、既有的 `write`），不轉換換行，`old`、`new` 可以含 CR、U+2028 等字元。
+  - `FixtureProject.write_spec_bytes(self, data: bytes) -> None`：以位元組覆寫規格檔（不 commit），供整份改成 CRLF、加上 BOM 的測試使用。
+  - `FixtureProject.remove_loose_object(self, sha: str) -> None`：刪除 fixture repo 的 `.git/objects/<前 2 碼>/<其餘>`；檔案不存在時 `tc.fail`（物件已被打包或 SHA 有誤，fixture 的前提不成立）。
+  - `FixtureProject.approve(self, record_version, exceptions, record_format=None, prev="auto", file_name=None, **overrides) -> Path`
+    - `legacy`：行為與現在相同。
+    - `table`：另寫「前一版」「前一版雜湊」（`record_version` 的數字大於 1 時；`prev="auto"` 取同目錄的 `approval-v<N-1>.md`，也可傳路徑或 `None`）；`user_quote` 預設為 `「核准 <版本>，規格 commit <前 7 碼>」`；在「接受的例外」之後附上 `self.diff(prev)` 的 stdout。`self.diff` 結束碼不是 0 時 `tc.fail("差異輸出不可用（結束碼 %d）：…")`。
+    - `overrides` 新增鍵 `prev_version`、`prev_hash`；`file_name` 指定檔名（預設 `approval-<record_version>.md`）。
+  - `FixtureProject.diff(self, prev=None, *extra) -> CompletedProcess`：經 `run_cli` 執行 `--diff --spec <spec_rel> [--prev <prev>]`。
+  - `FixtureProject.verify_chain(self, *records) -> CompletedProcess`：經 `run_cli` 執行 `--verify-chain <records…>`，工作目錄為 fixture repo。
+  - `tree_digest(root) -> dict[str, str]`：走訪 `root` 下 `.git` 以外的全部檔案（含被忽略的路徑），回傳相對路徑到內容 SHA-256 的對照。
+  - `parse_diff_rows(stdout) -> list[dict]`、`parse_table_rows(stdout_or_text) -> dict[str, dict]`：解析「本版差異」與「指紋表」兩節的表格（鍵為表頭文字；後者以項目為鍵），供斷言使用。
+  - `edit_record(path, old: str, new: str) -> None`：同 `rewrite_spec` 的規則，對核准紀錄檔操作。
+
+- [ ] **Step 1：修改 `helpers.py`**，介面如上。
+- [ ] **Step 2：確認既有測試不受影響**。執行驗證指令 1（完整測試）。預期：`Ran 89 tests`、`OK`。這一步證明新的規格 fixture（含情境標題與 Gherkin）v4 照樣解析，而且預設仍是舊格式紀錄。
+- [ ] **Step 3：確認 `table` 格式在 v4 上的失敗型態**。在 `.scratch/` 寫一個暫時的測試（不 commit），以 `record_format="table"` 建立 `FixtureProject`。預期：1 個 FAIL、0 個 ERROR，訊息含「差異輸出不可用」。確認後刪除暫時的測試。
+- [ ] **Step 4：commit**（`test(bdd-acceptance-p3): 測試輔助程式支援情境區段與新格式核准紀錄`）並推送；更新 `$R/handoff-p3.md`。
+
+#### Task 2：`ACT_S12`–`ACT_S15` 的測試
+
+**Files:**
+- Create: `bdd-acceptance/tools/tests/test_spec_sections.py`、`test_fingerprint.py`、`test_diff.py`
+- Modify: `bdd-acceptance/tools/test-manifest.md`（只新增列）
+
+**Interfaces:**
+- Consumes：Task 1 的全部名稱；Global Constraints 的固定字串。
+- Produces：「規格修訂內容」表中 `ACT_S12`–`ACT_S15` 的測試類別與方法。每個新測試檔的 `make()` 都明確傳 `record_format="table"`。
+
+- [ ] **Step 1：寫 `test_spec_sections.py`**。格式錯誤的測試：先建立合法的 fixture，再以 `rewrite_spec` 弄壞、commit，執行 `--coverage-only`，斷言結束碼 2、stderr 沒有 `Traceback`。
+- [ ] **Step 2：寫 `test_fingerprint.py`**。共同做法：v1 以 `approve("v1", [])` 產生；修改規格並 commit；呼叫 `fx.diff(prev=<v1>)`；以 `parse_diff_rows`、`parse_table_rows` 斷言異動欄，以及未變項目的指紋與「核准於」和 v1 的指紋表相同。每個測試都要同時斷言「該變的變了」與「不該變的沒變」。`ACT_S13_4` 的九個測試照「規格修訂內容」表後的做法寫；含特殊字元的內容以 `\u2028` 這類跳脫寫法寫在測試原始碼裡，不直接貼入該字元。
+- [ ] **Step 3：寫 `test_diff.py`**（`DiffTests`、`IdRuleTests`）。`ACT_S14_5` 以 `tree_digest` 在執行前後各取一次比較。`ACT_S14_8` 的 blob 取不到：舊格式紀錄的「規格雜湊」改成不存在的 40 碼值、「規格 commit」維持有效。ID 規則的測試斷言結束碼 1、`result_of(proc) == "結論：不通過"`、同一行含該 ID 與標記、stdout 不含 `## 指紋表`。
+- [ ] **Step 4：登記測試清單**，並執行三個測試檔。預期：每個測試都是 FAIL，0 個 ERROR，0 個通過。有測試通過代表斷言沒有檢查到新行為，要修正。
+- [ ] **Step 5：commit**（`test(bdd-acceptance-p3): S12–S15 測試`）並推送；更新交接紀錄。
+
+#### Task 3：`ACT_S16`–`ACT_S19` 的測試，以及既有測試的修改
+
+**Files:**
+- Create: `bdd-acceptance/tools/tests/test_approval_format.py`、`test_spec_binding.py`
+- Modify: `bdd-acceptance/tools/tests/test_coverage.py`、`test_red_binding.py`、`test_run_source.py`、`test_red.py`、`bdd-acceptance/tools/test-manifest.md`
+
+**Interfaces:**
+- Consumes：Task 1 的全部名稱。
+- Produces：`ACT_S16`–`ACT_S19` 的測試；下列既有測試的新內容（名稱、測試清單的登記都不變）。
+
+- [ ] **Step 1：寫 `test_approval_format.py`**。以 `edit_record` 改寫產生好的紀錄，或以 `approve` 的 `overrides` 省略欄位。
+- [ ] **Step 2：寫 `test_spec_binding.py`**（`SpecBindingTests`、`SpecCommitTests`、`SpecFileTests`）。`ACT_S18_1` 的建構：修改規格並 commit 後，以 `approve("v1", [], spec_commit=<修改前的 SHA>)` 產生紀錄（指紋表取自目前的規格，commit 欄位指向舊內容）。`ACT_S18_4` 在 fixture repo 內另建 `integration` 與階段分支。`ACT_S19_2`、`ACT_S19_5` 以 `git worktree add` 建立第二個 worktree（放在 fixture 的暫存目錄內）。`ACT_S19_1` 的 `--report` 斷言與 `ACT_S19_4` 的兩個測試照「規格修訂內容」表後的做法寫；`_object_missing_only` 的第 5 步（前提自我檢查）不得省略。
+- [ ] **Step 3：修改既有測試**（都不傳 `record_format`，在紅燈 commit 上使用舊格式）：
+
+  | 測試 | 修改 |
+  |---|---|
+  | `test_ACT_S02_4_spec_changed_after_approval` | 改為以 `rewrite_spec` 修改 `INV_S01_1` 的預期結果並 commit；斷言結束碼 1、`結論：不通過`、同一行含 `INV_S01_1` 與 `核准後被修改`，而且沒有任何一行同時含 `INV_S01_2` 與 `核准後被修改` |
+  | `test_ACT_S08_5_integration_test_file_changed` | 斷言結束碼 0、`結論：通過`；報告含 `git diff --stat` 的輸出（含 `<測試檔路徑> |` 一行）以及 `Reviewed-SHA` 的完整 SHA |
+  | `test_ACT_S08_2_red_spec_hash_differs` | 改為以 `rewrite_spec` 只修改 `INV_S01_1` 那一列；斷言不變，`AC-ASSERT` 註解改寫為指紋的說法 |
+  | `test_ACT_S04_3_execution_info_in_report` | `approve("v1", [], version="r-ac7")` 改為先 `approve("v1", [])`、再 `approve("v2", [], file_name="approval-a.md")`（新格式的 v2 需要前一版；舊格式下多寫一份 v1 不影響結果）。原測試的三項檢查都保留：預期值仍從核准紀錄檔的「版本」欄讀出，並斷言它等於 `v2`；斷言報告中同一行含「核准紀錄版本」與這個值；斷言核准紀錄的檔名不含這個值 |
+  | `test_ACT_S07_2_one_test_passes` | 補斷言：同一行含通過的測試識別與報告對它的標示（先讀 `judge_red` 的輸出文字再寫斷言） |
+
+  `ACT_S02_4` 的七個缺欄位測試、`test_ACT_S08_2_no_red_report` 不改。
+
+  其他會修改規格或重新核准的既有測試（2026-12-07 以 grep 盤點），預期不需要修改，Task 6 改用新格式紀錄後再確認：
+  - `test_ACT_S05_9_spec_modified_after_approval`（`test_run_matching.py:168`）：在規格最後追加一行文字並 commit，只斷言結束碼 1 與 `結論：不通過`。追加的文字落在最後一個情境區段內，指紋改變，斷言仍成立。
+  - `test_ACT_S09_3_exception_revoked_in_new_version`（`test_exceptions.py:50`）：規格不變、重新核准為 v2；新格式下 v2 的差異為空。
+  - `test_ACT_S02_1_crlf_inputs_parse_same`（`test_coverage.py:49`）：規格轉成 CRLF 後重新核准。
+  - `test_red.py:60、68`：斷言紅燈報告含規格雜湊，報告格式不變。
+
+  沒有任何測試比對 `規格雜湊不符` 這個字串（只出現在 `ac_trace.py` 第 277、1132 行）。Task 6 之後若這些測試需要修改，逐一記入交接紀錄，並列入送審額外要求第 4 項。
+- [ ] **Step 4：執行**兩個新測試檔與四個修改過的測試檔。預期：新測試全部 FAIL、0 個 ERROR；既有測試只有 `test_ACT_S02_4_spec_changed_after_approval` 與 `test_ACT_S08_5_integration_test_file_changed` 兩個 FAIL，其餘通過。
+- [ ] **Step 5：commit**（`test(bdd-acceptance-p3): S16–S19 測試與既有測試調整`）並推送；更新交接紀錄。
+
+#### Task 4：`ACT_S20`–`ACT_S22` 的測試、斷言對照表、紅燈
+
+**Files:**
+- Create: `bdd-acceptance/tools/tests/test_red_fingerprint.py`、`test_partial.py`、`test_verify_chain.py`；`$R/assert-map-p3.md`（寫檔，不 commit，由整合者 commit）
+- Modify: `bdd-acceptance/tools/test-manifest.md`
+
+**Interfaces:**
+- Consumes：Task 1 的全部名稱；`helpers.stage_with_red`、`run_full`、`rewrite_evidence`。
+- Produces：紅燈 commit `T`；`$R/red-p3.md`；`$R/unittest-at-T-p3.txt`。
+
+- [ ] **Step 1：寫三個測試檔**。`ACT_S20_3` 的三種情況以 `rewrite_evidence` 改寫證據區塊的 `spec_hash`：不存在的值；指向一個非規格內容的 blob（以 `git hash-object -w` 寫入一段純文字）；指向一份沒有該案例的舊規格 blob。`ACT_S22` 的鏈以連續的 `approve("v1")`、`approve("v2")`、`approve("v3")` 建立，每一版之前各有一次規格修改與 commit。
+- [ ] **Step 2：登記測試清單**，執行三個測試檔。預期：全部 FAIL、0 個 ERROR。
+- [ ] **Step 3：寫 `$R/assert-map-p3.md`**：`ACT_S12`–`ACT_S22` 每個案例、以及三個被修改的既有案例，逐一列出預期結果的每個子項對應到哪個測試的哪一行斷言。
+- [ ] **Step 4：停下來，交整合者閘門**。整合者核對斷言對照表（比照 p1 的 `gate-p1-r*.md`），不符的項目交新的 subagent 修正。閘門通過前不得進行 Step 5。
+- [ ] **Step 5：定紅燈 commit `T`**（閘門通過後）：commit（`test(bdd-acceptance-p3): S20–S22 測試與測試清單`）並推送，記下 SHA。確認腳本仍是 v4：
+  ```bash
+  git diff --quiet bdd-acceptance-base-v3 HEAD -- bdd-acceptance/tools/ac_trace.py bdd-acceptance/tools/junit_runner.py && echo 腳本未變
+  ```
+  預期輸出 `腳本未變`。
+- [ ] **Step 6：留紅燈**（工作目錄必須乾淨）。`<IDS>` 為 `ACT_S12`–`ACT_S22` 的全部案例 ID 加上 `ACT_S08_5`；不含 `ACT_S02_4`、`ACT_S08_2`，以及使用者沒有接受例外而另行處理的案例。
+  ```bash
+  export PYTHONDONTWRITEBYTECODE=1
+  python3 -m unittest discover bdd-acceptance/tools/tests > $R/unittest-at-T-p3.txt 2>&1; echo "exit=$?" >> $R/unittest-at-T-p3.txt
+  python3 bdd-acceptance/tools/ac_trace.py --red <IDS> \
+    --spec bdd-acceptance/tools/acceptance-spec.md --approval $R/acceptance-approval-v2.md \
+    --manifest bdd-acceptance/tools/test-manifest.md --tests bdd-acceptance/tools/tests \
+    --cmd "python3 bdd-acceptance/tools/junit_runner.py --out {junit_dir} bdd-acceptance/tools/tests" \
+    --report $R/red-p3.md
+  ```
+  預期：`--red` 結束碼 0、`結論：通過`、執行型態 `當時執行`。`unittest-at-T-p3.txt` 中，既有 89 個測試只有 Task 3 Step 4 列的兩個失敗。`--red` 不通過時停下來回報，不得調整測試清單或測試指令的範圍來讓它通過。
+- [ ] **Step 7：更新交接紀錄**（`T` 的 SHA、`<IDS>` 的完整清單、兩個輸出檔的路徑）。
+
+#### Task 5：區段解析、指紋、差異輸出、ID 規則
+
+**Files:**
+- Modify: `bdd-acceptance/tools/ac_trace.py`
+
+**Interfaces:**
+- Consumes：既有的 `read_text`、`table_cells`、`clean`、`git_out`、`_git`、`UsageError`、`Finding`。
+- Produces：
+  - `@dataclass Section`：`name: str`、`kind: str`（`"preamble"`、`"common"`、`"plain"`、`"scenario"`）、`scenario_id: str | None`、`lines: list`（正規化後；表格列為 `list[str]`，其他為 `str`）。
+  - `Spec` 新增 `sections: list[Section]`；`Case` 新增 `scenario: str`、`cells: tuple`。
+  - `decode_spec(data: bytes, what: str) -> str`：規格內容唯一的解碼入口（`utf-8-sig`）；無法解碼時丟 `UsageError`。
+  - `spec_lines(text: str) -> list[str]`：規格內容唯一的切行入口，`text.replace("\r\n", "\n").split("\n")`。
+  - `spec_cells(line: str) -> list[str] | None`：規格內容的表格列判定與欄位清單（Global Constraints「指紋定義」第 2 項）；不是表格列時回傳 `None`。現行的 `table_cells` 保留給其他檔案使用，不修改。
+  - `read_spec_blob(repo: Path, blob: str) -> str | None`：以 `subprocess.run(["git", "cat-file", "blob", blob], capture_output=True)`（不傳 `text=True`）取得位元組，交給 `decode_spec`；取不到時回傳 `None`。
+  - `parse_spec_text(text: str, what: str) -> Spec`；`parse_spec(path)` 改為 `read_bytes()` 後經 `decode_spec` 再呼叫它。格式錯誤丟 `UsageError`。函式內不得出現 `splitlines()` 或不帶參數的 `strip()`。
+  - `common_for(spec: Spec, case_id: str) -> list`
+  - `fingerprints(spec: Spec) -> dict[str, str]`：鍵為案例 ID 與 `區段：<名稱>`。
+  - `@dataclass TableRow`：`fingerprint: str`、`status: str`、`approved_in: str`。
+  - `table_from_legacy(repo: Path, approval: Approval) -> dict[str, TableRow]`（設計 6.6；不符時丟 `UsageError`）。blob 內容經 `read_spec_blob` 取得。
+  - `@dataclass DiffResult`：`rows: list[tuple[str, str, str]]`（異動、項目、說明）、`table: dict[str, TableRow]`、`violations: list[Finding]`、`version: str`、`summary: str`。
+  - `id_rule_violations(spec: Spec, prev_table: dict) -> list[Finding]`
+  - `compute_diff(spec: Spec, prev_table: dict | None, prev_version: str | None) -> DiffResult`
+  - `render_diff(result: DiffResult) -> str`
+  - `parse_approval` 新增讀取 `prev_version`、`prev_hash`、`table: dict | None`、`diff_rows: list | None`、`legacy: bool`；本 Task 只供 `--prev` 使用，尚不改變目前核准紀錄的判定。
+  - `build_parser`、`run`：加入 `--diff`、`--prev`；`--approval`、`--manifest`、`--tests` 改為只在需要的模式必填（缺少時 `UsageError`）。
+
+- [ ] **Step 1：執行** `test_spec_sections.py`、`test_fingerprint.py`、`test_diff.py`，確認仍全部失敗。
+- [ ] **Step 2：實作區段解析與指紋**（Global Constraints「指紋定義」）。正規化只做清單上的四項；是否多做由 `ACT_S13_4` 的 `_other_line_separators`、`_fullwidth_space`、`_blank_line_mid_section`、`_blank_line_in_fence` 與 `ACT_S14_7` 的 `_legacy_prev_special_chars_unchanged` 驗證。
+- [ ] **Step 3：實作 `--diff`**，含舊格式前一版的換算與 ID 規則。
+- [ ] **Step 4：執行** `test_fingerprint.py`、`test_diff.py`。預期：全部通過。`test_spec_sections.py` 預期全部通過（格式錯誤由 `parse_spec` 丟出，不依賴後面的 Task）；若其中有測試因目前的核准紀錄判定尚未實作而失敗，記入交接紀錄，留到 Task 6。
+- [ ] **Step 5：執行驗證指令 1**。預期：既有 89 個測試的結果與紅燈 commit 相同（兩個失敗），其餘新測試檔仍失敗。
+- [ ] **Step 6：提早核對實際規格的差異**（唯讀）：
+  ```bash
+  PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py --diff \
+    --spec bdd-acceptance/tools/acceptance-spec.md --prev $R/acceptance-approval-v1.md
+  ```
+  預期：`修改` 只有 `ACT_S02_4`、`ACT_S08_2`、`ACT_S08_5`；`新增` 只有 `ACT_S12` 以後的案例；`區段修改` 只有 `區段：開頭` 與 `區段：案例展開檢查清單`；沒有 `移除`。多出任何一筆就停下來回報整合者，不繼續後面的 Task。
+- [ ] **Step 7：commit**（`feat(bdd-acceptance-p3): 區段解析、案例指紋與差異輸出`）並推送；更新交接紀錄。
+
+#### Task 6：新格式核准紀錄與所有模式的核對
+
+**Files:**
+- Modify: `bdd-acceptance/tools/ac_trace.py`、`bdd-acceptance/tools/tests/helpers.py`（只改 `RECORD_FORMAT_DEFAULT`）
+
+**Interfaces:**
+- Consumes：Task 5 的 `fingerprints`、`parse_spec_text`、`TableRow`、`parse_approval` 的新欄位。
+- Produces：
+  - `parse_approval`：目前的核准紀錄是舊格式時丟 `UsageError`（訊息含 `需要新格式`）；新格式的格式檢查（設計 6.2、Global Constraints「版本欄」）。函式加參數 `role: str`（`"current"`、`"prev"`、`"chain"`），舊格式只在 `"prev"` 與 `"chain"` 的第一份被接受。
+  - `spec_repo(spec_path: Path) -> Path`：規格檔所在 repo 的 toplevel。
+  - `approval_findings(ctx: Context) -> list[Finding]`：規格與指紋表的核對（設計 6.3 的表）、從規格 commit 重算、祖先關係、使用者原話。所有模式在產生報告前呼叫。規格 commit 的規格內容以 `git rev-parse <規格 commit>:<規格路徑>` 取得 blob 雜湊後經 `read_spec_blob` 讀出，不用 `git show` 的文字輸出。
+  - `Context` 新增 `spec_repo: Path`、`fingerprints: dict[str, str]`。
+  - 移除 `spec-hash-mismatch` 的兩處判定（`coverage_findings` 與 `run`）。
+
+- [ ] **Step 1：執行** `test_approval_format.py`、`test_spec_binding.py`，確認失敗。
+- [ ] **Step 2：實作** `parse_approval` 的新格式與 `approval_findings`，接進 `--coverage-only`、`--red`、`--run`、`--run --regression`。
+- [ ] **Step 3：把 `helpers.RECORD_FORMAT_DEFAULT` 改為 `"table"`**。從這裡開始，既有測試也使用新格式紀錄。
+- [ ] **Step 4：執行** `test_approval_format.py`、`test_spec_binding.py` 的 `SpecBindingTests`、`SpecCommitTests`，以及 `test_coverage.py`。預期：全部通過，但 `ACT_S17_5`、`ACT_S18_2` 中用到 `--cases` 的測試留到 Task 8，`ACT_S18_7` 留到 Task 7。
+- [ ] **Step 5：執行驗證指令 1**。預期失敗的只有：`SpecFileTests`、`test_red_fingerprint.py`、`test_partial.py`、`test_verify_chain.py`、`test_ACT_S08_5_*`，以及 Step 4 列出留到後面的測試。其他既有測試失敗時，先確認是不是測試依賴舊格式的行為，逐一記入交接紀錄後修正；不得為了通過而削弱斷言。
+- [ ] **Step 6：commit**（`feat(bdd-acceptance-p3): 新格式核准紀錄與指紋表核對`）並推送；更新交接紀錄。
+
+#### Task 7：規格檔三項檢查、紅燈證據的指紋綁定、跨階段測試檔差異
+
+**Files:**
+- Modify: `bdd-acceptance/tools/ac_trace.py`
+
+**Interfaces:**
+- Consumes：Task 6 的 `Context.spec_repo`、`Context.fingerprints`、`approval_findings`。
+- Produces：
+  - `spec_file_findings(spec_path: Path, spec_hash: str) -> list[Finding]`：三項檢查（設計 6.3 的指令），各自獨立執行，每一項不符各回傳一筆。有發現時，`run` 依 Global Constraints「規格檔檢查不符時的輸出」處理：不呼叫 `execute`；stdout 輸出失敗診斷；不附證據區塊；略過寫入 `--report` 的那一段（不建立檔案與上層目錄）；回傳 1。
+  - `fingerprint_at_blob(repo: Path, blob: str, case_id: str) -> str | None`：以 Task 5 的 `read_spec_blob` 讀 blob、`parse_spec_text` 解析、回傳該案例的指紋；取不到、無法解析、沒有該案例時回傳 `None`。同一個 blob 只解析一次。
+  - `bind_red_evidence`：把 `d.get("spec_hash") == approved` 換成 `fingerprint_at_blob(ctx.spec_repo, d.get("spec_hash"), cid) == ctx.fingerprints[cid]`。
+  - `_trace_red`：第 632–645 行（base-v3 的行號）的拒絕改為在說明中列出 `git diff --stat <Reviewed-SHA> HEAD -- <測試原始檔>`，不產生 Finding。
+
+- [ ] **Step 1：執行** `SpecFileTests`、`test_red_fingerprint.py`、`test_red_binding.py`，確認失敗的範圍符合預期。
+- [ ] **Step 2：實作** 三項檢查、指紋綁定、`_trace_red` 的修改。
+- [ ] **Step 3：執行** `test_spec_binding.py`、`test_red_fingerprint.py`、`test_red_binding.py`、`test_exceptions.py`。預期：全部通過（用到 `--cases` 的測試除外）。
+- [ ] **Step 4：確認 `ACT_S19_4` 的測試真的驗到第三項檢查**（審查第 1 輪 P2-2；在 commit 之前做，暫時的修改不得 commit）：
+  1. 暫時讓 `spec_file_findings` 略過第三項（`git cat-file -e`）的檢查，其他不動。
+  2. 執行這兩個測試，輸出存檔：
+     ```bash
+     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s bdd-acceptance/tools/tests -p 'test_spec_binding.py' \
+       -k test_ACT_S19_4 > $R/mutation-s19-4-p3.txt 2>&1; echo "exit=$?" >> $R/mutation-s19-4-p3.txt
+     ```
+     預期：`_object_missing` 與 `_object_missing_only` 兩個都是 FAIL、0 個 ERROR。`_object_missing_only` 的失敗訊息應顯示結束碼是 0 而不是 1；`_object_missing` 的失敗訊息應顯示找不到含 `沒有對應的物件` 的那一行。
+  3. 還原暫時的修改，重跑同一個指令（輸出不存檔），預期兩個都通過。
+  4. 有任何一個測試在第 2 步通過：測試沒有驗到這項檢查，停下來修正測試，不得繼續。
+  5. `$R/mutation-s19-4-p3.txt` 寫檔、不 commit，由整合者 commit；交接紀錄記下檔案路徑與第 2、3 步的結果。
+- [ ] **Step 5：執行驗證指令 1**。預期失敗的只有 `test_partial.py`、`test_verify_chain.py` 與其他用到 `--cases` 的測試。
+- [ ] **Step 6：commit**（`feat(bdd-acceptance-p3): 規格檔檢查與以指紋綁定紅燈證據`）並推送；commit 前確認 `git status --porcelain` 只列出 `bdd-acceptance/tools/ac_trace.py`，而且 Step 4 的暫時修改已經還原（重跑 `-k test_ACT_S19_4` 兩個都通過）。更新交接紀錄。
+
+#### Task 8：只驗指定案例、逐版核對
+
+**Files:**
+- Modify: `bdd-acceptance/tools/ac_trace.py`
+
+**Interfaces:**
+- Consumes：Task 5 的 `compute_diff`、`table_from_legacy`、`id_rule_violations`；Task 6 的 `parse_approval(role=…)`。
+- Produces：
+  - `--run --cases ID [ID ...]`：`judge_run`、`case_views`、`bind_red_evidence` 只處理指定的案例；未指定案例的測試不列入判定；其餘檢查（`approval_findings`、`spec_file_findings`、執行完整性、測試指令結束碼、JUnit）不變。報告模式 `"partial"`，標題 `# 部分驗收（僅指定案例，非完整驗收）`，執行資訊列出指定的案例 ID。`run` 的回傳值：有致命發現為 1，否則 3。
+  - `verify_chain(paths: list[Path], repo: Path) -> list[Finding]`（設計 6.8 的三件事與第 1 版的核對）。
+  - `render_chain_report(paths, findings) -> str`：標題 `# 逐版核對`、`結論：` 行、每一版一行。
+
+- [ ] **Step 1：執行** `test_partial.py`、`test_verify_chain.py`，確認失敗。
+- [ ] **Step 2：實作 `--cases`**。
+- [ ] **Step 3：實作 `--verify-chain`**。比對「本版差異」與「指紋表」時以項目為鍵，不比「來源」欄與列的順序。
+- [ ] **Step 4：執行驗證指令 1**。預期：`OK`，執行後 `git status --porcelain --untracked-files=all` 為空。
+- [ ] **Step 5：commit**（`feat(bdd-acceptance-p3): 只驗指定案例與逐版核對`）並推送；更新交接紀錄，回報分支頂端 SHA。
+
+#### Task 9（整合者）：補齊 v2 核准紀錄、逐版核對、完整驗收
+
+對應設計第 7 節啟動順序第 4–6 步。在階段 worktree 執行。
+
+- [ ] **Step 1：產生兩節**：
+  ```bash
+  PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py --diff \
+    --spec bdd-acceptance/tools/acceptance-spec.md --prev $R/acceptance-approval-v1.md
+  ```
+  把 stdout 原樣接在 `$R/acceptance-approval-v2.md` 的「接受的例外」之後；填「來源」欄；「核准範圍」改成摘要行的內容。版本、規格 commit、原話不改。
+- [ ] **Step 2：與核准時的 `git diff` 核對，並請使用者過目**。清單必須符合 Task 5 Step 6 的預期。列出使用者沒有核准過的變動時停下來，不送審、不自行解釋（設計 L561）。
+- [ ] **Step 3：commit 並推送紀錄分支**，再執行驗證指令 5（逐版核對）。預期結束碼 0。
+- [ ] **Step 4：執行驗證指令 1、2、3**。驗證指令 2 預期結束碼 0，並確認報告：未變的 50 個案例採用 `red-p1-replay.md`（經 `Phase`／`Reviewed-SHA` 追溯，並列出 `Reviewed-SHA` 到 `HEAD` 之間測試檔的差異範圍）；`ACT_S12` 以後的案例與 `ACT_S08_5` 採用 `red-p3.md`；`ACT_S02_4`、`ACT_S08_2` 出現在 `## 核准例外` 並附剩餘風險，而且它們的 10 個測試在證據表中都是通過（不是未執行或 skip）。
+- [ ] **Step 5：依規劃書與 git-branch-workflow skill 第 5 節送 Codex 審查**（4.4），附「送審額外要求」。
+
+#### p3 完成條件
+
+- `git diff bdd-acceptance-base-v3..HEAD --stat` 只包含 `bdd-acceptance/tools/ac_trace.py`、`bdd-acceptance/tools/test-manifest.md`、`bdd-acceptance/tools/tests/` 下的檔案。
+- 設計第 7 節的四個成功條件成立（Task 9 Step 2、Step 4 的結果）。
+- 驗證指令 1、2、3、5 全部通過；Codex 審查結論為通過，且受審 SHA 等於準備合併的 SHA。
+
+---
+
+### 驗證指令（規劃書同名章節的修訂）
+
+1. 不變：`PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests`，預期 `OK`，執行後工作目錄乾淨。
+2. 自我完整驗收改為：`--approval $R/acceptance-approval-v2.md`、`--red-evidence $R/red-p1-replay.md $R/red-p3.md`、`--report $R/acceptance-run-<標記>.md`（`<標記>`：`p3`、`int-p3`）。預期結束碼 0。
+3. 不變：`bash git-branch-workflow/sim-v0.6.sh`。
+4. 不變（p2 整合後才加）：`template-check.py`。
+5. 新增，逐版核對（先確認輸入檔就是紀錄分支上已提交的版本，設計 6.8 審查項目第 6 項的 (a)）：
+   ```bash
+   git -C /Users/eason/playground/workflow-records ls-files --error-unmatch -- \
+       bdd-acceptance/acceptance-approval-v1.md bdd-acceptance/acceptance-approval-v2.md \
+     && git -C /Users/eason/playground/workflow-records diff --quiet HEAD -- \
+       bdd-acceptance/acceptance-approval-v1.md bdd-acceptance/acceptance-approval-v2.md \
+     && PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py --verify-chain \
+       $R/acceptance-approval-v1.md $R/acceptance-approval-v2.md
+   ```
+   預期結束碼 0。
+
+4.6、4.7 的 `<驗證指令>` = 1 && 2 && 3 && 5（p2 整合後再 && 4）。`--regression` 與 `--cases` 都不得用在 4.6、4.7。
+
+### 送審（4.4）額外要求
+
+在規劃書既有的要求之外，請審查者逐項確認（設計 6.8 新增的六項，加上使用者 2026-12-07 的要求）：
+
+1. 核准紀錄 v2 已執行逐版核對並通過；輸入是紀錄目錄中從 v1 起的全部版本。
+2. 區段變動（開頭、案例展開檢查清單）沒有帶入會改變案例判定的規則。
+3. 驗證指令沒有使用 `--cases`，也沒有改寫結束碼的包裝；其中包含逐版核對。
+4. 紅燈之後被修改的測試沒有削弱斷言。範圍含跨階段的修改：`test_coverage.py`、`test_red_binding.py`、`test_run_source.py`、`test_red.py` 相對 `Reviewed-SHA ba1f9b4` 的差異，以及 `helpers.py` 的修改。
+5. 沒有被修改而仍標為「既有」的案例（本規格全部為「新增」）。
+6. 餵給逐版核對的紀錄檔就是紀錄分支上已審查的版本（驗證指令 5 的前兩行，加上 `git log -- <v1 紀錄檔>` 沒有審查之後的新 commit）。
+7. **例外案例**：`ACT_S02_4` 的 8 個測試、`ACT_S08_2` 的 2 個測試，在驗收報告中每一個都實際執行且通過；逐一列出測試識別與結果。
+8. 新情境案例的紅燈原因都是「差異輸出不可用」而不是測試準備有錯。這批紅燈只證明新格式的前提在 v4 不存在，不代表各案例已經執行到自己的行為斷言；請另外確認 `assert-map-p3.md` 把每個預期結果子項都對應到實際斷言，而且整合者閘門（Task 4 Step 4）有執行紀錄。
+9. `fingerprint_at_blob` 在 blob 取不到、無法解析、沒有該案例時，沒有改用目前的規格。
+10. 指紋的正規化只做設計 6.1 封閉清單上的項目（換行形式限 LF 與 CRLF、表格欄位前後的半形空格與 Tab、區段結尾的空白行、檔案開頭的 BOM——最後一項依使用者的決定），沒有刪除或合併其他文字：規格內容的解析路徑上沒有 `splitlines()`、沒有不帶參數的 `strip()`；讀 git blob 沒有用 `text=True`，也沒有經過 `git_out`。
+11. `ACT_S19_4`：`$R/mutation-s19-4-p3.txt` 顯示拿掉第三項檢查時兩個測試都失敗（FAIL，不是 ERROR）；`_object_missing_only` 有刪除物件之前的對照組與前提自我檢查。
+12. 規格檔檢查不符時沒有寫入 `--report`、沒有執行測試指令、沒有證據區塊（`ACT_S19_1` 的測試有對應的斷言）；規格檔三項都成立時，其他失敗情況仍照常寫入 `--report`，既有行為沒有被改掉。
+
+### 後續銜接（p3 整合並通過 4.6 之後；都不在 p3 的範圍內）
+
+- **規劃書**：「檔案格式契約」改寫為新的規格解析規則、核准紀錄格式、CLI；Global Constraints 的結束碼加 `3`；「報告文字呈現約定」併入本計畫的固定字串。
+- **p2 接回**：在 p2 worktree 執行 `git fetch origin && git merge origin/feat/bdd-acceptance`。規劃書「p2 完成條件」的 `git diff bdd-acceptance-base-v2..HEAD --stat` 在同步後會包含 p3 的變更，要改成以同步後的整合分支為基準（`git diff origin/feat/bdd-acceptance...HEAD --stat`）。同步後依草案 4.4 重新確認。
+- **p2 Task 9 的三處更新**（設計 6.7）：`bdd-acceptance/templates/approval.md`（九個欄位、指紋表、本版差異；規格雜湊只供追溯）、`bdd-acceptance/templates/acceptance-spec.md`（只有情境區段內的列是案例；人工例外申請可以用表格）、`$R/template-check.py`（不再比對 `規格雜湊不符`；fixture 的核准紀錄改由 `--diff` 產生）。
+- **p2 Task 10**：`SKILL.md` 寫入只驗指定案例不得用於 4.6、4.7、逐版核對的時機、引用案例一律用 ID、設計 6.8 的六個審查項目。
+- **p2 Task 11**：壓力測試加入設計 L541–L543、L552、L560 的審查情境。
+- p2 的 Task 10、11 仍待使用者放行。
+
+### 未驗證項目（預期）
+
+- Windows 實機執行（CRLF 的處理只以測試中的位元組轉換驗證）。
+- 規格放在另一個 repo 的用法：只測了同一個 repo 的另一個 worktree。
+- 設計 6.8「靠程序把關的」各項，腳本不提供保證。
+- `ACT_S19_4` 的建構方式（刪除 loose object）只在 git 2.54.0、macOS 實測過（「已查證的現況」）。其他 git 版本或作業系統上，前兩項檢查若因為讀不到 blob 而失敗，`_object_missing_only` 的前提自我檢查會直接判定失敗並指出是 fixture 的前提不成立，不會誤判為通過；屆時要換建構方式，不得拿掉前提自我檢查。
+- 「拿掉第三項檢查，`ACT_S19_4` 的測試會失敗」目前是依建構方式推論，要到 Task 7 Step 4 實際執行才算確認。
+- 規格檔檢查不符時不寫入 `--report`：先前留在同一路徑的舊報告不會被更新。使用者誤把舊報告當成這次的結果提交時，腳本不會擋；報告本身記有當時的 `HEAD` 與規格雜湊，採用時仍會依既有規則核對。
+- 實際規格以新腳本算出的差異是否只有預期的項目：要到 Task 5 Step 6 才能確認。
+
+### 審查第 1 輪已定案的事項（2026-12-07，`plan-review-r1.md`）
+
+這是該輪審查的判定，不是 v2 規格的核准。
+
+- 新情境案例的紅燈：採本計畫的做法（紅燈 commit 上因 v4 沒有 `--diff` 而失敗）。它只證明新格式的前提不存在，不能宣稱各案例已經執行到自己的行為斷言；斷言對照表與整合者閘門必須執行。
+- `ACT_S05_9`：保留不改，「被修改」依指紋變化解讀。
+- 區段結尾的空白行不計入指紋：同意；列為第三項例外並寫進設計 6.1（設計第 12 版已寫入，待核准）。
+- `ACT_S04_3` 的測試改用 `v2` 與 `approval-a.md`：同意；原測試的三項檢查保留。
+- 命名 `p3`、`bdd-acceptance-base-v3`、`bdd-acceptance-plan-v4`：同意。整合者由新開的 Claude 主 session 承接。
+
+### 待使用者確認
+
+1. **例外候選**：`ACT_S02_4`、`ACT_S08_2`（「核准前檢查」第 3、4 點）仍是候選，隨確切的規格 commit 與 `git diff` 送核；審查第 1 輪沒有代替這項核准。
+2. **規格檔檢查不符時不寫入 `--report`**（設計第 12 版 6.3、Global Constraints）。審查第 1 輪要求明定，本計畫選「不寫入」：那個路徑通常就是要提交的證據檔，寫入會覆蓋先前有效的報告，也會留下一份放在證據位置、卻不是證據的檔案。另一種做法是照其他失敗情況把診斷也寫進檔案，好處是同一路徑永遠反映最近一次執行。這會改變使用者看得到的行為，請決定。
+3. **檔案開頭的 BOM 列為第四項例外**（設計第 12 版 6.1）。現行 `read_text` 本來就去除 BOM，第 1 版計畫沒有把它列出來，是修訂時發現的同一類缺口。本計畫選「列為例外、沿用現行解碼」，不需要新程式。另一種做法是把 BOM 算成內容（加上 BOM 會讓 `區段：開頭` 列為修改），需要另寫解碼路徑，`_bom_added` 的預期結果也要反過來。
+4. **「空白」只指半形空格與 Tab**（設計第 12 版 6.1）。後果：規格檔裡表格欄位前後的全形空白算成內容，補上或刪掉它會讓該案例列為修改。這是修訂 P2-1 時發現的同一類缺口（不帶參數的 `strip()` 會去除全形空白等字元）。
+5. **設計第 12 版的核准**（設計第 9 節第 4 項）：上面第 2、3、4 項，加上已同意方向的區段結尾空白行與換行的定義。核准之前，整合者前置作業不開始。
+
+### 修訂紀錄
+
+- 第 2 版（2026-12-07）：依審查第 1 輪（`plan-review-r1.md`，受審 SHA-256 `a777091d…`，3 項 P2）修訂。未列出的章節與第 1 版相同；新增案例的數量不變（11 個情境、80 個案例），只增加測試。
+  - **P2-1（`splitlines()` 超出正規化範圍）**：Global Constraints「指紋定義」改寫——規格內容只把 CRLF 轉成 LF 再依 LF 切行；正規化改成四項的封閉清單。`ACT_S13_4` 補上 `_other_line_separators` 等測試與做法說明。同一類缺口一併處理：不帶參數的 `strip()`（「空白」限半形空格與 Tab，新增 `_fullwidth_space`）；讀 git blob 的路徑不得轉換換行（Task 5 新增 `decode_spec`、`spec_lines`、`spec_cells`、`read_spec_blob`，`ACT_S14_7` 新增 `_legacy_prev_special_chars_unchanged`，Review Focus 第 6、7 項）；BOM（待使用者確認第 3 項）。
+  - **P2-2（`ACT_S19_4` 沒有驗到第三項檢查）**：保留原本的測試並改為要求 `沒有對應的物件` 那一行必須出現；新增 `_object_missing_only`（含刪除物件之前的對照組與前提自我檢查）；Task 7 新增 Step 4，實際拿掉第三項檢查確認兩個測試都失敗，輸出存為 `$R/mutation-s19-4-p3.txt`；送審額外要求第 11 項；Task 1 新增 `remove_loose_object`。建構方式已實測（「已查證的現況」）。「未驗證項目」原本那一條改寫。
+  - **P2-3（報告行為與設計不一致）**：不再自行解讀「不產生報告」；設計第 12 版 6.3 寫明檢查不符時的輸出，本計畫 Global Constraints 新增「規格檔檢查不符時的輸出」，明定不寫入 `--report`；`ACT_S19_1` 的預期結果與測試補上 `--report` 的斷言（`_existing_report_untouched`，以及四個模式測試各自斷言路徑不存在）；「核准前檢查」第 3 點 `ACT_S04_1` 的說明改寫；送審額外要求第 12 項。
+  - **已定案事項的落實**：「紅燈的歸因」與送審額外要求第 8 項寫明這批紅燈能證明的範圍；`ACT_S05_9`、`ACT_S04_3`、命名與整合者的敘述改為定案；「核准前檢查」第 2 點改為引用設計第 12 版；「待使用者確認」重寫，已定案的移到「審查第 1 輪已定案的事項」。
+  - **其他**：狀態與 Spec 兩段更新（設計第 11 版備份路徑、第 12 版 SHA）；「已查證的現況」加上本次的實測；整合者前置作業加上放行狀態，Step 1 改為併入使用者核准的設計版本；Task 1 的 `rewrite_spec` 寫明以位元組讀寫，新增 `write_spec_bytes`；Task 6 的 `approval_findings` 寫明經 `read_spec_blob` 讀規格 commit 的內容；Task 7 的步驟重新編號。
+
+---
+
 ## 修訂紀錄
 - v1（2026-12-05）：初版。
 - v2（2026-12-05）：依使用者對 `982a469` 的審查修訂（規格內容未變，核准仍有效）。
@@ -501,3 +1232,4 @@ p2 執行者回報後、送 Codex 審查前，由整合者依 superpowers `writi
   5. T2-2 約定併入 Global Constraints：S08_3 以 `找不到紅燈紀錄` 取代舊版的 `紅燈`；`1 file changed` 只是單一檔案 fixture 的預期，正式報告呈現實際 `git diff --stat`；`--report` 與 stdout 比較只正規化 CRLF／LF 與檔尾空白；其餘段落、同一行欄位、例外區與證據區塊約定照提案。
   - 文字修正：v4 條目原寫「對應 tag `bdd-acceptance-plan-v2`」，實際 tag 指向 v4.1，改標在 v4.1。
 - v4.4（2026-12-06）：依使用者對 p1 完整審查第 1 輪（`review-p1-r1.md`）的核定，Task 8 Step 1 補 zsh 陣列展開說明（`--red "${ids[@]}"`）。來源：T8-1 試跑觀察。
+- v5（2026-12-08，對應 tag `bdd-acceptance-plan-v4`）：經使用者對話框直接核准設計第 12 版（SHA-256 `da7f3956…`）四項決策與同步後的 p3 實作計畫，正式併入階段 p3（per-case），新增結束碼 `3` 與「檔案格式契約」更新註記，並同步 `ACT_S18_2`（補「只驗指定案例」與 `_not_ancestor_cases`）、`ACT_S22_9`（補 `結論：不通過` 與不適用結束碼 2 說明）及 Task 2 Step 2 的 `\u2028` 跳脫寫法。
