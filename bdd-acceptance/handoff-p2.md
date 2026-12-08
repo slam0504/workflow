@@ -42,3 +42,9 @@
 - 整合者重現紅燈：以最終版 `template-check.py` 在 base-v2 的暫時 detached worktree（`workflow/.scratch/bdd-int-p1/red-replay`，已移除）重跑，結束碼 1，輸出（路徑正規化後）與 `template-check-red-p2.txt` 完全相同，確認保存的紅燈與現行腳本一致。
 - 未驗證：Windows 實機；模板骨架區塊未經機器驗證（只驗 INV 範例）；unittest 與 sim-v0.6.sh 未在 p2 跑（Task 9 範圍外，送審前依驗證指令 1–4 執行）。
 - 狀態：Task 9 完成，停下送核；Task 10 待使用者放行。
+
+### M11 銜接暫停交接（2026-12-08 14:37 CST）
+- p3 已完成 4.4 審查（`review-p3-r1.md` 通過）、4.5 squash（`24fd674`）與 4.6 整合驗證（`chore(verify)` `a07278b`，已推送至 `origin/feat/bdd-acceptance`），且通過 Codex M10 審計（`audit-m10-r1.md`）。
+- 在 `/Users/eason/playground/workflow-bdd-p2` 已完成 `git merge origin/feat/bdd-acceptance`（本機 merge commit `1f2b370`，工作樹乾淨，尚待隨模板更新一併推送）。
+- M11 `flash` Builder 於更新模板前遭遇 `RESOURCE_EXHAUSTED (code 429): Individual quota reached`（預計約 2 小時 7 分後重置）。
+- 下一步：配額重置後直接從 M11 剩餘部分（更新 `templates/approval.md`、`templates/acceptance-spec.md` 與 `$R/template-check.py`）接續，依序完成 M12（Task 10）、M13（Task 11 + 4.4–4.6）與 M14（Final Success Audit，止於 4.7 步驟 3 之前）。完整交接檔：`/Users/eason/.gemini/antigravity-cli/brain/3054d652-958a-4a77-9db5-8bb764dcbf3f/scratch/teamwork-bdd-acceptance/handover.md`。
