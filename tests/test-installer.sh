@@ -1,0 +1,573 @@
+#!/usr/bin/env bash
+# Automated test suite for lib/installer-lib.sh and install.sh (Bash 3.2 compatible)
+set -euo pipefail
+
+SCRIPT_DIR=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(cd -P "${SCRIPT_DIR}/.." && pwd)
+COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
+INSTALLER_LIB="${REPO_ROOT}/lib/installer-lib.sh"
+INSTALL_SH="${REPO_ROOT}/install.sh"
+
+# Capture real $HOME state BEFORE wf_test_init_home overrides HOME
+REAL_HOME="${HOME:-}"
+_snapshot_home_paths() {
+  local base_home="${1:-}"
+  local p entry hash
+  base_home="${base_home%/}"
+  for p in \
+    "${base_home}/.config/workflow" \
+    "${base_home}/.claude/skills" \
+    "${base_home}/.agents/skills" \
+    "${base_home}/.gemini/config/skills"; do
+    if [ ! -e "$p" ] && [ ! -L "$p" ]; then
+      printf 'absent|%s\n' "$p"
+      continue
+    fi
+    if [ -d "$p" ]; then
+      while IFS= read -r entry; do
+        [ -n "$entry" ] || continue
+        if [ -L "$entry" ]; then
+          printf 'symlink|%s|%s\n' "$entry" "$(readlink "$entry" 2>/dev/null || true)"
+        elif [ -d "$entry" ]; then
+          printf 'dir|%s\n' "$entry"
+        elif [ -f "$entry" ]; then
+          hash=$(cksum < "$entry" 2>/dev/null | awk '{print $1 ":" $2}')
+          printf 'file|%s|%s\n' "$entry" "$hash"
+        else
+          printf 'other|%s\n' "$entry"
+        fi
+      done < <(find -H "$p" 2>/dev/null | LC_ALL=C sort)
+    elif [ -L "$p" ]; then
+      printf 'symlink|%s|%s\n' "$p" "$(readlink "$p" 2>/dev/null || true)"
+    elif [ -f "$p" ]; then
+      hash=$(cksum < "$p" 2>/dev/null | awk '{print $1 ":" $2}')
+      printf 'file|%s|%s\n' "$p" "$hash"
+    else
+      printf 'other|%s\n' "$p"
+    fi
+  done
+}
+
+_snapshot_real_home() {
+  _snapshot_home_paths "$REAL_HOME"
+}
+REAL_HOME_BEFORE=$(_snapshot_real_home)
+
+# shellcheck source=helpers.sh
+source "${SCRIPT_DIR}/helpers.sh"
+
+wf_test_init_home
+
+if [ ! -f "$COMMON_LIB" ]; then
+  wf_test_fail "lib/workflow-common.sh exists" "missing: ${COMMON_LIB}"
+  wf_test_summary
+  exit 1
+fi
+if [ ! -f "$INSTALLER_LIB" ]; then
+  wf_test_fail "lib/installer-lib.sh exists" "missing: ${INSTALLER_LIB}"
+  wf_test_summary
+  exit 1
+fi
+if [ ! -x "$INSTALL_SH" ]; then
+  wf_test_fail "install.sh exists and is executable" "missing or not executable: ${INSTALL_SH}"
+  wf_test_summary
+  exit 1
+fi
+
+# shellcheck source=../lib/workflow-common.sh
+source "$COMMON_LIB"
+# shellcheck source=../lib/installer-lib.sh
+source "$INSTALLER_LIB"
+
+# --- 1. Unit tests for lib/installer-lib.sh ---
+wf_assert_eq "T1a WF_ALL_SKILLS constant" "teamwork-workflow,git-branch-workflow,bdd-acceptance" "$WF_ALL_SKILLS"
+
+src_tw=$(wf_skill_source_dir "$REPO_ROOT" "teamwork-workflow")
+wf_assert_eq "T1b wf_skill_source_dir teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill" "$src_tw"
+
+rc=0
+out=$(wf_skill_source_dir "$REPO_ROOT" "nonexistent-skill" 2>&1) || rc=$?
+wf_assert_rc_nonzero "T1c wf_skill_source_dir rejects unknown skill" "$rc" "$out"
+
+rc=0
+out=$(wf_skill_source_dir "$REPO_ROOT" "../etc" 2>&1) || rc=$?
+wf_assert_rc_nonzero "T1d wf_skill_source_dir rejects path traversal" "$rc" "$out"
+
+rc=0
+out=$(wf_validate_skills_csv "$REPO_ROOT" "teamwork-workflow,bdd-acceptance" 2>&1) || rc=$?
+wf_assert_rc "T1e wf_validate_skills_csv accepts valid subset" 0 "$rc" "$out"
+
+rc=0
+out=$(wf_validate_skills_csv "$REPO_ROOT" "teamwork-workflow,evil-skill" 2>&1) || rc=$?
+wf_assert_rc_nonzero "T1f wf_validate_skills_csv rejects invalid skill" "$rc" "$out"
+
+rc=0
+out=$(wf_validate_skills_csv "$REPO_ROOT" "" 2>&1) || rc=$?
+wf_assert_rc_nonzero "T1g wf_validate_skills_csv rejects empty csv" "$rc" "$out"
+
+# Path boundary helper wf_path_within_dir
+bound_dir="${WF_TEST_TMP}/bound/skills"
+mkdir -p "$bound_dir"
+outside_dir="${WF_TEST_TMP}/bound/outside"
+mkdir -p "$outside_dir"
+ln -s "$outside_dir" "${bound_dir}/escape_dir"
+
+rc=0
+wf_path_within_dir "$bound_dir" "${bound_dir}/teamwork-workflow" || rc=$?
+wf_assert_rc "T1h wf_path_within_dir accepts direct child" 0 "$rc"
+
+rc=0
+wf_path_within_dir "$bound_dir" "$bound_dir" || rc=$?
+wf_assert_rc_nonzero "T1i wf_path_within_dir rejects dir itself" "$rc"
+
+rc=0
+wf_path_within_dir "$bound_dir" "${WF_TEST_TMP}/bound/skills-other/x" || rc=$?
+wf_assert_rc_nonzero "T1j wf_path_within_dir rejects sibling prefix" "$rc"
+
+rc=0
+wf_path_within_dir "$bound_dir" "${bound_dir}/../outside/x" || rc=$?
+wf_assert_rc_nonzero "T1k wf_path_within_dir rejects .. traversal" "$rc"
+
+ln -s "${outside_dir}" "${bound_dir}/valid_leaf_link"
+rc=0
+wf_path_within_dir "$bound_dir" "${bound_dir}/valid_leaf_link" || rc=$?
+wf_assert_rc "T1l wf_path_within_dir accepts leaf symlink inside dir" 0 "$rc"
+
+rc=0
+wf_path_within_dir "$bound_dir" "${bound_dir}/escape_dir/target" || rc=$?
+wf_assert_rc_nonzero "T1m wf_path_within_dir rejects symlinked parent escape" "$rc"
+
+# wf_symlink_state
+state_dir="${WF_TEST_TMP}/states"
+mkdir -p "$state_dir"
+wf_assert_eq "T1n state missing" "missing" "$(wf_symlink_state "${state_dir}/none" "$src_tw")"
+
+ln -s "$src_tw" "${state_dir}/ok_link"
+wf_assert_eq "T1o state ok" "ok" "$(wf_symlink_state "${state_dir}/ok_link" "$src_tw")"
+
+ln -s "${REPO_ROOT}/bdd-acceptance/skill" "${state_dir}/foreign_link"
+wf_assert_eq "T1p state conflict-foreign-link (other target)" "conflict-foreign-link" "$(wf_symlink_state "${state_dir}/foreign_link" "$src_tw")"
+
+ln -s "${WF_TEST_TMP}/does-not-exist" "${state_dir}/broken_link"
+wf_assert_eq "T1q state conflict-foreign-link (broken link)" "conflict-foreign-link" "$(wf_symlink_state "${state_dir}/broken_link" "$src_tw")"
+
+printf 'hello\n' > "${state_dir}/reg_file"
+wf_assert_eq "T1r state conflict-file (regular file)" "conflict-file" "$(wf_symlink_state "${state_dir}/reg_file" "$src_tw")"
+
+mkdir -p "${state_dir}/reg_dir"
+wf_assert_eq "T1s state conflict-file (directory)" "conflict-file" "$(wf_symlink_state "${state_dir}/reg_dir" "$src_tw")"
+
+ln -s "${state_dir}/loop_b" "${state_dir}/loop_a"
+ln -s "${state_dir}/loop_a" "${state_dir}/loop_b"
+wf_assert_eq "T1y state conflict-foreign-link (circular symlink)" "conflict-foreign-link" "$(wf_symlink_state "${state_dir}/loop_a" "$src_tw")"
+
+# wf_backup_path non-colliding
+bak_test="${state_dir}/bak_target"
+printf 'keep-me\n' > "$bak_test"
+bak1=$(wf_backup_path "$bak_test")
+wf_assert_eq "T1t original removed after mv backup" "missing" "$(wf_symlink_state "$bak_test" "$src_tw")"
+wf_assert_eq "T1u backup preserves content" "keep-me" "$(cat "$bak1")"
+
+# Collision test: backup twice at same target path preserves both backups
+printf 'second-ver\n' > "$bak_test"
+now_ep=$(date +%s)
+printf 'pre-existing\n' > "${bak_test}.bak.${now_ep}"
+bak2=$(wf_backup_path "$bak_test")
+wf_assert_ne "T1v collision backup picks distinct path" "${bak_test}.bak.${now_ep}" "$bak2"
+wf_assert_eq "T1w collision backup preserves pre-existing bak" "pre-existing" "$(cat "${bak_test}.bak.${now_ep}")"
+wf_assert_eq "T1x collision backup preserves second content" "second-ver" "$(cat "$bak2")"
+
+# --- Helper to verify installed links ---
+assert_link_points_to() {
+  local label="$1"
+  local link_path="$2"
+  local expected_src="$3"
+  local st
+  st=$(wf_symlink_state "$link_path" "$expected_src")
+  wf_assert_eq "$label" "ok" "$st"
+}
+
+# --- 2. Non-interactive 3-Agent, 2-Agent, 1-Agent combinations ---
+run_combo_test() {
+  local label="$1"
+  local agents_csv="$2"
+  local exp_host="$3"
+  local exp_planner="$4"
+  local exp_auditor="$5"
+  local case_dir="${WF_TEST_TMP}/combo-${label}"
+  local case_home="${case_dir}/home"
+  local case_cfg="${case_dir}/roles.conf"
+  local rc=0 out="" agent skill sdir tlink
+
+  mkdir -p "$case_home"
+  out=$("$INSTALL_SH" --non-interactive --agents "$agents_csv" --home "$case_home" --config "$case_cfg" 2>&1) || rc=$?
+  wf_assert_rc "T2-${label} install exit 0" 0 "$rc" "$out"
+
+  rc=0
+  out=$(wf_cfg_validate "$case_cfg" 2>&1) || rc=$?
+  wf_assert_rc "T2-${label} roles.conf validates" 0 "$rc" "$out"
+  wf_assert_eq "T2-${label} role.host" "$exp_host" "$(wf_cfg_get "$case_cfg" role.host)"
+  wf_assert_eq "T2-${label} role.planner" "$exp_planner" "$(wf_cfg_get "$case_cfg" role.planner)"
+  wf_assert_eq "T2-${label} role.auditor" "$exp_auditor" "$(wf_cfg_get "$case_cfg" role.auditor)"
+
+  local rest="${agents_csv},"
+  while [ -n "$rest" ]; do
+    agent="${rest%%,*}"
+    rest="${rest#*,}"
+    [ -n "$agent" ] || continue
+    sdir=$(wf_agent_skills_dir "$agent" "$case_home")
+    for skill in teamwork-workflow git-branch-workflow bdd-acceptance; do
+      tlink="${sdir}/${skill}"
+      assert_link_points_to "T2-${label} ${agent}/${skill} link" "$tlink" "${REPO_ROOT}/${skill}/skill"
+    done
+  done
+}
+
+run_combo_test "3agent" "agy,claude,codex" "agy" "claude" "codex"
+run_combo_test "2agent_cc" "claude,codex" "claude" "claude" "codex"
+run_combo_test "2agent_ac" "agy,codex" "agy" "agy" "codex"
+run_combo_test "2agent_ag" "agy,claude" "agy" "agy" "claude"
+run_combo_test "1agent_claude" "claude" "claude" "claude" "claude"
+run_combo_test "1agent_codex" "codex" "codex" "codex" "codex"
+run_combo_test "1agent_agy" "agy" "agy" "agy" "agy"
+
+# Check unselected agents did not get skills created in 1-agent claude
+wf_assert_eq "T2-1agent_claude no codex skills dir" "absent" "$([ -e "${WF_TEST_TMP}/combo-1agent_claude/home/.agents/skills" ] && echo present || echo absent)"
+wf_assert_eq "T2-1agent_claude no agy skills dir" "absent" "$([ -e "${WF_TEST_TMP}/combo-1agent_claude/home/.gemini/config/skills" ] && echo present || echo absent)"
+
+# Explicit role & skill overrides in non-interactive mode
+ov_dir="${WF_TEST_TMP}/override-install"
+ov_home="${ov_dir}/home"
+ov_cfg="${ov_dir}/roles.conf"
+mkdir -p "$ov_home"
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents agy,claude,codex --host claude --planner codex --auditor agy --reviewer claude --skills teamwork-workflow,bdd-acceptance --home "$ov_home" --config "$ov_cfg" 2>&1) || rc=$?
+wf_assert_rc "T2-ov explicit role and skill override install" 0 "$rc" "$out"
+wf_assert_eq "T2-ov host" "claude" "$(wf_cfg_get "$ov_cfg" role.host)"
+wf_assert_eq "T2-ov planner" "codex" "$(wf_cfg_get "$ov_cfg" role.planner)"
+wf_assert_eq "T2-ov auditor" "agy" "$(wf_cfg_get "$ov_cfg" role.auditor)"
+wf_assert_eq "T2-ov reviewer" "claude" "$(wf_cfg_get "$ov_cfg" role.reviewer)"
+wf_assert_eq "T2-ov skills" "teamwork-workflow,bdd-acceptance" "$(wf_cfg_get "$ov_cfg" skills)"
+assert_link_points_to "T2-ov claude/teamwork-workflow" "${ov_home}/.claude/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill"
+wf_assert_eq "T2-ov claude/git-branch-workflow not installed" "missing" "$(wf_symlink_state "${ov_home}/.claude/skills/git-branch-workflow" "${REPO_ROOT}/git-branch-workflow/skill")"
+
+# Non-interactive validation errors (exit 2)
+rc=0
+out=$("$INSTALL_SH" --non-interactive --home "$ov_home" --config "$ov_cfg" 2>&1) || rc=$?
+wf_assert_rc "T2-err missing --agents returns exit 2" 2 "$rc" "$out"
+
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents unknown --home "$ov_home" --config "${ov_dir}/bad1.conf" 2>&1) || rc=$?
+wf_assert_rc "T2-err unknown agent returns exit 2" 2 "$rc" "$out"
+
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents claude --auditor codex --home "$ov_home" --config "${ov_dir}/bad2.conf" 2>&1) || rc=$?
+wf_assert_rc "T2-err role not in agents returns exit 2" 2 "$rc" "$out"
+
+# --- 3. Interactive mode (piped stdin) ---
+# 3a: 3-agent using numbers and Enter for all defaults
+int1_dir="${WF_TEST_TMP}/int-3agent"
+int1_home="${int1_dir}/home"
+int1_cfg="${int1_dir}/roles.conf"
+mkdir -p "$int1_home"
+rc=0
+out=$(printf '1,2,3\n\n\n\n\n\n' | "$INSTALL_SH" --home "$int1_home" --config "$int1_cfg" 2>&1) || rc=$?
+wf_assert_rc "T3a interactive 3-agent defaults exit 0" 0 "$rc" "$out"
+wf_assert_eq "T3a interactive agents" "agy,claude,codex" "$(wf_cfg_get "$int1_cfg" agents)"
+wf_assert_eq "T3a interactive host" "agy" "$(wf_cfg_get "$int1_cfg" role.host)"
+wf_assert_eq "T3a interactive planner" "claude" "$(wf_cfg_get "$int1_cfg" role.planner)"
+wf_assert_eq "T3a interactive auditor" "codex" "$(wf_cfg_get "$int1_cfg" role.auditor)"
+assert_link_points_to "T3a interactive codex/bdd-acceptance" "${int1_home}/.agents/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill"
+
+# 3b: 2-agent custom role override
+int2_dir="${WF_TEST_TMP}/int-2agent"
+int2_home="${int2_dir}/home"
+int2_cfg="${int2_dir}/roles.conf"
+mkdir -p "$int2_home"
+rc=0
+out=$(printf 'claude,codex\ncodex\nclaude\ncodex\nclaude\n\n' | "$INSTALL_SH" --home "$int2_home" --config "$int2_cfg" 2>&1) || rc=$?
+wf_assert_rc "T3b interactive 2-agent custom roles exit 0" 0 "$rc" "$out"
+wf_assert_eq "T3b interactive host" "codex" "$(wf_cfg_get "$int2_cfg" role.host)"
+wf_assert_eq "T3b interactive planner" "claude" "$(wf_cfg_get "$int2_cfg" role.planner)"
+wf_assert_eq "T3b interactive auditor" "codex" "$(wf_cfg_get "$int2_cfg" role.auditor)"
+wf_assert_eq "T3b interactive reviewer" "claude" "$(wf_cfg_get "$int2_cfg" role.reviewer)"
+
+# 3c: 1-agent partial skills + single-agent isolation hint
+int3_dir="${WF_TEST_TMP}/int-1agent"
+int3_home="${int3_dir}/home"
+int3_cfg="${int3_dir}/roles.conf"
+mkdir -p "$int3_home"
+rc=0
+out=$(printf 'claude\n\n\n\n\nteamwork-workflow,git-branch-workflow\n' | "$INSTALL_SH" --home "$int3_home" --config "$int3_cfg" 2>&1) || rc=$?
+wf_assert_rc "T3c interactive 1-agent partial skills exit 0" 0 "$rc" "$out"
+wf_assert_contains "T3c interactive 1-agent shows isolation notice" "$out" "read-only|isolated|唯讀|隔離"
+wf_assert_eq "T3c interactive skills" "teamwork-workflow,git-branch-workflow" "$(wf_cfg_get "$int3_cfg" skills)"
+assert_link_points_to "T3c claude/teamwork-workflow" "${int3_home}/.claude/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill"
+wf_assert_eq "T3c bdd-acceptance not installed" "missing" "$(wf_symlink_state "${int3_home}/.claude/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
+
+# 3d: interactive invalid role (not in selected agents) fails
+int_bad_dir="${WF_TEST_TMP}/int-bad"
+mkdir -p "$int_bad_dir"
+rc=0
+out=$(printf 'claude\ncodex\n' | "$INSTALL_SH" --home "$int_bad_dir" --config "${int_bad_dir}/roles.conf" 2>&1) || rc=$?
+wf_assert_rc "T3d interactive invalid role returns exit 2" 2 "$rc" "$out"
+
+# --- 4. Idempotent re-run ---
+idem_home="${WF_TEST_TMP}/combo-3agent/home"
+idem_cfg="${WF_TEST_TMP}/combo-3agent/roles.conf"
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents agy,claude,codex --home "$idem_home" --config "$idem_cfg" 2>&1) || rc=$?
+wf_assert_rc "T4a idempotent rerun exit 0" 0 "$rc" "$out"
+wf_assert_contains "T4b idempotent output marks unchanged" "$out" "unchanged"
+bak_cnt=$(find "$idem_home" -name '*.bak.*' | wc -l | tr -d ' ')
+wf_assert_eq "T4c idempotent rerun creates zero backups" "0" "$bak_cnt"
+assert_link_points_to "T4d idempotent link still ok" "${idem_home}/.claude/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill"
+bak_cfg_cnt=$(find "${WF_TEST_TMP}/combo-3agent" -name '*.bak.*' | wc -l | tr -d ' ')
+wf_assert_eq "T4e idempotent rerun creates zero config backups" "0" "$bak_cfg_cnt"
+wf_assert_contains "T4f idempotent output marks config unchanged" "$out" "unchanged.*config"
+
+# --- 5. Conflict refusal (no --backup) + pre-flight atomicity ---
+conf_dir="${WF_TEST_TMP}/conflict"
+conf_home="${conf_dir}/home"
+conf_cfg="${conf_dir}/roles.conf"
+mkdir -p "${conf_home}/.agents/skills"
+printf 'precious-file\n' > "${conf_home}/.agents/skills/teamwork-workflow"
+
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents claude,codex --home "$conf_home" --config "$conf_cfg" 2>&1) || rc=$?
+wf_assert_rc_nonzero_contains "T5a conflict regular file rejected with path" "$rc" "$out" "${conf_home}/.agents/skills/teamwork-workflow"
+wf_assert_eq "T5b conflict regular file preserved" "precious-file" "$(cat "${conf_home}/.agents/skills/teamwork-workflow")"
+wf_assert_eq "T5c pre-flight prevents partial claude symlink" "missing" "$(wf_symlink_state "${conf_home}/.claude/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T5d pre-flight prevents writing roles.conf" "absent" "$([ -e "$conf_cfg" ] && echo present || echo absent)"
+
+# Directory conflict + preserve existing valid roles.conf
+conf2_dir="${WF_TEST_TMP}/conflict-dir"
+conf2_home="${conf2_dir}/home"
+conf2_cfg="${conf2_dir}/roles.conf"
+mkdir -p "${conf2_home}/.claude/skills/bdd-acceptance"
+printf 'dir-item\n' > "${conf2_home}/.claude/skills/bdd-acceptance/note.txt"
+wf_cfg_write "$conf2_cfg" "$REPO_ROOT" "codex" "codex" "codex" "codex" "teamwork-workflow"
+
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents claude --home "$conf2_home" --config "$conf2_cfg" 2>&1) || rc=$?
+wf_assert_rc_nonzero_contains "T5e conflict directory rejected with path" "$rc" "$out" "${conf2_home}/.claude/skills/bdd-acceptance"
+wf_assert_eq "T5f conflict dir contents preserved" "dir-item" "$(cat "${conf2_home}/.claude/skills/bdd-acceptance/note.txt")"
+wf_assert_eq "T5g existing roles.conf preserved on conflict" "codex" "$(wf_cfg_get "$conf2_cfg" agents)"
+
+# Foreign symlink conflict
+conf3_dir="${WF_TEST_TMP}/conflict-link"
+conf3_home="${conf3_dir}/home"
+conf3_cfg="${conf3_dir}/roles.conf"
+mkdir -p "${conf3_home}/.claude/skills"
+ln -s "${WF_TEST_TMP}/external-target" "${conf3_home}/.claude/skills/git-branch-workflow"
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents claude --home "$conf3_home" --config "$conf3_cfg" 2>&1) || rc=$?
+wf_assert_rc_nonzero_contains "T5h conflict foreign symlink rejected with path" "$rc" "$out" "${conf3_home}/.claude/skills/git-branch-workflow"
+wf_assert_eq "T5i foreign symlink target preserved" "${WF_TEST_TMP}/external-target" "$(readlink "${conf3_home}/.claude/skills/git-branch-workflow")"
+
+# Circular symlink conflict
+loop_dir="${WF_TEST_TMP}/conflict-loop"
+loop_home="${loop_dir}/home"
+loop_cfg="${loop_dir}/roles.conf"
+mkdir -p "${loop_home}/.claude/skills"
+ln -s "${loop_home}/.claude/skills/loop_b" "${loop_home}/.claude/skills/teamwork-workflow"
+ln -s "${loop_home}/.claude/skills/teamwork-workflow" "${loop_home}/.claude/skills/loop_b"
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents claude --home "$loop_home" --config "$loop_cfg" 2>&1) || rc=$?
+wf_assert_rc_nonzero_contains "T5j circular symlink conflict rejected without hang" "$rc" "$out" "${loop_home}/.claude/skills/teamwork-workflow"
+
+# Config file conflict: arbitrary existing file (real run & --dry-run)
+cfg_conf_dir="${WF_TEST_TMP}/cfg-conflict-txt"
+cfg_conf_home="${cfg_conf_dir}/home"
+cfg_conf_file="${cfg_conf_dir}/existing.txt"
+mkdir -p "$cfg_conf_home"
+printf 'user-notes-keep\n' > "$cfg_conf_file"
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents claude --home "$cfg_conf_home" --config "$cfg_conf_file" 2>&1) || rc=$?
+wf_assert_rc_nonzero_contains "T5k config existing.txt rejected with path" "$rc" "$out" "$cfg_conf_file"
+wf_assert_eq "T5l existing.txt content preserved" "user-notes-keep" "$(cat "$cfg_conf_file")"
+wf_assert_eq "T5m pre-flight prevents creating symlinks on config conflict" "absent" "$([ -e "${cfg_conf_home}/.claude" ] && echo present || echo absent)"
+
+rc=0
+out=$("$INSTALL_SH" --non-interactive --dry-run --agents claude --home "$cfg_conf_home" --config "$cfg_conf_file" 2>&1) || rc=$?
+wf_assert_rc_nonzero_contains "T5n --dry-run config existing.txt rejected without --backup" "$rc" "$out" "$cfg_conf_file"
+wf_assert_eq "T5o --dry-run preserves existing.txt" "user-notes-keep" "$(cat "$cfg_conf_file")"
+
+# Config file conflict: different roles.conf (real run & --dry-run)
+cfg_diff_dir="${WF_TEST_TMP}/cfg-conflict-diff"
+cfg_diff_home="${cfg_diff_dir}/home"
+cfg_diff_file="${cfg_diff_dir}/roles.conf"
+mkdir -p "$cfg_diff_home"
+wf_cfg_write "$cfg_diff_file" "$REPO_ROOT" "codex" "codex" "codex" "codex" "teamwork-workflow"
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents claude --home "$cfg_diff_home" --config "$cfg_diff_file" 2>&1) || rc=$?
+wf_assert_rc_nonzero_contains "T5p different roles.conf rejected with path" "$rc" "$out" "$cfg_diff_file"
+wf_assert_eq "T5q different roles.conf preserved" "codex" "$(wf_cfg_get "$cfg_diff_file" agents)"
+wf_assert_eq "T5r pre-flight prevents creating claude symlinks on different config conflict" "absent" "$([ -e "${cfg_diff_home}/.claude" ] && echo present || echo absent)"
+
+rc=0
+out=$("$INSTALL_SH" --non-interactive --dry-run --agents claude --home "$cfg_diff_home" --config "$cfg_diff_file" 2>&1) || rc=$?
+wf_assert_rc_nonzero_contains "T5s --dry-run different roles.conf rejected without --backup" "$rc" "$out" "$cfg_diff_file"
+
+# Config file conflict: symlink at config path
+cfg_link_dir="${WF_TEST_TMP}/cfg-conflict-link"
+cfg_link_home="${cfg_link_dir}/home"
+cfg_link_file="${cfg_link_dir}/roles.conf"
+mkdir -p "$cfg_link_home"
+ln -s "$cfg_diff_file" "$cfg_link_file"
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents claude --home "$cfg_link_home" --config "$cfg_link_file" 2>&1) || rc=$?
+wf_assert_rc_nonzero_contains "T5t symlink config rejected with path" "$rc" "$out" "$cfg_link_file"
+wf_assert_eq "T5u pre-flight prevents creating symlinks on symlink config conflict" "absent" "$([ -e "${cfg_link_home}/.claude" ] && echo present || echo absent)"
+
+# --- 6. --backup mode ---
+rc=0
+out=$("$INSTALL_SH" --non-interactive --backup --agents claude,codex --home "$conf_home" --config "$conf_cfg" 2>&1) || rc=$?
+wf_assert_rc "T6a --backup resolves regular file conflict" 0 "$rc" "$out"
+assert_link_points_to "T6b --backup creates new codex/teamwork-workflow link" "${conf_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill"
+bak_file=$(find "${conf_home}/.agents/skills" -maxdepth 1 -name 'teamwork-workflow.bak.*' | head -n 1)
+wf_assert_ne "T6c --backup created .bak file" "" "$bak_file"
+wf_assert_eq "T6d --backup file preserves original content" "precious-file" "$(cat "$bak_file")"
+
+rc=0
+out=$("$INSTALL_SH" --non-interactive --backup --agents claude --home "$conf3_home" --config "$conf3_cfg" 2>&1) || rc=$?
+wf_assert_rc "T6e --backup resolves foreign symlink conflict" 0 "$rc" "$out"
+assert_link_points_to "T6f --backup creates new claude/git-branch-workflow link" "${conf3_home}/.claude/skills/git-branch-workflow" "${REPO_ROOT}/git-branch-workflow/skill"
+bak_link=$(find "${conf3_home}/.claude/skills" -maxdepth 1 -name 'git-branch-workflow.bak.*' | head -n 1)
+wf_assert_ne "T6g --backup created .bak for foreign symlink" "" "$bak_link"
+wf_assert_eq "T6h --backup foreign symlink keeps original link target" "${WF_TEST_TMP}/external-target" "$(readlink "$bak_link")"
+
+# --dry-run --backup and real --backup for conflicting config files
+rc=0
+out=$("$INSTALL_SH" --non-interactive --dry-run --backup --agents claude --home "$cfg_conf_home" --config "$cfg_conf_file" 2>&1) || rc=$?
+wf_assert_rc "T6i --dry-run --backup on existing.txt exit 0" 0 "$rc" "$out"
+wf_assert_contains "T6j --dry-run --backup prints config backup preview" "$out" "\\[DRY-RUN\\] backup ${cfg_conf_file} -> ${cfg_conf_file}\\.bak\\."
+wf_assert_eq "T6k --dry-run --backup keeps existing.txt untouched" "user-notes-keep" "$(cat "$cfg_conf_file")"
+
+rc=0
+out=$("$INSTALL_SH" --non-interactive --backup --agents claude --home "$cfg_conf_home" --config "$cfg_conf_file" 2>&1) || rc=$?
+wf_assert_rc "T6l --backup overwrites existing.txt after backup" 0 "$rc" "$out"
+bak_txt=$(find "$cfg_conf_dir" -maxdepth 1 -name 'existing.txt.bak.*' | head -n 1)
+wf_assert_ne "T6m --backup created existing.txt.bak.*" "" "$bak_txt"
+wf_assert_eq "T6n --backup existing.txt.bak preserves original content" "user-notes-keep" "$(cat "$bak_txt")"
+wf_assert_eq "T6o --backup writes new config agents" "claude" "$(wf_cfg_get "$cfg_conf_file" agents)"
+assert_link_points_to "T6p --backup installs claude skill link" "${cfg_conf_home}/.claude/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill"
+
+rc=0
+out=$("$INSTALL_SH" --non-interactive --backup --agents claude --home "$cfg_diff_home" --config "$cfg_diff_file" 2>&1) || rc=$?
+wf_assert_rc "T6q --backup replaces different roles.conf after backup" 0 "$rc" "$out"
+bak_diff=$(find "$cfg_diff_dir" -maxdepth 1 -name 'roles.conf.bak.*' | head -n 1)
+wf_assert_ne "T6r --backup created roles.conf.bak.*" "" "$bak_diff"
+wf_assert_eq "T6s --backup roles.conf.bak preserves old agents" "codex" "$(wf_cfg_get "$bak_diff" agents)"
+wf_assert_eq "T6t --backup new roles.conf has new agents" "claude" "$(wf_cfg_get "$cfg_diff_file" agents)"
+
+# --- 7. --dry-run mode ---
+dry_dir="${WF_TEST_TMP}/dry-run"
+dry_home="${dry_dir}/home"
+dry_cfg="${dry_dir}/cfg/roles.conf"
+mkdir -p "$dry_home"
+rc=0
+out=$("$INSTALL_SH" --non-interactive --dry-run --agents agy,claude,codex --home "$dry_home" --config "$dry_cfg" 2>&1) || rc=$?
+wf_assert_rc "T7a --dry-run exit 0" 0 "$rc" "$out"
+wf_assert_contains "T7b --dry-run output mentions DRY-RUN and ln -s" "$out" "DRY-RUN.*ln -s"
+wf_assert_contains "T7c --dry-run output mentions config path" "$out" "$dry_cfg"
+wf_assert_eq "T7d --dry-run does not create config file" "absent" "$([ -e "$dry_cfg" ] && echo present || echo absent)"
+wf_assert_eq "T7e --dry-run does not create claude skills dir" "absent" "$([ -e "${dry_home}/.claude" ] && echo present || echo absent)"
+
+# --dry-run with conflict and no --backup still rejects
+dry_conf_home="${dry_dir}/conf-home"
+mkdir -p "${dry_conf_home}/.claude/skills"
+printf 'stay\n' > "${dry_conf_home}/.claude/skills/teamwork-workflow"
+rc=0
+out=$("$INSTALL_SH" --non-interactive --dry-run --agents claude --home "$dry_conf_home" --config "${dry_dir}/conf.conf" 2>&1) || rc=$?
+wf_assert_rc_nonzero_contains "T7f --dry-run without --backup rejects conflict" "$rc" "$out" "${dry_conf_home}/.claude/skills/teamwork-workflow"
+
+# --dry-run --backup previews backup without moving
+rc=0
+out=$("$INSTALL_SH" --non-interactive --dry-run --backup --agents claude --home "$dry_conf_home" --config "${dry_dir}/conf.conf" 2>&1) || rc=$?
+wf_assert_rc "T7g --dry-run --backup exit 0" 0 "$rc" "$out"
+wf_assert_contains "T7h --dry-run --backup mentions DRY-RUN mv" "$out" "DRY-RUN.*mv"
+wf_assert_eq "T7i --dry-run --backup leaves conflict file untouched" "stay" "$(cat "${dry_conf_home}/.claude/skills/teamwork-workflow")"
+
+# --- 8. --status mode ---
+st_dir="${WF_TEST_TMP}/status-test"
+st_home="${st_dir}/home"
+st_cfg="${st_dir}/roles.conf"
+mkdir -p "$st_home"
+
+# Missing config -> exit 2
+rc=0
+out=$("$INSTALL_SH" --status --home "$st_home" --config "$st_cfg" 2>&1) || rc=$?
+wf_assert_rc "T8a --status missing config returns exit 2" 2 "$rc" "$out"
+
+# Installed -> shows summary and all ok
+"$INSTALL_SH" --non-interactive --agents claude,codex --home "$st_home" --config "$st_cfg" >/dev/null
+rc=0
+out=$("$INSTALL_SH" --status --home "$st_home" --config "$st_cfg" 2>&1) || rc=$?
+wf_assert_rc "T8b --status installed returns exit 0" 0 "$rc" "$out"
+wf_assert_contains "T8c --status shows agents" "$out" "claude,codex"
+wf_assert_contains "T8d --status shows claude/teamwork-workflow ok" "$out" "claude/teamwork-workflow:[[:space:]]*ok"
+wf_assert_contains "T8e --status shows codex/bdd-acceptance ok" "$out" "codex/bdd-acceptance:[[:space:]]*ok"
+
+# Remove one symlink -> shows missing
+rm "${st_home}/.claude/skills/bdd-acceptance"
+rc=0
+out=$("$INSTALL_SH" --status --home "$st_home" --config "$st_cfg" 2>&1) || rc=$?
+wf_assert_rc "T8f --status with missing link returns exit 0" 0 "$rc" "$out"
+wf_assert_contains "T8g --status shows missing for removed link" "$out" "claude/bdd-acceptance:[[:space:]]*missing"
+
+# Replace one symlink with file -> shows conflict-file
+rm "${st_home}/.agents/skills/teamwork-workflow"
+printf 'blocking\n' > "${st_home}/.agents/skills/teamwork-workflow"
+out=$("$INSTALL_SH" --status --home "$st_home" --config "$st_cfg" 2>&1)
+wf_assert_contains "T8h --status shows conflict-file" "$out" "codex/teamwork-workflow:[[:space:]]*conflict-file"
+
+# Replace one symlink with foreign symlink -> shows conflict-foreign-link
+rm "${st_home}/.agents/skills/git-branch-workflow"
+ln -s "${WF_TEST_TMP}/other-target" "${st_home}/.agents/skills/git-branch-workflow"
+out=$("$INSTALL_SH" --status --home "$st_home" --config "$st_cfg" 2>&1)
+wf_assert_contains "T8i --status shows conflict-foreign-link" "$out" "codex/git-branch-workflow:[[:space:]]*conflict-foreign-link"
+
+# --- 9. WORKFLOW_SKILLS_DIR_* environment variable overrides ---
+env_dir="${WF_TEST_TMP}/env-skills"
+env_home="${env_dir}/home"
+env_cfg="${env_dir}/roles.conf"
+mkdir -p "$env_home"
+WORKFLOW_SKILLS_DIR_AGY="${env_dir}/custom-agy"
+WORKFLOW_SKILLS_DIR_CLAUDE="${env_dir}/custom-claude"
+WORKFLOW_SKILLS_DIR_CODEX="${env_dir}/custom-codex"
+export WORKFLOW_SKILLS_DIR_AGY WORKFLOW_SKILLS_DIR_CLAUDE WORKFLOW_SKILLS_DIR_CODEX
+
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents agy,claude,codex --home "$env_home" --config "$env_cfg" 2>&1) || rc=$?
+wf_assert_rc "T9a install respects WORKFLOW_SKILLS_DIR_* overrides" 0 "$rc" "$out"
+assert_link_points_to "T9b WORKFLOW_SKILLS_DIR_AGY link" "${WORKFLOW_SKILLS_DIR_AGY}/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill"
+assert_link_points_to "T9c WORKFLOW_SKILLS_DIR_CLAUDE link" "${WORKFLOW_SKILLS_DIR_CLAUDE}/git-branch-workflow" "${REPO_ROOT}/git-branch-workflow/skill"
+assert_link_points_to "T9d WORKFLOW_SKILLS_DIR_CODEX link" "${WORKFLOW_SKILLS_DIR_CODEX}/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill"
+wf_assert_eq "T9e default home claude dir untouched when overridden" "absent" "$([ -e "${env_home}/.claude" ] && echo present || echo absent)"
+
+out=$("$INSTALL_SH" --status --home "$env_home" --config "$env_cfg" 2>&1)
+wf_assert_contains "T9f --status respects WORKFLOW_SKILLS_DIR_*" "$out" "agy/teamwork-workflow:[[:space:]]*ok"
+
+unset WORKFLOW_SKILLS_DIR_AGY WORKFLOW_SKILLS_DIR_CLAUDE WORKFLOW_SKILLS_DIR_CODEX
+
+# --- 10. Real $HOME sentinel self-test and verification ---
+sent_home="${WF_TEST_TMP}/sentinel-fixture"
+mkdir -p "${sent_home}/.config/workflow" "${sent_home}/.claude/skills/custom" "${sent_home}/.agents/skills/empty_dir" "${sent_home}/.gemini/config/skills"
+printf 'initial-config-data\n' > "${sent_home}/.config/workflow/roles.conf"
+printf 'nested-v1\n' > "${sent_home}/.claude/skills/custom/nested.txt"
+ln -s "/tmp/some-sentinel-target" "${sent_home}/.gemini/config/skills/my_link"
+
+sent_snap1=$(_snapshot_home_paths "$sent_home")
+printf 'tampered-config-data\n' > "${sent_home}/.config/workflow/roles.conf"
+sent_snap2=$(_snapshot_home_paths "$sent_home")
+wf_assert_ne "T10a sentinel detects modified existing roles.conf content" "$sent_snap1" "$sent_snap2"
+
+printf 'nested-v2\n' > "${sent_home}/.claude/skills/custom/nested.txt"
+sent_snap3=$(_snapshot_home_paths "$sent_home")
+wf_assert_ne "T10b sentinel detects modified nested skill file content" "$sent_snap2" "$sent_snap3"
+
+REAL_HOME_AFTER=$(_snapshot_real_home)
+wf_assert_eq "T10c real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
+
+wf_test_summary 200

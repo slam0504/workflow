@@ -1,0 +1,447 @@
+#!/usr/bin/env bash
+# Shared installer/uninstaller helpers (Bash 3.2 & ShellCheck -S warning compatible)
+# Defines functions and constants only; no side effects on source.
+
+WF_ALL_SKILLS="teamwork-workflow,git-branch-workflow,bdd-acceptance"
+
+if [ "$(type -t wf_agent_skills_dir 2>/dev/null || true)" != "function" ]; then
+  _wf_installer_lib_dir=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  # shellcheck source=workflow-common.sh
+  source "${_wf_installer_lib_dir}/workflow-common.sh"
+  unset _wf_installer_lib_dir
+fi
+
+_wf_strip_trailing_slash() {
+  local p="${1:-}"
+  while [ "${#p}" -gt 1 ]; do
+    case "$p" in
+      */) p="${p%/}" ;;
+      *) break ;;
+    esac
+  done
+  printf '%s\n' "$p"
+}
+
+_wf_lex_norm_path() {
+  local raw="${1:-}"
+  local IFS='/'
+  local part
+  local stack=()
+  local top=0
+  local i=0
+  local out=""
+  local old_noglob=0
+
+  case "$-" in
+    *f*) old_noglob=1 ;;
+  esac
+  set -f
+  # shellcheck disable=SC2086
+  for part in $raw; do
+    case "$part" in
+      ""|".") continue ;;
+      "..")
+        if [ "$top" -gt 0 ]; then
+          top=$((top - 1))
+          unset "stack[$top]"
+        fi
+        ;;
+      *)
+        stack[$top]="$part"
+        top=$((top + 1))
+        ;;
+    esac
+  done
+  if [ "$old_noglob" -eq 0 ]; then
+    set +f
+  fi
+
+  if [ "$top" -eq 0 ]; then
+    printf '/\n'
+    return 0
+  fi
+
+  while [ "$i" -lt "$top" ]; do
+    out="${out}/${stack[$i]}"
+    i=$((i + 1))
+  done
+  printf '%s\n' "$out"
+}
+
+_wf_resolve_dir_phys() {
+  local dir_path="$1"
+  local norm cur tail="" base phys_anc
+
+  case "$dir_path" in
+    /*) ;;
+    *) dir_path="${PWD%/}/${dir_path}" ;;
+  esac
+  norm=$(_wf_lex_norm_path "$dir_path")
+
+  cur="$norm"
+  while [ "$cur" != "/" ] && [ ! -d "$cur" ]; do
+    base=$(basename "$cur")
+    if [ -z "$tail" ]; then
+      tail="$base"
+    else
+      tail="${base}/${tail}"
+    fi
+    cur=$(dirname "$cur")
+  done
+
+  if [ ! -d "$cur" ]; then
+    return 1
+  fi
+
+  phys_anc=$(cd -P "$cur" 2>/dev/null && pwd) || return 1
+  if [ -z "$tail" ]; then
+    printf '%s\n' "$phys_anc"
+  elif [ "$phys_anc" = "/" ]; then
+    printf '/%s\n' "$tail"
+  else
+    printf '%s/%s\n' "${phys_anc%/}" "$tail"
+  fi
+}
+
+_wf_resolve_phys_path() {
+  local target="${1:-}"
+  local dir link
+  local hops=0
+  local max_hops=40
+
+  target=$(_wf_strip_trailing_slash "$target")
+  if [ -z "$target" ]; then
+    return 1
+  fi
+  if [ ! -L "$target" ] && [ ! -e "$target" ]; then
+    return 1
+  fi
+
+  while [ -L "$target" ]; do
+    hops=$((hops + 1))
+    if [ "$hops" -gt "$max_hops" ]; then
+      return 1
+    fi
+    dir=$(cd -P "$(dirname "$target")" 2>/dev/null && pwd) || return 1
+    link=$(readlink "$target") || return 1
+    case "$link" in
+      /*) target="$link" ;;
+      *) target="${dir%/}/${link}" ;;
+    esac
+    target=$(_wf_strip_trailing_slash "$target")
+  done
+
+  if [ -d "$target" ]; then
+    (cd -P "$target" 2>/dev/null && pwd)
+  elif [ -e "$target" ]; then
+    dir=$(cd -P "$(dirname "$target")" 2>/dev/null && pwd) || return 1
+    printf '%s/%s\n' "${dir%/}" "$(basename "$target")"
+  else
+    return 1
+  fi
+}
+
+wf_path_within_dir() {
+  local dir="${1:-}"
+  local path="${2:-}"
+  local norm_dir norm_path phys_dir parent_dir phys_parent base phys_path
+
+  if [ -z "$dir" ] || [ -z "$path" ]; then
+    return 1
+  fi
+
+  case "$dir" in
+    /*) ;;
+    *) dir="${PWD%/}/${dir}" ;;
+  esac
+  case "$path" in
+    /*) ;;
+    *) path="${PWD%/}/${path}" ;;
+  esac
+
+  norm_dir=$(_wf_lex_norm_path "$dir")
+  norm_path=$(_wf_lex_norm_path "$path")
+
+  if [ "$norm_dir" = "/" ] || [ "$norm_path" = "/" ]; then
+    return 1
+  fi
+  if [ "$norm_path" = "$norm_dir" ]; then
+    return 1
+  fi
+
+  case "$norm_path" in
+    "${norm_dir%/}/"*) ;;
+    *) return 1 ;;
+  esac
+
+  phys_dir=$(_wf_resolve_dir_phys "$norm_dir") || return 1
+  parent_dir=$(dirname "$norm_path")
+  base=$(basename "$norm_path")
+  if [ -z "$base" ] || [ "$base" = "." ] || [ "$base" = ".." ]; then
+    return 1
+  fi
+
+  phys_parent=$(_wf_resolve_dir_phys "$parent_dir") || return 1
+  if [ "$phys_parent" = "/" ]; then
+    phys_path="/${base}"
+  else
+    phys_path="${phys_parent%/}/${base}"
+  fi
+
+  case "$phys_path" in
+    "${phys_dir%/}/"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+wf_skill_source_dir() {
+  local repo_root="${1:-}"
+  local skill_name="${2:-}"
+  local candidate
+
+  if [ -z "$repo_root" ] || [ ! -d "$repo_root" ]; then
+    printf 'Error: invalid repo_root "%s"\n' "$repo_root" >&2
+    return 1
+  fi
+  case "$skill_name" in
+    ""|*/*|*..*|*[!a-zA-Z0-9_-]*)
+      printf 'Error: invalid skill name "%s"\n' "$skill_name" >&2
+      return 1
+      ;;
+  esac
+
+  candidate="${repo_root%/}/${skill_name}/skill"
+  if [ ! -d "$candidate" ]; then
+    printf 'Error: skill source directory not found: %s\n' "$candidate" >&2
+    return 1
+  fi
+  (cd -P "$candidate" 2>/dev/null && pwd)
+}
+
+wf_validate_skills_csv() {
+  local repo_root="${1:-}"
+  local skills_csv="${2:-}"
+  local rest skill
+
+  if [ -z "$skills_csv" ]; then
+    printf 'Error: skills list cannot be empty\n' >&2
+    return 1
+  fi
+  case ",${skills_csv}," in
+    *,,*)
+      printf 'Error: empty skill entry in "%s"\n' "$skills_csv" >&2
+      return 1
+      ;;
+  esac
+
+  rest="${skills_csv},"
+  while [ -n "$rest" ]; do
+    skill="${rest%%,*}"
+    rest="${rest#*,}"
+    [ -n "$skill" ] || continue
+    case ",${WF_ALL_SKILLS}," in
+      *",${skill},"*) ;;
+      *)
+        printf 'Error: unknown skill "%s" (available: %s)\n' "$skill" "$WF_ALL_SKILLS" >&2
+        return 1
+        ;;
+    esac
+    wf_skill_source_dir "$repo_root" "$skill" >/dev/null || return 1
+  done
+  return 0
+}
+
+wf_symlink_state() {
+  local target_path="${1:-}"
+  local expected_source="${2:-}"
+  local actual_phys expected_phys
+
+  target_path=$(_wf_strip_trailing_slash "$target_path")
+  expected_source=$(_wf_strip_trailing_slash "$expected_source")
+
+  if [ -z "$target_path" ]; then
+    printf '%s\n' "missing"
+    return 0
+  fi
+
+  if [ -L "$target_path" ]; then
+    actual_phys=$(_wf_resolve_phys_path "$target_path" || true)
+    expected_phys=$(_wf_resolve_phys_path "$expected_source" || true)
+    if [ -n "$actual_phys" ] && [ -n "$expected_phys" ] && [ "$actual_phys" = "$expected_phys" ]; then
+      printf '%s\n' "ok"
+    else
+      printf '%s\n' "conflict-foreign-link"
+    fi
+    return 0
+  fi
+
+  if [ -e "$target_path" ]; then
+    printf '%s\n' "conflict-file"
+    return 0
+  fi
+
+  printf '%s\n' "missing"
+  return 0
+}
+
+wf_next_backup_path() {
+  local target_path="${1:-}"
+  local epoch base cand n
+
+  target_path=$(_wf_strip_trailing_slash "$target_path")
+  if [ -z "$target_path" ]; then
+    return 1
+  fi
+
+  epoch=$(date +%s) || return 1
+  base="${target_path}.bak.${epoch}"
+  cand="$base"
+  n=1
+  while [ -e "$cand" ] || [ -L "$cand" ]; do
+    cand="${base}.${n}"
+    n=$((n + 1))
+  done
+  printf '%s\n' "$cand"
+}
+
+wf_backup_path() {
+  local target_path="${1:-}"
+  local backup_dest
+
+  target_path=$(_wf_strip_trailing_slash "$target_path")
+  if [ -z "$target_path" ] || { [ ! -e "$target_path" ] && [ ! -L "$target_path" ]; }; then
+    printf 'Error: cannot backup missing path: %s\n' "${target_path:-<empty>}" >&2
+    return 1
+  fi
+
+  backup_dest=$(wf_next_backup_path "$target_path") || return 1
+  if ! mv "$target_path" "$backup_dest"; then
+    printf 'Error: failed to backup %s to %s\n' "$target_path" "$backup_dest" >&2
+    return 1
+  fi
+  printf '%s\n' "$backup_dest"
+}
+
+wf_install_skill_link() {
+  local source_dir="${1:-}"
+  local target_path="${2:-}"
+  local dry_run="${3:-0}"
+  local backup="${4:-0}"
+  local state parent_dir bak_dest
+
+  target_path=$(_wf_strip_trailing_slash "$target_path")
+  source_dir=$(_wf_strip_trailing_slash "$source_dir")
+
+  if [ -z "$source_dir" ] || [ ! -d "$source_dir" ]; then
+    printf 'Error: skill source directory not found: %s\n' "${source_dir:-<empty>}" >&2
+    return 1
+  fi
+  if [ -z "$target_path" ]; then
+    printf 'Error: target symlink path cannot be empty\n' >&2
+    return 1
+  fi
+
+  state=$(wf_symlink_state "$target_path" "$source_dir")
+  case "$state" in
+    ok)
+      printf '[OK] (unchanged) %s -> %s\n' "$target_path" "$source_dir"
+      return 0
+      ;;
+    missing)
+      if [ "$dry_run" -eq 1 ]; then
+        printf '[DRY-RUN] ln -s %s %s\n' "$source_dir" "$target_path"
+        return 0
+      fi
+      parent_dir=$(dirname "$target_path")
+      mkdir -p "$parent_dir" || return 1
+      ln -s "$source_dir" "$target_path" || return 1
+      printf '[OK] ln -s %s %s\n' "$source_dir" "$target_path"
+      return 0
+      ;;
+    conflict-file|conflict-foreign-link)
+      if [ "$backup" -ne 1 ]; then
+        printf 'Error: conflict (%s) at %s (re-run with --backup to rename existing entry)\n' "$state" "$target_path" >&2
+        return 1
+      fi
+      if [ "$dry_run" -eq 1 ]; then
+        bak_dest=$(wf_next_backup_path "$target_path") || return 1
+        printf '[DRY-RUN] mv %s %s\n' "$target_path" "$bak_dest"
+        printf '[DRY-RUN] ln -s %s %s\n' "$source_dir" "$target_path"
+        return 0
+      fi
+      bak_dest=$(wf_backup_path "$target_path") || return 1
+      printf '[BACKUP] mv %s %s\n' "$target_path" "$bak_dest"
+      parent_dir=$(dirname "$target_path")
+      mkdir -p "$parent_dir" || return 1
+      ln -s "$source_dir" "$target_path" || return 1
+      printf '[OK] ln -s %s %s\n' "$source_dir" "$target_path"
+      return 0
+      ;;
+    *)
+      printf 'Error: unexpected symlink state "%s" for %s\n' "$state" "$target_path" >&2
+      return 1
+      ;;
+  esac
+}
+
+wf_format_cfg_content() {
+  local repo_root="${1:-}"
+  local agents_csv="${2:-}"
+  local host="${3:-}"
+  local planner="${4:-}"
+  local auditor="${5:-}"
+  local reviewer="${6:-}"
+  local skills_csv="${7:-}"
+
+  printf '# workflow roles configuration\n'
+  printf 'version=1\n'
+  printf 'repo_root=%s\n' "$repo_root"
+  printf 'agents=%s\n' "$agents_csv"
+  printf 'role.host=%s\n' "$host"
+  printf 'role.planner=%s\n' "$planner"
+  printf 'role.auditor=%s\n' "$auditor"
+  if [ -n "$reviewer" ]; then
+    printf 'role.reviewer=%s\n' "$reviewer"
+  fi
+  printf 'skills=%s\n' "$skills_csv"
+}
+
+wf_config_state() {
+  local cfg_path="${1:-}"
+  local repo_root="${2:-}"
+  local agents_csv="${3:-}"
+  local host="${4:-}"
+  local planner="${5:-}"
+  local auditor="${6:-}"
+  local reviewer="${7:-}"
+  local skills_csv="${8:-}"
+
+  cfg_path=$(_wf_strip_trailing_slash "$cfg_path")
+  if [ -z "$cfg_path" ]; then
+    printf '%s\n' "missing"
+    return 0
+  fi
+
+  if [ -L "$cfg_path" ]; then
+    printf '%s\n' "conflict-foreign-link"
+    return 0
+  fi
+
+  if [ ! -e "$cfg_path" ]; then
+    printf '%s\n' "missing"
+    return 0
+  fi
+
+  if [ ! -f "$cfg_path" ]; then
+    printf '%s\n' "conflict-file"
+    return 0
+  fi
+
+  if wf_format_cfg_content "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" | cmp -s - "$cfg_path" \
+    && wf_cfg_validate "$cfg_path" >/dev/null 2>&1; then
+    printf '%s\n' "ok"
+  else
+    printf '%s\n' "conflict-file"
+  fi
+  return 0
+}
