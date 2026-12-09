@@ -394,6 +394,88 @@ scripts/foo.sh:42
 EOF
 printf '# Audit\n\nPlan-Audit-Status: unreviewed (user-override)\n\n審計結論：通過\n' > "$RUN_DIR/audit-unreviewed-fake.md"
 
+# 6a. empty [阻塞] placeholder exemption (only when 審計結論：通過 and no extra body)
+printf '# Audit\n\n**[阻塞] 無。**\n\n審計結論：通過\n' > "$RUN_DIR/audit-empty-block-bold-standalone.md"
+printf '# Audit\n\n- **[阻塞] 無。** 未發現驗收未達、越界修改、假測試、未實作項目或安全缺陷。\n\n審計結論：通過\n' > "$RUN_DIR/audit-empty-block-summary.md"
+printf '# Audit\n\n- [阻塞] 無\n\n審計結論：通過\n' > "$RUN_DIR/audit-empty-block-plain.md"
+printf '# Audit\n\n- **[阻塞] 無**\n\n審計結論：通過\n' > "$RUN_DIR/audit-empty-block-bold-item.md"
+cat > "$RUN_DIR/audit-empty-block-heading.md" <<'EOF'
+# Audit
+
+### [阻塞] 無
+
+審計結論：通過
+EOF
+printf '# Audit\n\n- [阻塞] 無阻塞問題\n\n審計結論：通過\n' > "$RUN_DIR/audit-empty-block-zh-phrase.md"
+printf '# Audit\n\n- [阻塞] 無（本輪無阻塞）\n\n審計結論：通過\n' > "$RUN_DIR/audit-empty-block-paren.md"
+printf '# Audit\n\n- [阻塞] None\n\n審計結論：通過\n' > "$RUN_DIR/audit-empty-block-none.md"
+printf '# Audit\n\n- [阻塞] N/A\n\n審計結論：通過\n' > "$RUN_DIR/audit-empty-block-na.md"
+printf '# Audit\n\n1. **[阻塞]：** 無發現。\n\n審計結論：通過\n' > "$RUN_DIR/audit-empty-block-num-colon.md"
+printf '# Audit\n\n* [阻塞] 無阻塞項目 (no issues)\n\n審計結論：通過\n' > "$RUN_DIR/audit-empty-block-ascii-paren.md"
+
+printf '# Audit\n\n- **[阻塞] 無法通過單元測試**\n\n審計結論：通過\n' > "$RUN_DIR/audit-block-fake-empty-unable.md"
+printf '# Audit\n\n- [阻塞] 無論如何都必須補測試\n\n審計結論：通過\n' > "$RUN_DIR/audit-block-fake-empty-regardless.md"
+printf '# Audit\n\n- [阻塞] 無效參數未檢查\n\n審計結論：通過\n' > "$RUN_DIR/audit-block-fake-empty-invalid.md"
+printf '# Audit\n\n- **[阻塞] 無。**\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-empty-verdict-fix.md"
+cat > "$RUN_DIR/audit-block-empty-heading-body.md" <<'EOF'
+# Audit
+
+### [阻塞] 無
+缺少核心驗證
+
+審計結論：通過
+EOF
+cat > "$RUN_DIR/audit-block-empty-list-subitem.md" <<'EOF'
+# Audit
+
+- **[阻塞] 無**
+  未處理例外情況
+
+審計結論：通過
+EOF
+printf '# Audit\n\n- [阻塞] 無，但實際缺少整合測試\n\n審計結論：通過\n' > "$RUN_DIR/audit-block-empty-comma-issue.md"
+printf '# Audit\n\n- [阻塞] 無（註）但實際缺少整合測試\n\n審計結論：通過\n' > "$RUN_DIR/audit-block-empty-paren-trailing.md"
+printf '# Audit\n\n- [阻塞] None.No blocking issues\n\n審計結論：通過\n' > "$RUN_DIR/audit-empty-block-none-dot-tight.md"
+printf '# Audit\n\n- **[阻塞] 無.**未發現問題\n\n審計結論：通過\n' > "$RUN_DIR/audit-empty-block-zh-dot-tight.md"
+cat > "$RUN_DIR/audit-empty-block-standalone-next-para.md" <<'EOF'
+# Audit
+
+**[阻塞] 無。**
+
+第 1 輪批評經重新讀檔後確認已解除：
+
+審計結論：通過
+EOF
+cat > "$RUN_DIR/audit-block-empty-list-noblank-body.md" <<'EOF'
+# Audit
+
+- [阻塞] 無
+缺少核心驗證
+
+審計結論：通過
+EOF
+cat > "$RUN_DIR/audit-block-empty-list-fence.md" <<'EOF'
+# Audit
+
+- [阻塞] 無
+  ```text
+  缺少核心驗證
+  ```
+
+審計結論：通過
+EOF
+cat > "$RUN_DIR/audit-block-empty-heading-fence.md" <<'EOF'
+# Audit
+
+### [阻塞] 無
+
+```text
+缺少核心驗證
+```
+
+審計結論：通過
+EOF
+
 assert_ok "audit report with 通過 passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-pass.md"
 assert_ok "audit report with 需修正 passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-fix.md"
 assert_fail "audit report without valid verdict fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-bad.md"
@@ -425,6 +507,33 @@ assert_fail "audit report with heading ### [阻塞] lacking evidence fails" bash
 assert_fail "audit report heading [阻塞] does not borrow evidence from next list item" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-heading-next-item.md"
 assert_fail "audit report heading [阻塞] does not borrow evidence from fenced block" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-heading-fence-fake.md"
 assert_fail "audit report cannot disguise unreviewed override as passing" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-unreviewed-fake.md"
+
+assert_ok "audit report with standalone **[阻塞] 無。** passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-bold-standalone.md"
+assert_ok "audit report with - **[阻塞] 無。** + summary passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-summary.md"
+assert_ok "audit report with - [阻塞] 無 passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-plain.md"
+assert_ok "audit report with - **[阻塞] 無** passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-bold-item.md"
+assert_ok "audit report with ### [阻塞] 無 heading passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-heading.md"
+assert_ok "audit report with - [阻塞] 無阻塞問題 passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-zh-phrase.md"
+assert_ok "audit report with - [阻塞] 無（本輪無阻塞） passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-paren.md"
+assert_ok "audit report with - [阻塞] None passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-none.md"
+assert_ok "audit report with - [阻塞] N/A passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-na.md"
+assert_ok "audit report with 1. **[阻塞]：** 無發現。 passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-num-colon.md"
+assert_ok "audit report with * [阻塞] 無阻塞項目 (no issues) passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-ascii-paren.md"
+
+assert_fail "audit report with [阻塞] 無法通過單元測試 still fails even when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-fake-empty-unable.md"
+assert_fail "audit report with [阻塞] 無論如何都必須補測試 still fails even when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-fake-empty-regardless.md"
+assert_fail "audit report with [阻塞] 無效參數未檢查 still fails even when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-fake-empty-invalid.md"
+assert_fail "audit report with **[阻塞] 無。** fails when 需修正" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-empty-verdict-fix.md"
+assert_fail "audit report with ### [阻塞] 無 + non-empty body fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-empty-heading-body.md"
+assert_fail "audit report with **[阻塞] 無** + indented sub-item fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-empty-list-subitem.md"
+assert_fail "audit report with [阻塞] 無，但實際缺少整合測試 fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-empty-comma-issue.md"
+assert_fail "audit report with [阻塞] 無（註）但實際缺少整合測試 fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-empty-paren-trailing.md"
+assert_ok "audit report with - [阻塞] None.No blocking issues passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-none-dot-tight.md"
+assert_ok "audit report with - **[阻塞] 無.**未發現問題 passes when 通過" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-zh-dot-tight.md"
+assert_ok "audit report with standalone **[阻塞] 無。** followed by blank line and paragraph passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-empty-block-standalone-next-para.md"
+assert_fail "audit report with - [阻塞] 無 + unindented next-line body fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-empty-list-noblank-body.md"
+assert_fail "audit report with - [阻塞] 無 + indented fenced block fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-empty-list-fence.md"
+assert_fail "audit report with ### [阻塞] 無 + fenced block fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-empty-heading-fence.md"
 
 # 6b. review-pack validation (P0-2)
 cat > "$RUN_DIR/review-pack-ok.md" <<'EOF'
