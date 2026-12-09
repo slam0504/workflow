@@ -48,3 +48,16 @@
 - 在 `/Users/eason/playground/workflow-bdd-p2` 已完成 `git merge origin/feat/bdd-acceptance`（本機 merge commit `1f2b370`，工作樹乾淨，尚待隨模板更新一併推送）。
 - M11 `flash` Builder 於更新模板前遭遇 `RESOURCE_EXHAUSTED (code 429): Individual quota reached`（預計約 2 小時 7 分後重置）。
 - 下一步：配額重置後直接從 M11 剩餘部分（更新 `templates/approval.md`、`templates/acceptance-spec.md` 與 `$R/template-check.py`）接續，依序完成 M12（Task 10）、M13（Task 11 + 4.4–4.6）與 M14（Final Success Audit，止於 4.7 步驟 3 之前）。完整交接檔：`/Users/eason/.gemini/antigravity-cli/brain/3054d652-958a-4a77-9db5-8bb764dcbf3f/scratch/teamwork-bdd-acceptance/handover.md`。
+
+
+### M11 模板更新完成（2026-12-09 12:15 CST）
+- **受測分支與 SHA**：`feat/bdd-acceptance-p2-skill`，HEAD 與 `origin/feat/bdd-acceptance-p2-skill` 均為 `afd9c408d1b5ab7190aa06cda6fa25108efcfbf2`（已 merge `origin/feat/bdd-acceptance` `a07278bf298b912bfb10aea3c8834cd311e37b2f`）。
+- **已更新檔案**：
+  - `bdd-acceptance/templates/approval.md`：更新為 v5 九欄位格式（含 `前一版`、`前一版雜湊`、`規格雜湊` 僅供追溯、`使用者原話` 含版本號與 commit 前 7 碼）、`## 本版差異`、`## 指紋表` 骨架與 INV v1 `ac-example` 佔位符。
+  - `bdd-acceptance/templates/acceptance-spec.md`：更新為 v5 6.1 解析規則（只有情境區段內表格列算案例、情境區段必含 Gherkin 與至少一列案例、非情境區段名稱限制與「共同約定」對指紋影響），「人工例外申請」骨架與 INV 範例均改為表格。
+  - `$R/template-check.py`：移除「規格雜湊不符」比對，改驗九欄位與新節表頭；fixture 改以 `ac_trace.py --diff` 動態產生並填入核准紀錄，驗證 `--coverage-only` 通過、`--verify-chain` 通過，以及規格修改一字後 `--coverage-only` 回傳結束碼 1 並含 `區段：開頭`／`核准後被修改`。
+- **驗收結果**：
+  - `template-check.py`：`結果：51 過 0 敗`（結束碼 0，`.scratch/template-check/` 已自動清理）。
+  - `unittest discover bdd-acceptance/tools/tests`：267 tests `OK`（結束碼 0）。
+  - `! grep -q '規格雜湊不符' $R/template-check.py`、`git diff --name-only origin/feat/bdd-acceptance...HEAD` 僅含 `bdd-acceptance/templates/*`、`git status --porcelain --untracked-files=all` 為空，整條 M11 驗收指令結束碼 `0`。
+  - 詳細輸出：`m11-builder-log.txt`。

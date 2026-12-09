@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""檢查 bdd-acceptance/templates/ 的三份模板能被 ac_trace.py 讀取。
+"""檢查 bdd-acceptance/templates/ 的三份模板能被 ac_trace.py 讀取（v5 新格式）。
 
 用法：PYTHONDONTWRITEBYTECODE=1 python3 template-check.py <p2 worktree 路徑>
 
 做法：
-1. 從三份模板取出以 ````ac-example 起頭、```` 結尾的範例區塊（前綴 INV）。
-2. 在 <worktree>/.scratch/template-check/ 建 fixture git repo，放入規格、測試清單、
+1. 檢查三份模板的結構與 v5 新格式欄位（九個欄位、本版差異、指紋表、情境區段說明）。
+2. 從三份模板取出以 ````ac-example 起頭、```` 結尾的範例區塊（前綴 INV）。
+3. 在 <worktree>/.scratch/template-check/ 建 fixture git repo，放入規格、測試清單、
    依測試清單產生的測試原始檔，commit。
-3. 依核准紀錄模板填入規格 commit 與規格雜湊，執行
-   ac_trace.py --coverage-only，預期結束碼 0；規格改一個字後預期結束碼 1。
+4. 以 ac_trace.py --diff 產生「本版差異」與「指紋表」，連同規格 commit、規格雜湊
+   併入核准紀錄範例並 commit。
+5. 執行 ac_trace.py --coverage-only（預期結束碼 0、結論：通過）與 --verify-chain（預期結束碼 0）；
+   規格改一個字後執行 --coverage-only（預期結束碼 1、含區段：開頭與核准後被修改）。
 只用標準函式庫；git 以 git CLI 呼叫，身分以環境變數提供。
 """
 import os
@@ -82,15 +85,21 @@ def write(path: Path, text: str) -> None:
     path.write_bytes(text.encode("utf-8"))
 
 
-def run_trace(tool: Path, fx: Path):
+def run_trace(tool: Path, fx: Path, *extra_args: str):
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     p = subprocess.run(
-        [sys.executable, str(tool), "--coverage-only",
-         "--spec", SPEC_REL, "--approval", APPROVAL_REL,
-         "--manifest", MANIFEST_REL, "--tests", "tests"],
+        [sys.executable, str(tool), *extra_args],
         cwd=str(fx), env=env, capture_output=True, text=True, encoding="utf-8")
     return p.returncode, p.stdout, p.stderr
+
+
+def run_coverage(tool: Path, fx: Path):
+    return run_trace(
+        tool, fx, "--coverage-only",
+        "--spec", SPEC_REL, "--approval", APPROVAL_REL,
+        "--manifest", MANIFEST_REL, "--tests", "tests",
+    )
 
 
 def main() -> int:
@@ -124,12 +133,23 @@ def main() -> int:
         check(re.search(r"^%s\s*$" % re.escape(head), spec_t, re.M) is not None,
               f"規格模板含標題：{head}")
     check("- ID 前綴：" in spec_t, "規格模板含「- ID 前綴：」欄位")
-    for label in ("版本", "規格路徑", "規格 commit", "規格雜湊", "核准日期",
-                  "使用者原話", "核准範圍"):
+    check("情境區段" in spec_t and "共同約定" in spec_t,
+          "規格模板含情境區段與共同約定說明")
+    check("| 案例 ID | 無法自動化的原因 | 已試過的手段 | 剩餘風險 |" in spec_t,
+          "規格模板含人工例外申請表格")
+
+    for label in ("版本", "前一版", "前一版雜湊", "規格路徑", "規格 commit",
+                  "規格雜湊", "核准日期", "使用者原話", "核准範圍"):
         check(re.search(r"^- %s：" % re.escape(label), appr_t, re.M) is not None,
               f"核准紀錄模板含欄位：{label}")
     check("## 接受的例外" in appr_t and "| 案例 ID | 例外種類 | 剩餘風險 |" in appr_t,
           "核准紀錄模板含例外表")
+    check(re.search(r"^## 本版差異\s*$", appr_t, re.M) is not None
+          and "| 異動 | 項目 | 說明 | 來源 |" in appr_t,
+          "核准紀錄模板含本版差異節與表頭")
+    check(re.search(r"^## 指紋表\s*$", appr_t, re.M) is not None
+          and "| 項目 | 指紋 | 狀態 | 核准於 |" in appr_t,
+          "核准紀錄模板含指紋表節與表頭")
     check("| 案例 ID | 測試識別 | 原始檔 |" in man_t, "測試清單模板含表頭")
 
     ex = {k: extract_example(v) for k, v in texts.items()}
@@ -166,19 +186,38 @@ def main() -> int:
         shash = git(fx, "hash-object", SPEC_REL)
         check(re.fullmatch(r"[0-9a-f]{40}", commit) is not None, "規格 commit 為 40 碼 SHA")
 
+        # 以 ac_trace.py --diff 產生本版差異與指紋表
+        rc_d, out_d, err_d = run_trace(tool, fx, "--diff", "--spec", SPEC_REL)
+        detail_d = f"結束碼 {rc_d}\nstdout：{out_d[-600:]}\nstderr：{err_d[-600:]}"
+        check(rc_d == 0, "範例規格：--diff 結束碼 0", detail_d)
+        check("## 本版差異" in out_d and "## 指紋表" in out_d,
+              "範例規格：--diff 輸出含「## 本版差異」與「## 指紋表」", detail_d)
+        check("Traceback" not in err_d, "範例規格：--diff stderr 無 Traceback", detail_d)
+
         appr = ex["approval"]
-        check("<規格 commit>" in appr and "<規格雜湊>" in appr,
-              "核准紀錄範例含佔位符 <規格 commit>、<規格雜湊>")
-        appr = appr.replace("<規格 commit>", commit).replace("<規格雜湊>", shash)
+        check("<規格 commit>" in appr and "<規格雜湊>" in appr
+              and "<本版差異與指紋表>" in appr,
+              "核准紀錄範例含佔位符 <規格 commit>、<規格雜湊>、<本版差異與指紋表>")
+        appr = (appr
+                .replace("<規格 commit 前 7 碼>", commit[:7])
+                .replace("<規格 commit>", commit)
+                .replace("<規格雜湊>", shash)
+                .replace("<本版差異與指紋表>", out_d.rstrip("\n")))
         write(fx / APPROVAL_REL, appr)
         git(fx, "add", "-A")
         git(fx, "commit", "-q", "-m", "fixture: approval")
 
-        rc, out, err = run_trace(tool, fx)
+        rc, out, err = run_coverage(tool, fx)
         detail = f"結束碼 {rc}\nstdout：{out[-600:]}\nstderr：{err[-600:]}"
         check(rc == 0, "未改動的範例：--coverage-only 結束碼 0", detail)
         check("結論：通過" in out, "未改動的範例：報告含「結論：通過」", detail)
         check("Traceback" not in err, "未改動的範例：stderr 無 Traceback", detail)
+
+        rc_v, out_v, err_v = run_trace(tool, fx, "--verify-chain", APPROVAL_REL)
+        detail_v = f"結束碼 {rc_v}\nstdout：{out_v[-600:]}\nstderr：{err_v[-600:]}"
+        check(rc_v == 0 and "結論：通過" in out_v,
+              "未改動的範例：--verify-chain 通過", detail_v)
+        check("Traceback" not in err_v, "未改動的範例：--verify-chain stderr 無 Traceback", detail_v)
 
         spec_file = fx / SPEC_REL
         original = spec_file.read_bytes().decode("utf-8")
@@ -186,10 +225,11 @@ def main() -> int:
         if mutated == original:
             mutated = original + "改\n"
         write(spec_file, mutated)
-        rc, out, err = run_trace(tool, fx)
+        rc, out, err = run_coverage(tool, fx)
         detail = f"結束碼 {rc}\nstdout：{out[-600:]}\nstderr：{err[-600:]}"
         check(rc == 1, "規格改一個字：--coverage-only 結束碼 1", detail)
-        check("規格雜湊不符" in out, "規格改一個字：報告含「規格雜湊不符」", detail)
+        check("區段：開頭" in out and "核准後被修改" in out,
+              "規格改一個字：報告含「區段：開頭」與「核准後被修改」", detail)
         check("Traceback" not in err, "規格改一個字：stderr 無 Traceback", detail)
     except Exception as e:  # fixture 準備失敗要明確計為失敗，不得 Traceback
         check(False, "fixture 準備與執行", f"{type(e).__name__}：{e}")
