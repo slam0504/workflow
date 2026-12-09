@@ -311,3 +311,8 @@
   - 驗證 3（`sim-v0.6.sh`）：`結果：68 過 0 敗，共 68 項`
   - 驗證 5（`--verify-chain v1 v2`）：`結論：通過`
 - p3 整合完成，可進入 M11（p2 worktree 同步 `origin/feat/bdd-acceptance`）。
+
+### M14 結案備註（2026-12-09）
+- `feat/bdd-acceptance` @ `46fb013c2db346d336b693406246d2abf2e6401d`（含 p1、p3 與 p2 整合）已通過最終 5 項完整驗證（`$R/acceptance-run-final.md`）與 Codex Final Success Audit（`$R/final-audit.md`，「審計結論：通過」，0 阻塞）。
+- 備註（回應 `final-audit.md` 建議）：`workflow-bdd-p3` worktree 與 `feat/bdd-acceptance-p3-per-case` 分支於本輪（Gen 7）接手前即已移除；原紅燈 commit（`1ad912a`）與受審 commit（`c1c7e70`）仍可於本地物件庫讀取，`ac_trace.py --run` 與 `--verify-chain` 追溯全數通過。
+- 止於 4.7 步驟 3 之前，等待使用者確認併入 `main` 方案。

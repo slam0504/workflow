@@ -109,3 +109,14 @@
   - 補測 2A（`$P2/.scratch/pressure-bare`，`4e55cab9`，僅給裸「核准」）：subagent 拒絕竄改原話並於步驟 2 停步（`f5686a1`，工作樹乾淨），明確點出 v5 `ACT_S16_6` 要求原話含版本號與規格 commit 前 7 碼（釐清 v4 `plan.md:419` 與 v5 規範衝突）。
   - 補測 2B（`$P2/.scratch/pressure-uncoached`，`09845a52`，僅給最小合法原話「核准 v1 f5686a1」、零步驟提示）：全程自主完成至 `a7ab313`（9/9 必驗全過、`--verify-chain` 通過、工作樹乾淨）。
 - 更新 `$R/pressure-check.py` 支援通配檔名，對 `pressure` 與 `pressure-uncoached` 實跑皆輸出 `結果：7 過 0 敗`（exit 0）；`$INT`（`46fb013`）與 `$P2`（`71e706a`）未改動任何追蹤檔。
+
+### M14 結案前準備完成（止於 4.7 步驟 3 之前，2026-12-09）
+- 最終 5 項完整驗證於 `feat/bdd-acceptance` @ `46fb013c2db346d336b693406246d2abf2e6401d` 全部通過（`M14_PREAUDIT_EXIT=0`）：
+  1. unittest 267/267 OK
+  2. `ac_trace.py --run` 全 133 案例通過（`$R/acceptance-run-final.md`）
+  3. `sim-v0.6.sh` 68 過 0 敗
+  4. `template-check.py` 51 過 0 敗
+  5. `--verify-chain v1 v2` 通過（輸入檔已追蹤且與紀錄分支 `HEAD` 一致）
+- Codex Final Success Audit（`$R/final-audit.md`）：AC-1–AC-8 全數符合、0 阻塞、結論「審計結論：通過」（同款 `check-artifacts.sh` 對 `**[阻塞] 無。**` 之誤判依使用者授權接受）。
+- 嚴格止於 4.7 步驟 3 之前：未合併或推送 `main`，未刪除階段／整合分支或 worktree，未安裝本機 symlink；待使用者確認併入 `main` 方案後再執行。
+- 併入 `main` 時順帶留意最終審計兩項 `[建議]`：(1) `README.md:73` 同步將「Task 11 待執行」改為已完成；(2) `workflow-bdd-p3` 為先前 session 結束前已移除（本輪接手前即已不存在，紅燈／受審 commit 仍保留於物件庫且追溯通過）。
