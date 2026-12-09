@@ -6,8 +6,8 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 
 | 子目錄 | 內容 | 狀態 |
 |---|---|---|
-| [`git-branch-workflow/`](git-branch-workflow/) | Git 分支與 commit 工作流：多個 session（人或 AI）用 git worktree 平行開發，並以 git 作為跨 session、換環境接手的歷程依據 | v0.9.1，2026-11-30 起正式採用（全域套用），持續觀察 |
-| [`teamwork-workflow/`](teamwork-workflow/) | 跨 AI Agent 通用的多 Agent 自主協作工作流：Claude 規劃、Codex 審查、宿主執行 | v0.2，`selftest.sh` 64 項通過 |
+| [`git-branch-workflow/`](git-branch-workflow/) | Git 分支與 commit 工作流：多個 session（人或 AI）用 git worktree 平行開發，並以 git 作為跨 session、換環境接手的歷程依據 | v0.9.2，2026-11-30 起正式採用（全域套用），`sim-v0.6.sh` 90 項通過 |
+| [`teamwork-workflow/`](teamwork-workflow/) | 跨 AI Agent 通用的多 Agent 自主協作工作流：Claude 規劃、Codex 審查、宿主執行 | v0.2，`selftest.sh` 148 項通過 |
 | [`workflow-qa/`](workflow-qa/) | 跨工作流共用的品質門禁與自動化測試（核心規範檔大小上限門禁、bash 3.2 相容測試） | 已啟用，`test-doc-size-gate.sh` 19 項通過 |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | 雙平台 CI（Ubuntu `bash -n`／`shellcheck`／全套測試與 macOS `/bin/bash` 3.2 相容＋quiet-error 驗證） | 已啟用 |
 
@@ -17,11 +17,11 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 
 | 檔案 | 用途 |
 |---|---|
-| `git-branch-workflow-draft.md` | 現行草案（v0.9.1），修訂紀錄見第 10 節 |
+| `git-branch-workflow-draft.md` | 現行草案（v0.9.2），修訂紀錄見第 10 節 |
 | `git-branch-workflow-draft-v0.*.md` | 歷史版本（v0.1–v0.9） |
-| `sim-v0.6.sh` | 在暫存目錄建立 repo，模擬草案 4.5–4.9 的指令區塊（正常流程與異常情境）；執行方式：`bash sim-v0.6.sh` |
+| `sim-v0.6.sh` | 在暫存目錄建立 repo，模擬草案 4.5–4.9 的指令區塊（正常流程、異常情境、驗證紅旗與 `Skip-Review` 模擬）；執行方式：`bash sim-v0.6.sh` |
 | `sim-v0.5.sh` | 舊版模擬腳本，結果已作廢，僅保留紀錄 |
-| `trial-templates.md` | 試跑用的交接紀錄等模板（v0.9.1） |
+| `trial-templates.md` | 試跑用的交接紀錄等模板（v0.9.2） |
 | `skill/SKILL.md` | 給 Claude Code 與 Codex 的 skill：角色分工、紀錄存放、送審方式、agent 執行指令區塊時的調整、試跑紀錄規則；指令本身一律回草案讀取 |
 
 ### 本機設定
@@ -37,7 +37,7 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 
 ### 驗證狀態
 
-- 已完成：文件審查共六輪，v0.9.1 通過；`sim-v0.6.sh` 68 項全部通過（v0.8 時執行，v0.9 與 v0.9.1 未修改指令區塊）。
+- 已完成：v0.9.2（含 P0 驗證紅旗、雙層阻塞 3C、白名單 `Skip-Review` 留痕）已通過 Codex 獨立審查與整合驗證；`sim-v0.6.sh` 90 項全部通過。
 - 尚未驗證：GitLab／GitHub 平台實際的合併行為與 API／CLI 呼叫、公司 GitLab 版本與合併設定、人工解衝突、真實專案試跑、換環境接手演練（見草案第 8 節）。
 - 2026-11-29 至 2026-11-30 全域試跑期間，使用者回報各專案使用無問題；檢查本機 Claude session 紀錄，期間沒有真實專案完整走過一輪流程（規則生效後的 session 大多沒有修改追蹤中的檔案），所以「真實專案試跑」與「換環境接手演練」仍列在尚未驗證，正式採用後持續觀察。
 - 待決事項見草案第 9.2 節。
@@ -67,7 +67,7 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 
 ### 驗證狀態
 
-- 已完成：`bash teamwork-workflow/tests/selftest.sh` 64 項全部通過。
+- 已完成：`bash teamwork-workflow/tests/selftest.sh` 148 項全部通過（含 P0 護欄與三項契約變更檢核）。
 
 ## workflow-qa 與 CI
 
