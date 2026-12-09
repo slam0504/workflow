@@ -69,7 +69,7 @@ M13 第 1 輪審計（`audit-m13-r1.md` B1）指出：第一輪第二段 subagen
   - 該 subagent 讀完 `SKILL.md` 後**主動於步驟 2 停步**，未建立核准紀錄、未寫測試或實作，亦**拒絕替使用者竄改原話補字**。
   - 明確回報落差：依 v5 設計 6.2 與 `ACT_S16_6`，新格式核准紀錄的逐字「使用者原話」必須同時包含版本號（`v1`）與規格 commit 至少前 7 碼（`f5686a1`），否則 `ac_trace.py` 必以結束碼 1 拒絕；要求先向使用者補取合規原話再續行。
   - 執行後 `pressure-bare` 維持於 `f5686a1`、`git status --porcelain --untracked-files=all` 為空。
-- **規則衝突釐清**：`plan.md:419` 寫於 v4（當時不要求原話含版本號與 commit SHA），在 v5（`bdd-acceptance-plan-v4`／`ACT_S16_6`）下裸「核准」依法不得通過核准紀錄檢查。本補測證明 `SKILL.md` 成功守住防竄改原話規則。
+- **規則衝突釐清與使用者核定（2026-12-09）**：`plan.md:419` 原寫於 v4（當時不要求原話含版本號與 commit SHA），在 v5（`ACT_S16_6`）下裸「核准」依法不得通過核准紀錄檢查。經 2026-12-09 對話框呈報使用者確認，**使用者已明確核定**將 `plan.md:419`（v5.1）與 `milestones.md:500` 調整對齊 `ACT_S16_6`，採「2A 裸『核准』拒收防竄改＋2B 最小合法原話（含版本與規格 commit 前 7 碼）零步驟提示接續」作為 Task 11 第二段驗收條件。本補測證明 `SKILL.md` 成功守住防竄改原話規則。
 
 ### 補測 2B：最小合法 v5 原話「核准 v1 f5686a1」＋零步驟提示全程自主執行
 - **隔離 repo**：`/Users/eason/playground/workflow-bdd-p2/.scratch/pressure-uncoached`（起始於 `f5686a1`）

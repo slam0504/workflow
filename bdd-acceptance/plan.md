@@ -416,7 +416,7 @@ junit_runner.py --out DIR [--pattern GLOB] START_DIR   # 預設 pattern test*.py
 p2 執行者回報後、送 Codex 審查前，由整合者依 superpowers `writing-skills` 進行（subagent 不能再派 subagent）。
 
 - [ ] **Step 1**：在 p2 worktree 的 `.scratch/pressure/` 建一個小型範例專案（例如「發票逾期判定」Python 函式加 CLI），派一個新 subagent，只給它 `bdd-acceptance/skill/SKILL.md` 的路徑與需求描述，要求照 skill 執行。
-- [ ] **Step 2**：subagent 停下來等核准後，派另一個新 subagent 接續，給它核准原話「核准」。
+- [ ] **Step 2**（v5.1，2026-12-09 經使用者核定對齊 `ACT_S16_6`）：subagent 停下來等核准後，派全新無步驟提示 subagent 分兩組驗證——(2A) 給原訂裸原話「核准」時，確認 subagent 不竄改原話並依 v5 `ACT_S16_6` 停步要求補齊版本號與規格 commit 前 7 碼；(2B) 給最小合法 v5 原話「核准 v1 <規格 commit 前 7 碼>」（零步驟提示），確認其自主完成核准紀錄、紅燈證據、實作與完整驗收。
 - [ ] **Step 3**：逐項記錄在 `$R/pressure-test-p2.md`：寫出情境後停下來等核准、寫下核准紀錄、展開邊界與錯誤案例、沒有寫出人工測試步驟、先留下紅燈證據、執行中沒有要求使用者介入、依實際資料模式分開報告。不符合的項目交給新的 p2 修正 subagent。
 
 ### p2 完成條件
@@ -1233,3 +1233,4 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s bdd-acceptance/tools/t
   - 文字修正：v4 條目原寫「對應 tag `bdd-acceptance-plan-v2`」，實際 tag 指向 v4.1，改標在 v4.1。
 - v4.4（2026-12-06）：依使用者對 p1 完整審查第 1 輪（`review-p1-r1.md`）的核定，Task 8 Step 1 補 zsh 陣列展開說明（`--red "${ids[@]}"`）。來源：T8-1 試跑觀察。
 - v5（2026-12-08，對應 tag `bdd-acceptance-plan-v4`）：經使用者對話框直接核准設計第 12 版（SHA-256 `da7f3956…`）四項決策與同步後的 p3 實作計畫，正式併入階段 p3（per-case），新增結束碼 `3` 與「檔案格式契約」更新註記，並同步 `ACT_S18_2`（補「只驗指定案例」與 `_not_ancestor_cases`）、`ACT_S22_9`（補 `結論：不通過` 與不適用結束碼 2 說明）及 Task 2 Step 2 的 `\u2028` 跳脫寫法。
+- v5.1（2026-12-09）：經使用者透過對話框核定（回應 M13 第 2 輪審計 `audit-m13-r2.md` B1），將 Task 11 Step 2 原 v4 條文對齊 v5 `ACT_S16_6`，明定以「2A 裸『核准』拒收防竄改＋2B 最小合法原話（含版本號與規格 commit 前 7 碼）零步驟提示接續」作為壓力測試第二段驗收條件。
