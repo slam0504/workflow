@@ -92,3 +92,14 @@
 - 於 `$P2/.scratch/pressure/` 完成兩段乾淨 subagent 端到端壓力測試（`d6eeb54a` 停於規格 commit `f5686a1` 與 `--diff` 後待核准；`ccd9ef0e` 獲原話後完成 `invoice-v1.md`、`red-v1.md`、`run-v1.md` 至 `2078faf`，9/9 必驗全過）與設計 6.8 五項程序審查情境測試（`9d441151`，5/5 命中）。
 - 自動化檢核腳本：`$R/pressure-check.py` 執行 `PYTHONDONTWRITEBYTECODE=1 python3 $R/pressure-check.py "$P2/.scratch/pressure"` 輸出 `結果：7 過 0 敗`（exit 0）；報告存 `$R/pressure-test-p2.md`。
 - `$P2` 受審 SHA 維持 `71e706ab639fe4587d2f8157560801566bfb9256`（工作樹乾淨），準備送 Codex 4.4 審查（`$R/review-p2-r1.md`）。
+
+### M13 完成（p2 4.4 審查通過、4.5 squash 合併與 4.6 整合驗證，2026-12-09）
+- Codex 4.4 審查紀錄：`/Users/eason/playground/workflow-records/bdd-acceptance/review-p2-r1.md`（`審查結論：通過`，受審 SHA `71e706ab639fe4587d2f8157560801566bfb9256`，0 阻塞）。
+- 4.5 squash 合併進 `feat/bdd-acceptance`：`MERGED_SHA = 0b92ac3423392e2a376887eb6ec451e643d99ca3`（`feat(bdd-acceptance-p2)`，trailer 經 `git interpret-trailers --parse` 核對通過）。
+- 4.6 整合驗證通過並建立 `chore(verify)` commit：`46fb013c2db346d336b693406246d2abf2e6401d`（`Validated-SHA: 0b92ac3423392e2a376887eb6ec451e643d99ca3`，已推送至 `origin/feat/bdd-acceptance`）：
+  - 驗證 1（unittest）：`Ran 267 tests in 194.751s` / `OK`
+  - 驗證 2（`--run` 全 133 案例）：`/Users/eason/playground/workflow-records/bdd-acceptance/acceptance-run-int-p2.md`（`結論：通過`，必驗 131 個全過 + 2 核准例外）
+  - 驗證 3（`sim-v0.6.sh`）：`結果：68 過 0 敗，共 68 項`
+  - 驗證 4（`template-check.py`）：`結果：51 過 0 敗`
+  - 驗證 5（`--verify-chain v1 v2`）：`結論：通過`
+- p2 整合完成，待 Codex M13 審計後進入 M14（Final Success Audit，止於 4.7 步驟 3 之前）。
