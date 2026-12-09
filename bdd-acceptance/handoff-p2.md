@@ -127,3 +127,14 @@
   - 步驟 1b：雙邊 9 項完整整合驗證全數通過（unittest 267/267 OK、`ac_trace --run` 全 133 案例 `$R/acceptance-run-main.md`、`sim-v0.6.sh` 90/90、`template-check.py` 51/51、`--verify-chain v1 v2`、`teamwork selftest` 150/150、`test-doc-size-gate` 19/19、`doc-size-gate --ci` 含 `gbw SKILL.md` 14036<=20000 bytes、全部 `.sh` `bash -n`），建立 `Main-Base` 驗證紀錄 `83c6e650c41af31156a8a9467644c86caec6deb9` 並推送 `origin/feat/bdd-acceptance`。
   - 步驟 2–3：核對 `Main-Base` 與 `origin/main` 一致後，於 `main` 執行 `git merge --no-ff` 並推送 `origin/main`（`b6cd6a57e3e0aa2a0bce627df8181f6ca97e3f9b`）。
 - 尚未執行（待使用者確認）：4.8 清理遠端／本機階段與整合分支／worktree、安裝本機 `~/.claude/skills/bdd-acceptance` 與 `~/.agents/skills/bdd-acceptance` symlink、以及 4.8 後於 `main` 執行一次 `--regression`。
+
+### 4.8 清理與合併後收尾完成（2026-12-09）
+- **4.8 安全清理**（皆以 `--force-with-lease` 與 `update-ref -d` 驗證後刪除）：
+  - 移除遠端與本機 `feat/bdd-acceptance-p2-skill`（`REVIEWED=71e706ab639fe4587d2f8157560801566bfb9256`）及 `/Users/eason/playground/workflow-bdd-p2` worktree。
+  - 移除遠端與本機 `feat/bdd-acceptance`（`INT_SHA=83c6e650c41af31156a8a9467644c86caec6deb9`，已確認為 `origin/main` 祖先）及 `/Users/eason/playground/workflow-int-bdd` worktree。
+  - 保留 `workflow-records` 分支與 worktree。
+- **本機 skill symlink 安裝**：
+  - `~/.claude/skills/bdd-acceptance` → `/Users/eason/playground/workflow/bdd-acceptance/skill`
+  - `~/.agents/skills/bdd-acceptance` → `/Users/eason/playground/workflow/bdd-acceptance/skill`
+- **`main` 回歸執行驗證**：於 `main`（`b6cd6a57e3e0aa2a0bce627df8181f6ca97e3f9b`，乾淨工作樹）執行 `PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py --run --regression ...`，產出 `$R/acceptance-run-main-regression.md`（結束碼 `0`、`結論：通過`，必驗 131 全過＋2 例外）。
+- 全案正式結案。
