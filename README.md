@@ -8,6 +8,8 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 |---|---|---|
 | [`git-branch-workflow/`](git-branch-workflow/) | Git 分支與 commit 工作流：多個 session（人或 AI）用 git worktree 平行開發，並以 git 作為跨 session、換環境接手的歷程依據 | v0.9.1，2026-11-30 起正式採用（全域套用），持續觀察 |
 | [`teamwork-workflow/`](teamwork-workflow/) | 跨 AI Agent 通用的多 Agent 自主協作工作流：Claude 規劃、Codex 審查、宿主執行 | v0.2，`selftest.sh` 64 項通過 |
+| [`workflow-qa/`](workflow-qa/) | 跨工作流共用的品質門禁與自動化測試（核心規範檔大小上限門禁、bash 3.2 相容測試） | 已啟用，`test-doc-size-gate.sh` 19 項通過 |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | 雙平台 CI（Ubuntu `bash -n`／`shellcheck`／全套測試與 macOS `/bin/bash` 3.2 相容＋quiet-error 驗證） | 已啟用 |
 
 ## git-branch-workflow
 
@@ -66,3 +68,23 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 ### 驗證狀態
 
 - 已完成：`bash teamwork-workflow/tests/selftest.sh` 64 項全部通過。
+
+## workflow-qa 與 CI
+
+### 檔案
+
+| 檔案 | 用途 |
+|---|---|
+| `workflow-qa/README.md` | 門禁用途、設定檔格式、`pre-commit` hook 安裝方式與驗證指令說明 |
+| `workflow-qa/doc-size-gate.sh` | 核心規範檔大小上限門禁（支援 `--staged` 預提交防自肥比對與 `--ci` 禁 symlink 檢查） |
+| `workflow-qa/doc-size-limits.conf` | 核心規範檔位元組上限設定（`teamwork-workflow/skill/SKILL.md`、`teamwork-workflow/teamwork-spec.md`、`git-branch-workflow/skill/SKILL.md`） |
+| `workflow-qa/tests/test-doc-size-gate.sh` | 隔離暫存 repo 行為測試（涵蓋正常通過、超限攔截、超限縮小放行、同 commit 改上限不採計、symlink 拒絕、12 位數溢位與非法值檢查） |
+| `.github/workflows/ci.yml` | 雙平台 GitHub Actions CI：Ubuntu（`bash -n`、`shellcheck -S warning`、全套測試）與 macOS（`/bin/bash` 3.2 版本守衛與 quiet-error 掃描） |
+
+### 驗證與執行方式
+
+```bash
+for f in workflow-qa/doc-size-gate.sh workflow-qa/tests/test-doc-size-gate.sh; do /bin/bash -n "$f"; done
+/bin/bash workflow-qa/tests/test-doc-size-gate.sh
+/bin/bash workflow-qa/doc-size-gate.sh --ci
+```

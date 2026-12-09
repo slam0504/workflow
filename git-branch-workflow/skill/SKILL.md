@@ -15,6 +15,7 @@ description: >
   本 skill 只補充 AI agent 執行草案時的分工與注意事項，不複製草案的指令；指令一律回草案對應小節讀取當下版本。
 - 先讀草案第 3 節（角色）與第 4 節開頭「指令區塊的共同規則」，再依角色讀需要的小節，不必一次讀完整份。
 - 交接紀錄模板：同目錄的 `trial-templates.md` 模板 A。
+- 顯式規則指路：執行任何動作前先對照上表／下表指出之草案對應小節與允許範圍；不可憑印象省略核對或越界修改。
 - 本 skill 與草案衝突時以草案為準，並記入試跑紀錄（第 7 節）。
 
 ## 1. 適用範圍與角色
@@ -40,7 +41,7 @@ description: >
    - 遠端：`origin`。repo 沒有遠端就停止並問使用者。
    - `<驗證指令>`：從專案 CLAUDE.md／AGENTS.md、`package.json` scripts、Makefile、CI 設定推得，寫進規劃書。
    - 預設不走 MR（4.5、4.7 在本機合併，4.9 不適用）；使用者要求走 MR 時才依 4.9。
-4. 需求只需要一個階段時，就規劃成單一階段 `p1`，流程不省略。
+4. 需求只需要一個階段或屬低風險小任務時，合併規劃成單一階段 `p1` 批次實作與送審，流程不省略。規劃審查包須為純事實＋明確定界（草案 4.1）；涉及金流／帳務、權限／驗證、批次刪資料之高風險變動須切為獨立階段。
 5. 對外且不易撤回的動作先問使用者：4.7 步驟 3（合併並推送 `main`）、4.8 刪除遠端分支。推送 `feat/*` 分支、tag 與紀錄分支不必每次確認。
 
 ## 3. 紀錄存放（預設）
@@ -48,7 +49,7 @@ description: >
 交接紀錄、審查紀錄、試跑紀錄放在獨立的紀錄分支 `workflow-records`，不放在階段分支：寫在階段分支會改變受審 SHA，每次更新紀錄都要重新審查。
 
 - worktree：`../<repo>-records`（`<repo>` 是主 checkout 的目錄名稱）
-- 檔案：`<topic>/handoff-p<N>.md`、`<topic>/review-p<N>-r<M>.md`、`trial-log.md`
+- 檔案：`<topic>/handoff-p<N>.md`、`<topic>/review-p<N>-r<M>.md`、`<topic>/skip-p<N>.md`、`trial-log.md`
 - 建立（整合者，只做一次；遠端已有就沿用）：
   ```bash
   git fetch origin
@@ -65,11 +66,11 @@ description: >
 
 每個階段派一個 subagent；互不影響的階段可以平行派出。prompt 要自包含：
 
-- 要先載入 `git-branch-workflow` skill，角色是 `<topic>-p<N>` 的階段執行者
-- 規劃書中這個階段的範圍、完成條件、允許開始條件
+- 要先載入 `git-branch-workflow` skill，角色是 `<topic>-p<N>` 的階段執行者（顯式指路：必讀草案 4.3、4.4、5.1、第 6 節與禁止越界清單）
+- 規劃書中這個階段的範圍（明確允許修改檔案）、完成條件、允許開始條件
 - 分支名稱、base tag、worktree 路徑（`../<repo>-p<N>`）、`<驗證指令>`
 - 交接紀錄檔的絕對路徑（在紀錄 worktree）
-- 完成條件：commit 符合 5.1、已推送、驗證指令通過、交接紀錄已寫；回報分支頂端 SHA
+- 完成條件：commit 符合 5.1、已推送、驗證指令通過、交接紀錄已寫；回報與交接須採精簡格式（首行結論＋最多 5 行關鍵事實，長輸出存檔附路徑）並附上分支頂端 SHA
 
 審查要求修正時，派新的 subagent，附上審查紀錄的路徑。
 
@@ -88,6 +89,11 @@ codex exec -C <階段 worktree> -s read-only \
   - 需修正：依第 4 節派新的 subagent 修正，再送下一輪（`<M>` 加 1）。
   - 通過：commit 並推送紀錄分支，以這份紀錄的受審 SHA 作為 4.5 的 `Reviewed-SHA`。
   - 檔案不存在、沒有結論行，或紀錄中的受審 SHA 與送審時不同：停止並回報，不要自行判定通過。
+- 雙層阻塞與對抗查證（草案 4.4）：
+  - 審查紀錄須附強制讀檔舉證（`路徑:行號` 或實測命令輸出）；面對批評採「預設批評可能是錯的、不表決」實證查核。
+  - 第一層無條件硬阻塞（測試／驗證失敗、規格未達、假測試／過度 mock／刪改測試、越界修改、未實作 stub、安全／權限／資料損毀）一律判 `需修正`；第二層非驗證失敗類套用重大三條件，未達三條件者歸 `[建議]`。
+  - 連續 3 輪修正後仍未過且已無第一層硬阻塞時，使用者可選單次確認輪 `3C`（僅審第 3 輪修正 diff；通過後仍須以最新受審 SHA 作為 `Reviewed-SHA`）。
+- 白名單免審（`Skip-Review` 留痕，草案 4.4／5.2）：僅限純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動（排除任何程式碼／腳本／測試及引用他處行號／函式／指令語意之規範檔；嚴禁以改動行數少跳過程式碼審查）。免審時須寫 `<紀錄 worktree>/<topic>/skip-p<N>.md`（理由、檔案清單、自核輸出），於 4.5 改用 `Skip-Review`＋`Skip-Reviewed-SHA`，絕不可偽造或代填 `Reviewed-SHA`。
 - Codex 審查者：只讀，不執行任何 git 寫入；需要跑測試但被唯讀限制擋下時，列為未驗證項目並說明原因。
 
 ## 6. agent 執行草案指令區塊時的調整
@@ -104,13 +110,28 @@ codex exec -C <階段 worktree> -s read-only \
        && T=$(git interpret-trailers --parse "<訊息檔>") \
        && test "$(printf '%s\n' "$T" | grep '^Phase:')" = 'Phase: <topic>-p<N>' \
        && test "$(printf '%s\n' "$T" | grep '^Reviewed-SHA:')" = "Reviewed-SHA: $REVIEWED" \
+       && ! printf '%s\n' "$T" | grep -q '^Skip-Review:' \
+       && ! printf '%s\n' "$T" | grep -q '^Skip-Reviewed-SHA:' \
        && test "$(printf '%s\n' "$T" | grep '^Refs:')" = 'Refs: <票號>' \
        || exit 1
      ```
-     `--parse` 只輸出 git 認得的 trailer，所以 `Reviewed-SHA` 被空行隔開時這裡就會失敗；每個欄位都要剛好一行而且值相符，同一欄位多出矛盾的值也會擋下。核對在 commit 之前，失敗不會改動任何 git 狀態。
-3. **佔位符全部換成實際值**：`<topic>`、`<slug>`、`<repo>`、`<驗證指令>`、`<票號>` 等換完才執行，不可留下角括號。沒有票號時 `Refs` 寫規劃書 tag（例如 `<topic>-plan-v1`）。`<Reviewed-SHA>` 必須取自審查紀錄，**不可**用 `git rev-parse` 現取遠端頂端代替，否則 4.5 的核對就失去意義。
+     `--parse` 只輸出 git 認得的 trailer，所以 `Reviewed-SHA` 被空行隔開時這裡就會失敗；每個欄位都要剛好一行而且值相符，同一欄位多出矛盾的值也會擋下，且不得混用 `Skip-Review`／`Skip-Reviewed-SHA`。核對在 commit 之前，失敗不會改動任何 git 狀態。
+     若該階段為 4.4 白名單免審（已寫 `skip-p<N>.md`），改設 `SKIP_REVIEWED` 並核對不含 `Reviewed-SHA`、恰有一行相符階段且理由非空之 `Skip-Review`，以及對應的 `Skip-Reviewed-SHA`：
+     ```bash
+     test -n "$SKIP_REVIEWED" \
+       && T=$(git interpret-trailers --parse "<訊息檔>") \
+       && test "$(printf '%s\n' "$T" | grep '^Phase:')" = 'Phase: <topic>-p<N>' \
+       && ! printf '%s\n' "$T" | grep -q '^Reviewed-SHA:' \
+       && test "$(printf '%s\n' "$T" | grep -c '^Skip-Review:')" -eq 1 \
+       && printf '%s\n' "$T" | grep -q '^Skip-Review: <topic>-p<N> [^[:space:]]' \
+       && test "$(printf '%s\n' "$T" | grep '^Skip-Reviewed-SHA:')" = "Skip-Reviewed-SHA: $SKIP_REVIEWED" \
+       && test "$(printf '%s\n' "$T" | grep '^Refs:')" = 'Refs: <票號>' \
+       || exit 1
+     ```
+3. **佔位符全部換成實際值**：`<topic>`、`<slug>`、`<repo>`、`<驗證指令>`、`<票號>` 等換完才執行，不可留下角括號。沒有票號時 `Refs` 寫規劃書 tag（例如 `<topic>-plan-v1`）。`<Reviewed-SHA>` 必須取自審查紀錄，**不可**用 `git rev-parse` 現取遠端頂端代替，亦不可將免審階段偽填為 `Reviewed-SHA`，否則 4.5 的核對就失去意義。
 4. **核對失敗就停止**：任何 `test` 核對失敗或整段回傳非 0，停止並回報失敗的是哪一項、相關 SHA 是什麼。不改寫指令、不拿掉核對、不加 `--force`、不手動補建驗證紀錄；依草案該節列出的處理方式處理，草案沒寫到的情況問使用者。
-5. 認為草案指令的順序或旗標需要調整時，不要自行修改，記入試跑紀錄，由人決定是否修訂草案。
+5. **驗證紅旗與 `git stash -u`（草案 4.6）**：驗證須確認假綠三問（變異生效／測試總數吻合／到達目標狀態），防範假紅與 mock 承重支；若使用 `git stash` 清理工作目錄，必須用 `git stash -u` 不可省 `-u`，避免未追蹤檔殘留造成假通或阻塞 4.6 核對。
+6. 認為草案指令的順序或旗標需要調整時，不要自行修改，記入試跑紀錄，由人決定是否修訂草案。
 
 ## 7. 交接與試跑紀錄
 

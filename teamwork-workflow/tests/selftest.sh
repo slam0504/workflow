@@ -56,10 +56,27 @@ do
   assert_ok "Referenced path exists: $rel" test -s "$SKILL_DIR/$rel"
 done
 
-# 1b. SKILL.md stays host-agnostic (no AGY-only tool names or tier names)
-assert_fail "SKILL.md has no hardcoded invoke_subagent" grep -q 'invoke_subagent' "$SKILL_DIR/SKILL.md"
-assert_fail "SKILL.md has no hardcoded ask_question" grep -q 'ask_question' "$SKILL_DIR/SKILL.md"
-assert_fail "SKILL.md has no hardcoded flash_lite" grep -q 'flash_lite' "$SKILL_DIR/SKILL.md"
+# 1b. SKILL.md stays host-agnostic & within size budget
+for forbidden in \
+  invoke_subagent \
+  ask_question \
+  flash_lite \
+  EnterPlanMode \
+  ExitPlanMode \
+  AskUserQuestion \
+  PreToolUse \
+  Workflow \
+  sonnet \
+  opus \
+  haiku
+do
+  assert_fail "SKILL.md has no hardcoded $forbidden" grep -q "$forbidden" "$SKILL_DIR/SKILL.md"
+done
+
+SKILL_BYTES="$(wc -c < "$SKILL_DIR/SKILL.md" | tr -d ' ')"
+SPEC_BYTES="$(wc -c < "$ROOT_DIR/teamwork-spec.md" | tr -d ' ')"
+assert_ok "SKILL.md size ($SKILL_BYTES bytes) < 16000" test "$SKILL_BYTES" -lt 16000
+assert_ok "teamwork-spec.md size ($SPEC_BYTES bytes) < 24000" test "$SPEC_BYTES" -lt 24000
 
 # 2. Shell syntax check
 for sh_file in "$SCRIPTS_DIR"/*.sh "$ROOT_DIR/tests/selftest.sh"; do
@@ -78,7 +95,7 @@ assert_ok "init-run.sh creates run dir" bash "$SCRIPTS_DIR/init-run.sh" "$RUN_DI
 assert_ok "request.md passes check-artifacts" bash "$SCRIPTS_DIR/check-artifacts.sh" request "$RUN_DIR/request.md"
 assert_ok "progress.md created" test -s "$RUN_DIR/progress.md"
 
-# 4. milestones.md validation (valid & invalid)
+# 4. milestones.md validation (valid, half-number, unreviewed override & invalid)
 cat > "$RUN_DIR/milestones.md" <<'EOF'
 # Milestones: demo-topic
 
@@ -92,11 +109,155 @@ Demo
 
 ### M1: Core
 - **目標**：Build core
+- **子任務**：
+  - [ ] Task 1: implement core
+- **自動化驗收指令**：`echo ok`
 
 ## 平行工作軌與風險控管
 Demo
 EOF
 assert_ok "valid milestones.md passes" bash "$SCRIPTS_DIR/check-artifacts.sh" milestones "$RUN_DIR/milestones.md"
+
+cat > "$RUN_DIR/milestones-goal-verify.md" <<'EOF'
+# Milestones: demo-goal-verify
+
+## 規劃總覽
+Demo
+
+## 介面契約與共用規範
+Demo
+
+## 里程碑清單
+
+### M1: Core
+- **目標**：Build core
+- **自動化驗收指令**：`echo ok`
+
+## 平行工作軌與風險控管
+Demo
+EOF
+assert_ok "milestones.md with goal and verify passes" bash "$SCRIPTS_DIR/check-artifacts.sh" milestones "$RUN_DIR/milestones-goal-verify.md"
+
+cat > "$RUN_DIR/milestones-half-ok.md" <<'EOF'
+# Milestones: half-ok
+Plan-Audit-Status: unreviewed (user-override)
+
+## 規劃總覽
+Demo
+
+## 介面契約與共用規範
+Demo
+
+## 里程碑清單
+
+### M1: Core
+- **目標**：Build core
+- **自動化驗收指令**：`echo ok`
+
+### M2.5: Hotfix
+- **目標**：Patch bug
+- **子任務**：
+  - [ ] Fix edge case
+- **自動化驗收指令**：`echo hotfix`
+
+## 平行工作軌與風險控管
+Demo
+EOF
+assert_ok "milestones.md with half-number subtasks and unreviewed override passes" bash "$SCRIPTS_DIR/check-artifacts.sh" milestones "$RUN_DIR/milestones-half-ok.md"
+
+cat > "$RUN_DIR/milestones-half-nosub.md" <<'EOF'
+# Milestones: half-missing-subtasks
+
+## 規劃總覽
+Demo
+
+## 介面契約與共用規範
+Demo
+
+## 里程碑清單
+
+### M2.5: Hotfix
+- **目標**：Patch bug
+- **自動化驗收指令**：`echo hotfix`
+
+## 平行工作軌與風險控管
+Demo
+EOF
+assert_fail "half-number milestone without subtasks fails" bash "$SCRIPTS_DIR/check-artifacts.sh" milestones "$RUN_DIR/milestones-half-nosub.md"
+
+cat > "$RUN_DIR/milestones-missing-details.md" <<'EOF'
+# Milestones: missing-details
+
+## 規劃總覽
+Demo
+
+## 介面契約與共用規範
+Demo
+
+## 里程碑清單
+
+### M1: Incomplete
+- **目標**：Only goal, no subtasks and no verify command
+
+## 平行工作軌與風險控管
+Demo
+EOF
+assert_fail "milestone without subtasks or verify command fails" bash "$SCRIPTS_DIR/check-artifacts.sh" milestones "$RUN_DIR/milestones-missing-details.md"
+
+cat > "$RUN_DIR/milestones-reviewed-ok.md" <<'EOF'
+# Milestones: reviewed-ok
+Plan-Audit-Status: reviewed
+
+## 規劃總覽
+Demo
+## 介面契約與共用規範
+Demo
+## 里程碑清單
+### M1: Core
+- **目標**：Build core
+- **自動化驗收指令**：`echo ok`
+## 平行工作軌與風險控管
+Demo
+EOF
+assert_ok "milestones.md with Plan-Audit-Status: reviewed passes" bash "$SCRIPTS_DIR/check-artifacts.sh" milestones "$RUN_DIR/milestones-reviewed-ok.md"
+
+cat > "$RUN_DIR/milestones-status-comment.md" <<'EOF'
+# Milestones: status-comment
+Plan-Audit-Status: reviewed   # 若使用者明示不審直接交，寫：unreviewed (user-override)
+
+## 規劃總覽
+Demo
+## 介面契約與共用規範
+Demo
+## 里程碑清單
+### M1: Core
+- **目標**：Build core
+- **自動化驗收指令**：`echo ok`
+## 平行工作軌與風險控管
+Demo
+EOF
+assert_fail "milestones.md with Plan-Audit-Status trailing comment fails" bash "$SCRIPTS_DIR/check-artifacts.sh" milestones "$RUN_DIR/milestones-status-comment.md"
+
+awk '
+  /^# Milestones: <topic>$/ { in_blk = 1 }
+  in_blk && /^```$/ { exit }
+  in_blk { print }
+' "$SKILL_DIR/references/artifacts.md" > "$RUN_DIR/milestones-from-doc.md"
+assert_ok "artifacts.md milestones example passes check-artifacts directly" bash "$SCRIPTS_DIR/check-artifacts.sh" milestones "$RUN_DIR/milestones-from-doc.md"
+
+cat > "$RUN_DIR/milestones-bad-status.md" <<'EOF'
+# Milestones: bad-status
+Plan-Audit-Status: auto-skipped
+
+## 規劃總覽
+## 介面契約與共用規範
+## 里程碑清單
+### M1: Core
+- **目標**：Build core
+- **自動化驗收指令**：`echo ok`
+## 平行工作軌與風險控管
+EOF
+assert_fail "milestones.md with invalid Plan-Audit-Status fails" bash "$SCRIPTS_DIR/check-artifacts.sh" milestones "$RUN_DIR/milestones-bad-status.md"
 
 cat > "$RUN_DIR/milestones-bad.md" <<'EOF'
 # Milestones: bad
@@ -130,14 +291,414 @@ cat > "$RUN_DIR/handover-bad.md" <<'EOF'
 EOF
 assert_fail "incomplete handover.md fails" bash "$SCRIPTS_DIR/check-artifacts.sh" handover "$RUN_DIR/handover-bad.md"
 
-# 6. audit report validation (pass / reject / malformed)
+# 6. audit report validation (pass / reject / blocking evidence / heading / fenced / unreviewed override)
 printf '# Audit\n\n細節\n\n審計結論：通過\n' > "$RUN_DIR/audit-pass.md"
 printf '# Audit\n\n細節\n\n審計結論：需修正\n' > "$RUN_DIR/audit-fix.md"
 printf '# Audit\n\n細節\n\n大概通過吧\n' > "$RUN_DIR/audit-bad.md"
+printf '# Audit\n\n- [阻塞] 缺空輸入保護（src/parser.sh:42）\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-path.md"
+printf '# Audit\n\n- [阻塞] 缺少參數驗證（`scripts/foo.sh:42`）\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-path-bt.md"
+printf '# Audit\n\n- [阻塞] 邊界處理錯誤（src/app.sh:10-20）\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-range.md"
+printf '# Audit\n\n- [阻塞] 驗證失敗（證據：`bash tests/selftest.sh` exit 1）\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-cmd.md"
+printf '# Audit\n\n- [阻塞] 測試未過（實測：`bash tests/run.sh` exit 1）\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-cmd-actual.md"
+printf '# Audit\n\n- [阻塞] 腳本異常（命令：`bash tests/run.sh` 退出碼：2）\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-cmd-zh.md"
+printf '# Audit\n\n- [阻塞] `src/foo.sh` 第 42 行缺空值檢查\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-zh-line.md"
+printf '# Audit\n\n- [阻塞] `src/foo.sh` line 42 missing guard\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-en-line.md"
+printf '# Audit\n\n1. **[阻塞]** 測試失敗（命令：`tests/run.sh` rc=1）\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-bold-rc.md"
+printf '# Audit\n\n- [阻塞] 錨點測試失敗（docs/spec.md#L15）\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-anchor.md"
+cat > "$RUN_DIR/audit-block-heading-ok.md" <<'EOF'
+# Audit
+
+### [阻塞] 標題問題
+位置：`scripts/foo.sh:42`
+
+審計結論：需修正
+EOF
+cat > "$RUN_DIR/audit-block-list-multiline-ok.md" <<'EOF'
+# Audit
+
+1. [阻塞] 清單縮排舉證
+
+   證據：`bash tests/selftest.sh` exit 1
+
+審計結論：需修正
+EOF
+cat > "$RUN_DIR/audit-block-fence-ignored.md" <<'EOF'
+# Audit
+
+```markdown
+- [阻塞] fenced code block 內的範例不應觸發
+### [阻塞] fenced code block 內的標題不應觸發
+```
+
+審計結論：通過
+EOF
+
+printf '# Audit\n\n- [阻塞] 這個實作看起來怪怪的，請重寫\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-noev.md"
+printf '# Audit\n\n- [阻塞] 輸出看起來怪怪的，請重寫\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-keyword-only.md"
+printf '# Audit\n\n- [阻塞] `Error` 看起來怪怪的，請重寫\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-error-backtick.md"
+printf '# Audit\n\n- [阻塞] 失敗（證據：`Error` exit 1）\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-cmd-word-only.md"
+printf '# Audit\n\n- [阻塞] `bash tests/run.sh` exit 1\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-cmd-nolabel.md"
+printf '# Audit\n\n1. **[阻塞]** `tests/run.sh` rc=1 FAIL\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-cmd-failword.md"
+printf '# Audit\n\n- [阻塞] 測試失敗（證據：`bash -c "exit 1"`）\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-cmd-inside-exit.md"
+printf '# Audit\n\n- [阻塞] `bash tests/run.sh` 看起來怪怪的\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-cmd-noresult.md"
+printf '# Audit\n\n- [阻塞] `src/parser.sh` 有問題\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-path-noline.md"
+printf '# Audit\n\n* [阻塞] 星號阻塞項缺少證據\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-star-noev.md"
+printf '# Audit\n\n1. [阻塞] 編號阻塞項缺少證據\n\n審計結論：需修正\n' > "$RUN_DIR/audit-block-num-noev.md"
+cat > "$RUN_DIR/audit-block-heading-noev.md" <<'EOF'
+# Audit
+
+### [阻塞] 沒有證據的標題問題
+
+審計結論：需修正
+EOF
+cat > "$RUN_DIR/audit-block-heading-next-item.md" <<'EOF'
+# Audit
+
+### [阻塞] 沒有證據的標題問題
+
+- [建議] 另一個頂層項（scripts/ok.sh:10）
+
+審計結論：需修正
+EOF
+cat > "$RUN_DIR/audit-block-heading-fence-fake.md" <<'EOF'
+# Audit
+
+### [阻塞] 沒有區外證據的標題問題
+
+```text
+scripts/foo.sh:42
+證據：`bash tests/selftest.sh` exit 1
+```
+
+審計結論：需修正
+EOF
+printf '# Audit\n\nPlan-Audit-Status: unreviewed (user-override)\n\n審計結論：通過\n' > "$RUN_DIR/audit-unreviewed-fake.md"
 
 assert_ok "audit report with 通過 passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-pass.md"
 assert_ok "audit report with 需修正 passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-fix.md"
 assert_fail "audit report without valid verdict fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-bad.md"
+assert_ok "audit report with blocking file:line evidence passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-path.md"
+assert_ok "audit report with backticked file:line passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-path-bt.md"
+assert_ok "audit report with file:start-end range passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-range.md"
+assert_ok "audit report with labeled command + exit code passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-cmd.md"
+assert_ok "audit report with 實測： command + exit code passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-cmd-actual.md"
+assert_ok "audit report with 命令： + 退出碼 passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-cmd-zh.md"
+assert_ok "audit report with backtick path + 第N行 passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-zh-line.md"
+assert_ok "audit report with backtick path + line N passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-en-line.md"
+assert_ok "audit report with bold numbered blocking item + 命令： rc=1 passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-bold-rc.md"
+assert_ok "audit report with #L15 anchor passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-anchor.md"
+assert_ok "audit report with heading [阻塞] + next-line path:line passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-heading-ok.md"
+assert_ok "audit report with list [阻塞] + indented multiline command passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-list-multiline-ok.md"
+assert_ok "audit report ignores [阻塞] inside fenced code block" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-fence-ignored.md"
+assert_fail "audit report with blocking item lacking evidence fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-noev.md"
+assert_fail "audit report with keyword-only blocking item fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-keyword-only.md"
+assert_fail "audit report with bare backticked Error blocking item fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-error-backtick.md"
+assert_fail "audit report with single-word backtick command fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-cmd-word-only.md"
+assert_fail "audit report with unlabeled command + exit fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-cmd-nolabel.md"
+assert_fail "audit report with unlabeled rc/FAIL fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-cmd-failword.md"
+assert_fail "audit report with exit code only inside backticks fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-cmd-inside-exit.md"
+assert_fail "audit report with command lacking exit/result marker fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-cmd-noresult.md"
+assert_fail "audit report with path lacking line/anchor fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-path-noline.md"
+assert_fail "audit report with * [阻塞] lacking evidence fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-star-noev.md"
+assert_fail "audit report with 1. [阻塞] lacking evidence fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-num-noev.md"
+assert_fail "audit report with heading ### [阻塞] lacking evidence fails" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-heading-noev.md"
+assert_fail "audit report heading [阻塞] does not borrow evidence from next list item" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-heading-next-item.md"
+assert_fail "audit report heading [阻塞] does not borrow evidence from fenced block" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-block-heading-fence-fake.md"
+assert_fail "audit report cannot disguise unreviewed override as passing" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-unreviewed-fake.md"
+
+# 6b. review-pack validation (P0-2)
+cat > "$RUN_DIR/review-pack-ok.md" <<'EOF'
+# Review Pack: M1
+
+## 審查範圍
+- `teamwork-workflow/skill/scripts/check-artifacts.sh`（180 行）
+
+## 純事實清單
+- 執行 `bash teamwork-workflow/tests/selftest.sh` -> exit 0
+
+<<<審查包結束>>>
+
+EOF
+assert_ok "valid review-pack passes" bash "$SCRIPTS_DIR/check-artifacts.sh" review-pack "$RUN_DIR/review-pack-ok.md"
+
+cat > "$RUN_DIR/review-pack-nosentinel.md" <<'EOF'
+# Review Pack: M1
+
+## 審查範圍
+- `a.md`
+
+## 純事實清單
+- truncated output...
+EOF
+assert_fail "truncated review-pack without sentinel fails" bash "$SCRIPTS_DIR/check-artifacts.sh" review-pack "$RUN_DIR/review-pack-nosentinel.md"
+
+cat > "$RUN_DIR/review-pack-trailing.md" <<'EOF'
+# Review Pack: M1
+
+## 審查範圍
+- `a.md`
+
+## 純事實清單
+- facts
+
+<<<審查包結束>>>
+額外結尾文字
+EOF
+assert_fail "review-pack with trailing text after sentinel fails" bash "$SCRIPTS_DIR/check-artifacts.sh" review-pack "$RUN_DIR/review-pack-trailing.md"
+
+cat > "$RUN_DIR/review-pack-noheading.md" <<'EOF'
+# Review Pack: M1
+
+## 審查範圍
+- `a.md`
+
+<<<審查包結束>>>
+EOF
+assert_fail "review-pack missing 純事實清單 fails" bash "$SCRIPTS_DIR/check-artifacts.sh" review-pack "$RUN_DIR/review-pack-noheading.md"
+
+# 6c. skip audit record validation (Contract Change 1)
+cat > "$RUN_DIR/skip-ok.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 符合白名單：純文件排版修正，不涉及程式碼與行號引用
+
+## 變更檔案清單
+- `docs/guide.md`（排版微調）
+- `README.txt`
+- `LICENSE`
+- `assets/diagram.svg`
+
+## 自核證據
+- markdown link check exit 0
+EOF
+assert_ok "valid doc-only skip record passes" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-ok.md"
+
+cat > "$RUN_DIR/skip-empty-files.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 純文件
+
+## 變更檔案清單
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record with empty changed files fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-empty-files.md"
+
+cat > "$RUN_DIR/skip-empty-reason.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+
+## 變更檔案清單
+- `docs/notes.md`
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record with empty reason fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-empty-reason.md"
+
+cat > "$RUN_DIR/skip-code-sh.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 只改了 2 行
+
+## 變更檔案清單
+- `teamwork-workflow/skill/scripts/check-artifacts.sh`
+
+## 自核證據
+- bash -n exit 0
+EOF
+assert_fail "skip record containing .sh file fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-code-sh.md"
+
+cat > "$RUN_DIR/skip-code-py.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 微小調整
+
+## 變更檔案清單
+- `app/main.py`
+
+## 自核證據
+- pytest exit 0
+EOF
+assert_fail "skip record containing .py file fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-code-py.md"
+
+cat > "$RUN_DIR/skip-code-ps1.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 僅調整註解
+
+## 變更檔案清單
+- `scripts/release.ps1`
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record containing .ps1 file fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-code-ps1.md"
+
+cat > "$RUN_DIR/skip-unknown-ext.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 自定義格式
+
+## 變更檔案清單
+- `notes/custom.xyz`
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record containing unknown .xyz extension fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-unknown-ext.md"
+
+cat > "$RUN_DIR/skip-no-ext.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 建置規則文字微調
+
+## 變更檔案清單
+- `Makefile`
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record containing extensionless Makefile fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-no-ext.md"
+
+cat > "$RUN_DIR/skip-ok-variants.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 純文件文字潤飾
+
+## 變更檔案清單
+* `docs/guide.md`（文字潤飾）
+- docs/plain.md (typo fix)
+- docs/notes.md （備註）
+- LICENSE.txt
+- images/logo.webp
+
+## 自核證據
+- exit 0
+EOF
+assert_ok "skip record with valid single-path variants and trailing notes passes" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-ok-variants.md"
+
+cat > "$RUN_DIR/skip-multi-backtick.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 純文件
+
+## 變更檔案清單
+- `scripts/release.ps1`, `docs/guide.md`
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record with backticked multi-path (.ps1 + .md) fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-multi-backtick.md"
+
+cat > "$RUN_DIR/skip-multi-plain.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 純文件
+
+## 變更檔案清單
+- scripts/release.ps1, docs/guide.md
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record with plain multi-path (.ps1 + .md) fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-multi-plain.md"
+
+cat > "$RUN_DIR/skip-multi-whitelisted.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 純文件
+
+## 變更檔案清單
+- `docs/a.md`, `docs/b.md`
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record with two whitelisted paths on one line fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-multi-whitelisted.md"
+
+cat > "$RUN_DIR/skip-multi-cjk.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 純文件
+
+## 變更檔案清單
+- docs/a.md、docs/b.md
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record with fullwidth-comma multi-path fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-multi-cjk.md"
+
+cat > "$RUN_DIR/skip-glob.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 純文件
+
+## 變更檔案清單
+- docs/*.md
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record with wildcard glob path fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-glob.md"
+
+cat > "$RUN_DIR/skip-dotdot.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 純文件
+
+## 變更檔案清單
+- ../docs/guide.md
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record with .. traversal path fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-dotdot.md"
+
+cat > "$RUN_DIR/skip-nonlist.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 純文件
+
+## 變更檔案清單
+docs/guide.md
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record with non-list text line in changed files fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-nonlist.md"
+
+cat > "$RUN_DIR/skip-note-path.md" <<'EOF'
+# Audit Skip Record: M1
+
+## 跳過理由
+- 純文件
+
+## 變更檔案清單
+- `docs/guide.md` (`scripts/release.ps1`)
+
+## 自核證據
+- exit 0
+EOF
+assert_fail "skip record hiding another path in trailing note fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-note-path.md"
 
 # 7. Claude planner dry-run checks
 PLANNER_OUT="$(bash "$SCRIPTS_DIR/invoke-claude-planner.sh" \
@@ -161,6 +722,61 @@ AUDITOR_M_OUT="$(bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
   --dry-run)"
 assert_ok "codex milestone dry-run uses -s read-only" grep -Fq -- '-s read-only' <<<"$AUDITOR_M_OUT"
 assert_ok "codex milestone dry-run uses -o output" grep -Fq -- "-o $RUN_DIR/audit-m1-r1.md" <<<"$AUDITOR_M_OUT"
+assert_ok "codex milestone dry-run defaults confirm-round to 0" grep -Fq -- '[DRY-RUN] confirm-round: 0' <<<"$AUDITOR_M_OUT"
+
+AUDITOR_3C_OUT="$(bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
+  --mode milestone \
+  --milestone M1 \
+  --round 3 \
+  --confirm-round \
+  --confirm-scope "abc123..def456" \
+  --workdir "$REPO_DIR" \
+  --request "$RUN_DIR/request.md" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --output "$RUN_DIR/audit-m1-r3c.md" \
+  --dry-run)"
+assert_ok "codex --confirm-round dry-run prints confirm-round: 1" grep -Fq -- '[DRY-RUN] confirm-round: 1' <<<"$AUDITOR_3C_OUT"
+assert_ok "codex --confirm-scope dry-run prints confirm-scope" grep -Fxq -- '[DRY-RUN] confirm-scope: abc123..def456' <<<"$AUDITOR_3C_OUT"
+
+assert_fail "codex --confirm-round without --confirm-scope fails in dry-run" bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
+  --mode milestone \
+  --milestone M1 \
+  --round 3 \
+  --confirm-round \
+  --workdir "$REPO_DIR" \
+  --request "$RUN_DIR/request.md" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --output "$RUN_DIR/audit-m1-r3-missing-scope.md" \
+  --dry-run
+
+assert_fail "codex --confirm-scope without --confirm-round fails" bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
+  --mode milestone \
+  --milestone M1 \
+  --round 3 \
+  --confirm-scope "abc123..def456" \
+  --workdir "$REPO_DIR" \
+  --request "$RUN_DIR/request.md" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --output "$RUN_DIR/audit-m1-r3-scope-err.md" \
+  --dry-run
+
+assert_fail "codex --mode final with --confirm-scope fails" bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
+  --mode final \
+  --confirm-scope "abc123..def456" \
+  --workdir "$REPO_DIR" \
+  --request "$RUN_DIR/request.md" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --output "$RUN_DIR/audit-final-scope-err.md" \
+  --dry-run
+
+assert_fail "codex --mode final with --confirm-round fails" bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
+  --mode final \
+  --confirm-round \
+  --workdir "$REPO_DIR" \
+  --request "$RUN_DIR/request.md" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --output "$RUN_DIR/audit-final-3c-err.md" \
+  --dry-run
 
 AUDITOR_F_OUT="$(bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
   --mode final \
@@ -233,11 +849,18 @@ AUDITOR_GIT_OUT="$(bash "$SCRIPTS_DIR/invoke-codex-auditor.sh" \
   --dry-run)"
 assert_fail "codex auditor omits --skip-git-repo-check for git repo workdir" grep -Fq -- '--skip-git-repo-check' <<<"$AUDITOR_GIT_OUT"
 
-# 8c. Mock CLI non-dry-run relative output from different caller cwd
+# 8c. Mock CLI non-dry-run relative output & prompt content assertions
 MOCK_BIN="$TMP_DIR/mock-bin"
 mkdir -p "$MOCK_BIN"
 cat > "$MOCK_BIN/claude" <<'EOF'
 #!/usr/bin/env bash
+LAST_ARG=""
+for a in "$@"; do
+  LAST_ARG="$a"
+done
+if [[ -n "${MOCK_CLAUDE_PROMPT_OUT:-}" ]]; then
+  printf '%s\n' "$LAST_ARG" > "$MOCK_CLAUDE_PROMPT_OUT"
+fi
 cat <<'PLAN'
 # Milestones: mock
 
@@ -251,6 +874,9 @@ Mock
 
 ### M1: Mock
 - **目標**：Mock
+- **子任務**：
+  - [ ] Mock task
+- **自動化驗收指令**：`echo ok`
 
 ## 平行工作軌與風險控管
 Mock
@@ -261,24 +887,32 @@ chmod +x "$MOCK_BIN/claude"
 cat > "$MOCK_BIN/codex" <<'EOF'
 #!/usr/bin/env bash
 OUT=""
+LAST_ARG=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -o) OUT="${2:-}"; shift 2 ;;
-    *) shift ;;
+    *) LAST_ARG="$1"; shift ;;
   esac
 done
+if [[ -n "${MOCK_CODEX_PROMPT_OUT:-}" ]]; then
+  printf '%s\n' "$LAST_ARG" > "$MOCK_CODEX_PROMPT_OUT"
+fi
 printf '# Audit\n\n審計結論：通過\n' > "$OUT"
 EOF
 chmod +x "$MOCK_BIN/codex"
 
+CLAUDE_PROMPT_FILE="$TMP_DIR/claude-prompt.txt"
 assert_ok "claude planner non-dry-run writes relative output from caller cwd" bash -c '
-  cd "$1" && PATH="$2:$PATH" bash "$3/invoke-claude-planner.sh" \
+  cd "$1" && PATH="$2:$PATH" MOCK_CLAUDE_PROMPT_OUT="$4" bash "$3/invoke-claude-planner.sh" \
     --workdir ../repo-demo \
     --request inputs/req.md \
     --output mock-out/sub/milestones.md
-' _ "$CALLER_DIR" "$MOCK_BIN" "$SCRIPTS_DIR"
+' _ "$CALLER_DIR" "$MOCK_BIN" "$SCRIPTS_DIR" "$CLAUDE_PROMPT_FILE"
 assert_ok "claude planner output exists in caller dir" test -s "$CALLER_DIR/mock-out/sub/milestones.md"
 assert_ok "claude planner output not written into workdir" test ! -e "$REPO_DIR/mock-out"
+assert_ok "claude planner prompt enforces high-risk slicing" grep -Fq '高風險獨立切片' "$CLAUDE_PROMPT_FILE"
+assert_ok "claude planner prompt mentions payment/permission/batch-delete" grep -Eq '金流.*權限.*批次刪' "$CLAUDE_PROMPT_FILE"
+assert_ok "claude planner prompt enforces M2.5 subtask completion" grep -Fq 'M2.5' "$CLAUDE_PROMPT_FILE"
 
 assert_ok "codex auditor non-dry-run writes relative output from caller cwd" bash -c '
   cd "$1" && PATH="$2:$PATH" bash "$3/invoke-codex-auditor.sh" \
@@ -290,6 +924,37 @@ assert_ok "codex auditor non-dry-run writes relative output from caller cwd" bas
 ' _ "$CALLER_DIR" "$MOCK_BIN" "$SCRIPTS_DIR"
 assert_ok "codex auditor output exists in caller dir" test -s "$CALLER_DIR/mock-out/sub/audit.md"
 assert_ok "codex auditor output not written into workdir" test ! -e "$REPO_DIR/mock-out"
+
+assert_fail "codex auditor --confirm-round without --confirm-scope fails" bash -c '
+  cd "$1" && PATH="$2:$PATH" bash "$3/invoke-codex-auditor.sh" \
+    --mode milestone \
+    --milestone M1 \
+    --round 3 \
+    --confirm-round \
+    --workdir ../repo-demo \
+    --request inputs/req.md \
+    --milestones mock-out/sub/milestones.md \
+    --output mock-out/sub/audit-3c-err.md
+' _ "$CALLER_DIR" "$MOCK_BIN" "$SCRIPTS_DIR"
+
+CODEX_PROMPT_SCOPE_FILE="$TMP_DIR/codex-prompt-scope.txt"
+assert_ok "codex auditor --confirm-round --confirm-scope passes 3C rules and scope in prompt" bash -c '
+  cd "$1" && PATH="$2:$PATH" MOCK_CODEX_PROMPT_OUT="$4" bash "$3/invoke-codex-auditor.sh" \
+    --mode milestone \
+    --milestone M1 \
+    --round 3 \
+    --confirm-round \
+    --confirm-scope "abc..def" \
+    --workdir ../repo-demo \
+    --request inputs/req.md \
+    --milestones mock-out/sub/milestones.md \
+    --output mock-out/sub/audit-3c-scope.md
+' _ "$CALLER_DIR" "$MOCK_BIN" "$SCRIPTS_DIR" "$CODEX_PROMPT_SCOPE_FILE"
+assert_ok "codex 3C prompt includes 確認輪 3C" grep -Fq '確認輪 3C' "$CODEX_PROMPT_SCOPE_FILE"
+assert_ok "codex 3C prompt restricts scope to 第 3 輪修正 diff" grep -Fq '第 3 輪修正 diff' "$CODEX_PROMPT_SCOPE_FILE"
+assert_ok "codex 3C prompt enforces 第一層硬阻塞" grep -Fq '第一層硬阻塞' "$CODEX_PROMPT_SCOPE_FILE"
+assert_ok "codex 3C prompt with --confirm-scope receives exact range" grep -Fq 'abc..def' "$CODEX_PROMPT_SCOPE_FILE"
+assert_ok "codex prompt keeps literal backticked command guidance" grep -Fq '`<命令>`' "$CODEX_PROMPT_SCOPE_FILE"
 
 # 9. check-stale.sh tests (fresh / stale / done)
 assert_ok "fresh progress.md passes check-stale" bash "$SCRIPTS_DIR/check-stale.sh" "$RUN_DIR/progress.md" --max-minutes 20
