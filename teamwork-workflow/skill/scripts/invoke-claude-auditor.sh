@@ -116,6 +116,11 @@ REQUEST="$(abspath "$REQUEST")"
 MILESTONES="$(abspath "$MILESTONES")"
 CHECKLIST="$(abspath "$CHECKLIST")"
 OUTPUT="$(abspath "$OUTPUT")"
+CONFIRM_SCOPE_FILE=""
+if [[ -n "$CONFIRM_SCOPE" && -f "$CONFIRM_SCOPE" ]]; then
+  CONFIRM_SCOPE="$(abspath "$CONFIRM_SCOPE")"
+  CONFIRM_SCOPE_FILE="$CONFIRM_SCOPE"
+fi
 
 if [[ "$MODE" == "milestone" ]]; then
   if [[ "$CONFIRM_ROUND" -eq 1 ]]; then
@@ -163,7 +168,9 @@ EOF
 
 # 唯讀 session 預設只能讀 cwd；依據檔所在目錄需用 --add-dir 開放（去重）
 ADD_DIRS=()
-for f in "$REQUEST" "$MILESTONES" "$CHECKLIST"; do
+INPUT_FILES=("$REQUEST" "$MILESTONES" "$CHECKLIST")
+[[ -n "$CONFIRM_SCOPE_FILE" ]] && INPUT_FILES+=("$CONFIRM_SCOPE_FILE")
+for f in "${INPUT_FILES[@]}"; do
   d="$(dirname "$f")"
   [[ "$d" == "$WORKDIR" ]] && continue
   if [[ ${#ADD_DIRS[@]} -eq 0 ]] || [[ " ${ADD_DIRS[*]} " != *" $d "* ]]; then

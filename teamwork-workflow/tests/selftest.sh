@@ -765,9 +765,9 @@ assert_ok "claude auditor milestone dry-run uses claude -p" grep -Fq -- 'claude 
 assert_ok "claude auditor milestone dry-run uses --permission-mode plan" grep -Fq -- '--permission-mode plan' <<<"$AUDITOR_M_OUT"
 assert_ok "claude auditor milestone dry-run empties --setting-sources" grep -Fq -- "--setting-sources ''" <<<"$AUDITOR_M_OUT"
 assert_ok "claude auditor milestone dry-run uses --no-session-persistence" grep -Fq -- '--no-session-persistence' <<<"$AUDITOR_M_OUT"
-assert_ok "claude auditor milestone dry-run adds --add-dir" grep -Fq -- '--add-dir' <<<"$AUDITOR_M_OUT"
-assert_ok "claude auditor milestone dry-run adds request dir via --add-dir" grep -Fq -- "--add-dir $(printf '%q' "$RUN_DIR")" <<<"$AUDITOR_M_OUT"
-assert_ok "claude auditor milestone dry-run adds checklist dir via --add-dir" grep -Fq -- "$(printf '%q' "$(cd "$SCRIPTS_DIR/../references" && pwd)")" <<<"$AUDITOR_M_OUT"
+AUDITOR_M_CMD="$(grep -F '[DRY-RUN] command:' <<<"$AUDITOR_M_OUT")"
+REFS_DIR_Q="$(printf '%q' "$(cd "$SCRIPTS_DIR/../references" && pwd)")"
+assert_ok "claude auditor milestone dry-run adds run dir and checklist dir via one --add-dir" grep -Fq -- "--add-dir $(printf '%q' "$RUN_DIR") $REFS_DIR_Q --model" <<<"$AUDITOR_M_CMD"
 assert_ok "claude auditor milestone dry-run defaults to --model opus" grep -Fq -- '--model opus' <<<"$AUDITOR_M_OUT"
 AUDITOR_EMPTY_MODEL_OUT="$(bash "$SCRIPTS_DIR/invoke-claude-auditor.sh" \
   --mode final \
@@ -795,6 +795,25 @@ AUDITOR_3C_OUT="$(bash "$SCRIPTS_DIR/invoke-claude-auditor.sh" \
   --dry-run)"
 assert_ok "claude auditor --confirm-round dry-run prints confirm-round: 1" grep -Fq -- '[DRY-RUN] confirm-round: 1' <<<"$AUDITOR_3C_OUT"
 assert_ok "claude auditor --confirm-scope dry-run prints confirm-scope" grep -Fxq -- '[DRY-RUN] confirm-scope: abc123..def456' <<<"$AUDITOR_3C_OUT"
+assert_fail "claude auditor diff-range --confirm-scope adds no extra --add-dir" grep -Fq -- 'abc123' <<<"$(grep -F '[DRY-RUN] command:' <<<"$AUDITOR_3C_OUT")"
+
+SCOPE_DIR="$TMP_DIR/scope dir"
+mkdir -p "$SCOPE_DIR"
+printf 'fix diff\n' > "$SCOPE_DIR/r3.diff"
+ABS_SCOPE_DIR="$(cd "$SCOPE_DIR" && pwd)"
+AUDITOR_3C_FILE_OUT="$(cd "$TMP_DIR" && bash "$SCRIPTS_DIR/invoke-claude-auditor.sh" \
+  --mode milestone \
+  --milestone M1 \
+  --round 3 \
+  --confirm-round \
+  --confirm-scope "scope dir/r3.diff" \
+  --workdir "$REPO_DIR" \
+  --request "$RUN_DIR/request.md" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --output "$RUN_DIR/audit-m1-r3c-file.md" \
+  --dry-run)"
+assert_ok "claude auditor file --confirm-scope is printed as absolute path" grep -Fxq -- "[DRY-RUN] confirm-scope: $ABS_SCOPE_DIR/r3.diff" <<<"$AUDITOR_3C_FILE_OUT"
+assert_ok "claude auditor file --confirm-scope dir is added via --add-dir" grep -Fq -- " $(printf '%q' "$ABS_SCOPE_DIR") --model" <<<"$(grep -F '[DRY-RUN] command:' <<<"$AUDITOR_3C_FILE_OUT")"
 
 assert_fail "claude auditor --confirm-round without --confirm-scope fails in dry-run" bash "$SCRIPTS_DIR/invoke-claude-auditor.sh" \
   --mode milestone \
