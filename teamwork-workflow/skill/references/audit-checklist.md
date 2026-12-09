@@ -1,6 +1,6 @@
-# Codex Auditor 反偷懶審計檢查清單
+# Claude Auditor 反偷懶審計檢查清單
 
-Codex 執行 Milestone Audit 與 Final Success Audit 時，除了驗證功能是否符合規格，必須主動檢查下列常見 LLM 偷懶與假測試模式，並遵守舉證與雙層阻塞規範。
+Claude Auditor 執行 Milestone Audit 與 Final Success Audit 時，除了驗證功能是否符合規格，必須主動檢查下列常見 LLM 偷懶與假測試模式，並遵守舉證與雙層阻塞規範。
 
 ## 1. 假測試、假綠燈與假紅（第一層硬阻塞）
 - [ ] **禁止篡改既有測試**：是否修改、刪除、skip（`xit` / `pytest.mark.skip` / `t.Skip`）既有測試來湊通過？
@@ -18,7 +18,7 @@ Codex 執行 Milestone Audit 與 Final Success Audit 時，除了驗證功能是
 - [ ] Builder 是否越界修改了「禁止修改檔案」？
 
 ## 3. 真實執行證據與工作樹紅旗
-- [ ] **真實重跑驗證**：在唯讀沙盒允許下直接重跑唯讀檢查或測試；若因唯讀限制無法寫暫存檔而無法執行，明確列入「未驗證項目與原因」，不得假裝已驗證。
+- [ ] **真實重跑驗證**：在唯讀權限（只能執行 git diff／log／show／status）允許下直接重跑唯讀檢查或測試；若因唯讀限制無法寫暫存檔而無法執行，明確列入「未驗證項目與原因」，不得假裝已驗證。
 - [ ] **`git stash -u` 與未追蹤檔紅旗**：工作樹若含未追蹤殘留檔（untracked files）或曾使用局部 stash（尤其 `git stash -u` 後切走驗證），須確認測試未被殘留檔或非目標狀態污染，不得在髒工作樹下直接判通過。
 - [ ] 是否遺留未清理的除錯碼、暫存檔、TODO 佔位符或未實作的 stub（如 `throw new Error("not implemented")`）？
 

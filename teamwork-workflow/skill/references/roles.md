@@ -74,14 +74,14 @@ Run 目錄：<run-dir>
 
 職責：
 1. 依 milestones.md 依序或平行派發 Builder（預設等級 fast；多 slice 寫檔必做 worktree 隔離），派工時顯式附上必讀檔案路徑、總行數與驗收指令。
-2. 每完成一個里程碑，整合結果、產出/更新 <run-dir>/review-pack.md（結尾含 <<<審查包結束>>>），並呼叫 invoke-codex-auditor.sh 執行 Milestone Audit。
+2. 每完成一個里程碑，整合結果、產出/更新 <run-dir>/review-pack.md（結尾含 <<<審查包結束>>>），並呼叫 invoke-claude-auditor.sh 執行 Milestone Audit。
    - 若屬白名單純文件／微改動（純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；排除程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；禁以改動行數少跳審），可寫出 <run-dir>/audit-m<N>-skip.md 並通過 check-artifacts.sh skip 檢核，將 progress.md 標為 skipped-audit。Final Success Audit 不可免除。
 3. 審計結論為「需修正」時，先對照檔案與命令實測對抗查證（預設批評也可能是錯的，不表決），確認後開新 Builder 附上審計報告路徑修正；同一里程碑連續 2 輪未過時，自動升級 Builder 等級（fast -> default -> high）；第 3 輪仍未過且無第一層硬阻塞時，呈報使用者決定是否進入單次確認輪 --confirm-round（3C）。
 4. 每次狀態變化都更新 <run-dir>/progress.md（含 Updated-At 時間戳）。
 5. 滿足 Self-Succession 條件（每完成 2 個里程碑、累計派發 >6 次子任務、或單一里程碑 >3 輪修正）時，寫完 handover.md 並通過 check-artifacts.sh 檢核，立即請求接班並結束。
 
 限制：
-- 不親自投入大型實作；不略過白名單外之 Codex 審計；遇外部 CLI 失敗或規格矛盾立即上報。
+- 不親自投入大型實作；不略過白名單外之 Claude 審計；遇外部 CLI 失敗或規格矛盾立即上報。
 ```
 
 ---
@@ -96,7 +96,7 @@ Run 目錄：<run-dir>
 禁止修改檔案：<off-limits-paths>
 介面契約：<interface-contract-or-ref>
 驗收指令：<verify-command>
-（若為修正輪次）前輪 Codex 審計報告：<run-dir>/audit-m<N>-r<R-1>.md（查證後再修，若發現報告誤判請附檔案行號與實測反證）
+（若為修正輪次）前輪 Claude Auditor 審計報告：<run-dir>/audit-m<N>-r<R-1>.md（查證後再修，若發現報告誤判請附檔案行號與實測反證）
 
 完成條件：
 1. 先寫／更新對應規格的自動化測試，確認紅燈發生在目標斷言（非假紅），再完成實作（BDD -> TDD）。
@@ -106,9 +106,9 @@ Run 目錄：<run-dir>
 
 ---
 
-## 5. Auditor（Codex CLI，`codex exec -s read-only -o`）
+## 5. Auditor（Claude CLI，`claude -p` 獨立唯讀 session）
 
-由 `scripts/invoke-codex-auditor.sh` 封裝呼叫，分為 `milestone`（支援 `--confirm-round` 單次確認輪 `3C`）與 `final` 兩種模式，並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目、讀檔舉證（`<檔案路徑>:<行號>` 或實測輸出）、對抗查證與雙層阻塞判定。
+由 `scripts/invoke-claude-auditor.sh` 封裝呼叫，分為 `milestone`（支援 `--confirm-round` 單次確認輪 `3C`）與 `final` 兩種模式，並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目、讀檔舉證（`<檔案路徑>:<行號>` 或實測輸出）、對抗查證與雙層阻塞判定。
 
 輸出報告的**最後一行**必須嚴格為：
 - `審計結論：通過`

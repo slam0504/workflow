@@ -3,11 +3,10 @@ name: teamwork-workflow
 description: >-
   Agent-agnostic multi-agent autonomous teamwork workflow for large,
   multi-milestone engineering or research tasks. Any shell-capable host agent
-  (AGY, Claude Code, Codex, Cursor, OpenCode, etc.) runs as
+  (AGY, Claude Code, Cursor, OpenCode, etc.) runs as
   Sentinel/Orchestrator/Explorer/Builder with neutral reasoning tiers
-  (high/default/fast/lite), while Claude Code CLI (read-only plan mode) handles
-  planning and Codex CLI (read-only exec) handles independent milestone and
-  final audits.
+  (high/default/fast/lite), while Claude CLI (read-only plan mode) handles planning, and a separate
+  read-only Claude CLI session handles independent milestone and final audits.
 ---
 
 # Teamwork 協作工作流（跨 AI Agent 通用版）
@@ -31,12 +30,12 @@ description: >-
 | 角色 | 執行者 | 模型等級（中立） | 說明 |
 |---|---|---|---|
 | **Sentinel** | 宿主主 session | `default` | 需求訪談、總控、巡檢、接班切換、最終結案 |
-| **Planner** | **Claude CLI** | `--permission-mode plan`（唯讀） | 產出／修訂 `milestones.md` |
+| **Planner** | **Claude CLI** | `claude -p --permission-mode plan`（唯讀） | 產出／修訂 `milestones.md` |
 | **Orchestrator** | 宿主 subagent（或主 session 兼任） | `default`（>4 里程碑或高耦合用 `high`） | 派工、整合、送審、Self-Succession |
 | **Explorer** | 宿主 subagent（或唯讀步驟） | `fast` | 唯讀盤點 codebase -> `context-map.md` |
 | **Builder** | 宿主 subagent（或隔離步驟） | `fast`（同里程碑退回 >=2 輪升級 `default`/`high`） | 隔離實作與自動化測試 |
 | **Utility**（可選） | 宿主 subagent | `lite` | 機械搬運／摘要 |
-| **Auditor** | **Codex CLI** | `codex exec -s read-only -o` | Milestone Audit 與 Final Success Audit |
+| **Auditor** | **Claude CLI** | `claude -p`（唯讀，`--setting-sources ""`） | Milestone Audit 與 Final Success Audit |
 
 詳細 Prompt 模板、讀檔／精簡回報與舉證／對抗查證規範見 [references/roles.md](./references/roles.md)。
 
@@ -78,13 +77,13 @@ description: >-
 ### 2. 里程碑迴圈（Orchestrator）
 對每個可執行的里程碑 `M<N>`（無相依衝突且宿主支援平行時可並行）：
 1. **執行／派發 Builder**：依 `milestones.md` 指定的檔案邊界與模型等級（預設 `fast`）實作並跑自動化測試；平行寫檔必使用隔離工作區（原生 worktree 或標準 `git worktree`）。派工顯式附上檔案路徑與總行數，回報遵守「1 行結論＋最多 5 行事實＋長 log 存檔」。
-2. **整合結果**：收集實測輸出與 diff 整合進目標分支／工作樹，必要時產出 `<run-dir>/review-pack.md`。
+2. **整合結果**：收集實測輸出與 diff 整合進目標分支／工作樹（若適用 `git-branch-workflow`，git 寫入與分支操作以該規範為準），必要時產出 `<run-dir>/review-pack.md`。
 3. **純文件／微改動 `SKIP` 留痕（僅限白名單）**：
    - 白名單僅限純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；**排除**程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；**嚴禁以改動行數少跳過程式碼審查**。
    - 跳審須寫出 `<run-dir>/audit-m<N>-skip.md` 並執行 `bash ./scripts/check-artifacts.sh skip <run-dir>/audit-m<N>-skip.md`，將 `progress.md` 記為 `skipped-audit`（**Final Success Audit 不可免除**）。
-4. **交給 Codex 做 Milestone Audit**（即使宿主是 Codex，仍必走本腳本開獨立唯讀 session）：
+4. **交給 Claude Auditor 做 Milestone Audit**（即使宿主是 Claude Code，仍必走本腳本開獨立唯讀 session）：
    ```bash
-   bash ./scripts/invoke-codex-auditor.sh \
+   bash ./scripts/invoke-claude-auditor.sh \
      --mode milestone \
      --milestone M<N> \
      --round <R> \
@@ -116,7 +115,7 @@ description: >-
 ### 4. Final Success Audit 與結案（Sentinel，不可免除）
 1. 全部里程碑完成（含 `skipped-audit`）後，**必須**執行最終審計：
    ```bash
-   bash ./scripts/invoke-codex-auditor.sh \
+   bash ./scripts/invoke-claude-auditor.sh \
      --mode final \
      --workdir <target-repo-dir> \
      --request <run-dir>/request.md \

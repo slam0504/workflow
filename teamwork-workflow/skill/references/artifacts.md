@@ -1,6 +1,6 @@
 # Teamwork 結構化交接檔格式（Artifacts Schema）
 
-單次 Teamwork Run 的所有交接檔統一放在 `<run-dir>/`（由 `scripts/init-run.sh` 建立），確保跨 subagent、跨 AI Agent 宿主、跨工具（Claude / Codex）與 Self-Succession 皆可無損接手。
+單次 Teamwork Run 的所有交接檔統一放在 `<run-dir>/`（由 `scripts/init-run.sh` 建立），確保跨 subagent、跨 AI Agent 宿主、跨工具（Claude CLI／各宿主）與 Self-Succession 皆可無損接手。
 
 ---
 
@@ -134,7 +134,7 @@ Plan-Audit-Status: reviewed
 
 ---
 
-## 6. `audit-m<N>-r<R>.md` / `audit-final.md`（Codex Auditor 產出）
+## 6. `audit-m<N>-r<R>.md` / `audit-final.md`（Claude Auditor 產出）
 
 `check-artifacts.sh audit` 會驗證檔案非空、**最後一行**必須是 `審計結論：通過` 或 `審計結論：需修正`、所有 `[阻塞]` 條目（清單 `- [阻塞]`／`* [阻塞]`／`1. [阻塞]` 或標題 `#{1,6} .*\[阻塞\]`，fenced code block 內忽略）於所屬縮排續行或小節內文必附結構化證據（明確檔案路徑搭配行號／錨點，或 `證據：`／`命令：`／`實測：` 標記＋反引號指令＋反引號外數字退出碼），且嚴禁含 `Plan-Audit-Status: unreviewed`：
 

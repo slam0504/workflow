@@ -7,7 +7,7 @@ WORKDIR=""
 REQUEST=""
 CONTEXT=""
 OUTPUT=""
-MODEL=""
+MODEL="opus"
 DRY_RUN=0
 
 usage() {
@@ -29,6 +29,8 @@ while [[ $# -gt 0 ]]; do
     *) echo "Unknown option: $1" >&2; usage ;;
   esac
 done
+
+MODEL="${MODEL:-opus}"
 
 [[ -n "$WORKDIR" && -n "$REQUEST" && -n "$OUTPUT" ]] || usage
 [[ -d "$WORKDIR" ]] || { echo "Error: workdir not found: $WORKDIR" >&2; exit 1; }
@@ -119,10 +121,22 @@ ${CONTEXT_LINE}
 EOF
 )
 
-CMD=(claude -p --permission-mode plan --tools "Read,Glob,Grep" --output-format text --no-session-persistence)
-if [[ -n "$MODEL" ]]; then
-  CMD+=(--model "$MODEL")
+# 唯讀 session 預設只能讀 cwd；依據檔所在目錄需用 --add-dir 開放（去重）
+ADD_DIRS=()
+for f in "$REQUEST" "$CONTEXT"; do
+  [[ -z "$f" ]] && continue
+  d="$(dirname "$f")"
+  [[ "$d" == "$WORKDIR" ]] && continue
+  if [[ ${#ADD_DIRS[@]} -eq 0 ]] || [[ " ${ADD_DIRS[*]} " != *" $d "* ]]; then
+    ADD_DIRS+=("$d")
+  fi
+done
+
+CMD=(claude -p --permission-mode plan --tools "Read,Glob,Grep")
+if [[ ${#ADD_DIRS[@]} -gt 0 ]]; then
+  CMD+=(--add-dir "${ADD_DIRS[@]}")
 fi
+CMD+=(--output-format text --no-session-persistence --model "$MODEL")
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "[DRY-RUN] workdir: $WORKDIR"
