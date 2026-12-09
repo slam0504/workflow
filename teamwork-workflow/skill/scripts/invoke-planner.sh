@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+# Agent-agnostic planner entry point for teamwork-workflow
+# Compatible with macOS /bin/bash 3.2 and ShellCheck -S warning
+set -euo pipefail
+
+_wf_resolve_script_dir() {
+  local target="$1"
+  local dir link
+  while [ -L "$target" ]; do
+    dir=$(cd -P "$(dirname "$target")" && pwd) || return 1
+    link=$(readlink "$target") || return 1
+    case "$link" in
+      /*) target="$link" ;;
+      *) target="${dir}/${link}" ;;
+    esac
+  done
+  cd -P "$(dirname "$target")" && pwd
+}
+
+SCRIPT_DIR=$(_wf_resolve_script_dir "${BASH_SOURCE[0]}")
+REPO_ROOT=$(cd -P "${SCRIPT_DIR}/../../.." && pwd)
+DISPATCH="${REPO_ROOT}/lib/wf-dispatch.sh"
+CHECK_ARTIFACTS="${SCRIPT_DIR}/check-artifacts.sh"
+
+WORKDIR=""
+REQUEST=""
+CONTEXT=""
+OUTPUT=""
+MODEL=""
+AGENT=""
+TIER=""
+CONFIG=""
+DRY_RUN=0
+
+usage() {
+  printf '%s\n' \
+    "Usage: invoke-planner.sh --workdir <dir> --request <request.md> --output <milestones.md> [--context <context-map.md>] [--model <model>] [--agent <id>] [--tier <tier>] [--config <path>] [--dry-run]" >&2
+  exit 1
+}
+
+require_opt_val() {
+  local opt="$1"
+  local argc="$2"
+  local val="${3:-}"
+  if [ "$argc" -lt 2 ] || [ -z "$val" ]; then
+    printf 'Error: %s requires a non-empty value\n' "$opt" >&2
+    exit 1
+  fi
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --workdir)
+      require_opt_val "$1" "$#" "${2:-}"
+      WORKDIR="$2"
+      shift 2
+      ;;
+    --request)
+      require_opt_val "$1" "$#" "${2:-}"
+      REQUEST="$2"
+      shift 2
+      ;;
+    --context)
+      require_opt_val "$1" "$#" "${2:-}"
+      CONTEXT="$2"
+      shift 2
+      ;;
+    --output)
+      require_opt_val "$1" "$#" "${2:-}"
+      OUTPUT="$2"
+      shift 2
+      ;;
+    --model)
+      require_opt_val "$1" "$#" "${2:-}"
+      MODEL="$2"
+      shift 2
+      ;;
+    --agent)
+      require_opt_val "$1" "$#" "${2:-}"
+      AGENT="$2"
+      shift 2
+      ;;
+    --tier)
+      require_opt_val "$1" "$#" "${2:-}"
+      TIER="$2"
+      shift 2
+      ;;
+    --config)
+      require_opt_val "$1" "$#" "${2:-}"
+      CONFIG="$2"
+      shift 2
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      ;;
+    *)
+      printf 'Unknown option: %s\n' "$1" >&2
+      usage
+      ;;
+  esac
+done
+
+if [ -z "$WORKDIR" ] || [ -z "$REQUEST" ] || [ -z "$OUTPUT" ]; then
+  usage
+fi
+
+if [ ! -d "$WORKDIR" ]; then
+  printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
+  exit 1
+fi
+if [ ! -f "$REQUEST" ]; then
+  printf 'Error: request file not found: %s\n' "$REQUEST" >&2
+  exit 1
+fi
+if [ -n "$CONTEXT" ] && [ ! -f "$CONTEXT" ]; then
+  printf 'Error: context file not found: %s\n' "$CONTEXT" >&2
+  exit 1
+fi
+
+abspath() {
+  local p="$1"
+  local dir base prefix=""
+  if [ "$p" = "/" ]; then
+    printf '/\n'
+    return 0
+  fi
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do
+    p="${p%/}"
+  done
+  case "$p" in
+    /*) ;;
+    *) p="${PWD}/${p}" ;;
+  esac
+  dir=$(dirname "$p")
+  base=$(basename "$p")
+  if [ -d "$dir" ]; then
+    prefix=$(cd "$dir" && pwd)
+  else
+    prefix=$(abspath "$dir")
+  fi
+  case "$base" in
+    .|"") printf '%s\n' "$prefix" ;;
+    ..)
+      if [ "$prefix" = "/" ]; then
+        printf '/\n'
+      else
+        dirname "$prefix"
+      fi
+      ;;
+    *)
+      if [ "$prefix" = "/" ]; then
+        printf '/%s\n' "$base"
+      else
+        printf '%s/%s\n' "$prefix" "$base"
+      fi
+      ;;
+  esac
+}
+
+WORKDIR=$(cd "$WORKDIR" && pwd)
+REQUEST=$(abspath "$REQUEST")
+if [ -n "$CONTEXT" ]; then
+  CONTEXT=$(abspath "$CONTEXT")
+fi
+OUTPUT=$(abspath "$OUTPUT")
+
+if [ ! -x "$DISPATCH" ]; then
+  printf 'Error: dispatcher not found or not executable: %s\n' "$DISPATCH" >&2
+  exit 2
+fi
+
+DISPATCH_ARGS=(--role planner --workdir "$WORKDIR" --output "$OUTPUT")
+if [ -n "$AGENT" ]; then
+  DISPATCH_ARGS+=(--agent "$AGENT")
+fi
+if [ -n "$TIER" ]; then
+  DISPATCH_ARGS+=(--tier "$TIER")
+fi
+if [ -n "$MODEL" ]; then
+  DISPATCH_ARGS+=(--model "$MODEL")
+fi
+if [ -n "$CONFIG" ]; then
+  DISPATCH_ARGS+=(--config "$CONFIG")
+fi
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  rc=0
+  dispatch_out=$("$DISPATCH" "${DISPATCH_ARGS[@]}" --prompt-file "$REQUEST" --dry-run) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    exit "$rc"
+  fi
+  printf '[DRY-RUN] workdir: %s\n' "$WORKDIR"
+  printf '[DRY-RUN] request: %s\n' "$REQUEST"
+  if [ -n "$CONTEXT" ]; then
+    printf '[DRY-RUN] context: %s\n' "$CONTEXT"
+  fi
+  printf '[DRY-RUN] output:  %s\n' "$OUTPUT"
+  printf '%s\n' "$dispatch_out"
+  exit 0
+fi
+
+CONTEXT_LINE=""
+if [ -n "$CONTEXT" ]; then
+  CONTEXT_LINE="- 專案現況盤點：${CONTEXT}"
+else
+  CONTEXT_LINE="- 專案現況盤點：（無，請直接唯讀檢視目標目錄）"
+fi
+
+write_planner_prompt() {
+  local prompt_file="$1"
+  printf '%s\n' \
+    "你是 Teamwork 工作流的資深技術架構師（Planner，嚴格唯讀）。" \
+    "請閱讀以下檔案，並在目標工作目錄（${WORKDIR}）內唯讀查閱必要程式碼後，產出完整、可執行的里程碑規劃書（純 Markdown，不要加上多餘寒暄）：" \
+    "" \
+    "- 需求規格：${REQUEST}" \
+    "${CONTEXT_LINE}" \
+    "" \
+    "輸出必須嚴格包含以下固定章節標題（不可省略）：" \
+    "## 規劃總覽" \
+    "## 介面契約與共用規範" \
+    "## 里程碑清單" \
+    "## 平行工作軌與風險控管" \
+    "" \
+    '在「## 里程碑清單」中，每個里程碑必須使用 `### M1: <名稱>`、`### M2: <名稱>` 格式（若插隊半號如 `### M2.5: <名稱>` 亦同），並明確列出：' \
+    "- **目標**" \
+    "- **前置依賴**" \
+    "- **子任務**（具體可執行的子任務條目／核對清單）" \
+    "- **允許修改檔案**（互不重疊）" \
+    "- **禁止修改檔案**" \
+    '- **建議 Builder Tier**：`fast` | `default` | `high`' \
+    "- **自動化驗收指令**（可重複執行的真實指令）" \
+    "- **對應驗收標準**（對齊 request.md 的 AC 編號）" \
+    "" \
+    "嚴格規則：" \
+    "- 只讀不寫，不得修改任何檔案或執行具副作用的指令。" \
+    "- 驗收方式必須是自動化測試或檢查腳本，禁止人工目視確認。" \
+    "- **高風險獨立切片**：涉及金流、權限控管、批次刪除／不可逆資料異動等高風險操作，必須獨立切分為專屬里程碑，不得夾帶於一般功能里程碑中。" \
+    '- **半號插隊必補子任務**：任何半號插隊里程碑（如 `M2.5`）必先補齊子任務條目、檔案邊界與自動化驗收指令，不得未補齊即標記為進行中。' \
+    > "$prompt_file"
+}
+
+out_dir=$(dirname "$OUTPUT")
+mkdir -p "$out_dir"
+if ! PROMPT_FILE=$(mktemp "${out_dir}/.$(basename "$OUTPUT").prompt.XXXXXX"); then
+  printf 'Error: failed to create temporary prompt file in %s\n' "$out_dir" >&2
+  exit 1
+fi
+if ! write_planner_prompt "$PROMPT_FILE"; then
+  rm -f "$PROMPT_FILE"
+  exit 1
+fi
+
+rc=0
+"$DISPATCH" "${DISPATCH_ARGS[@]}" --prompt-file "$PROMPT_FILE" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  rm -f "$PROMPT_FILE"
+  bash "$CHECK_ARTIFACTS" milestones "$OUTPUT"
+  printf 'Milestones plan generated and verified: %s\n' "$OUTPUT"
+  exit 0
+fi
+
+if [ "$rc" -eq 5 ]; then
+  printf '[HOST-SUBTASK] Planner prompt retained at: %s\n' "$PROMPT_FILE" >&2
+  printf '[HOST-SUBTASK] Target milestones output: %s\n' "$OUTPUT" >&2
+  printf '[HOST-SUBTASK] After host runs the independent readonly subtask and writes %s, verify with:\n' "$OUTPUT" >&2
+  printf '  bash %s milestones %s\n' "$CHECK_ARTIFACTS" "$OUTPUT" >&2
+  exit 5
+fi
+
+rm -f "$PROMPT_FILE"
+exit "$rc"

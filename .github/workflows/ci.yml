@@ -57,6 +57,30 @@ jobs:
       - name: Check core doc size limits (--ci)
         run: bash workflow-qa/doc-size-gate.sh --ci
 
+      - name: Run config and adapter unit tests
+        run: bash tests/test-config-lib.sh
+
+      - name: Run adapter dispatch tests
+        run: bash tests/test-adapter.sh
+
+      - name: Run installer tests
+        run: bash tests/test-installer.sh
+
+      - name: Run uninstaller tests
+        run: bash tests/test-uninstall.sh
+
+      - name: Run reviewer adapter tests
+        run: bash tests/test-reviewer-adapter.sh
+
+      - name: Run teamwork-workflow entry tests
+        run: bash teamwork-workflow/tests/test-entries.sh
+
+      - name: Run workflow-qa agent-neutrality tests
+        run: bash workflow-qa/tests/test-agent-neutrality.sh
+
+      - name: Check agent neutrality (--ci)
+        run: bash workflow-qa/check-agent-neutrality.sh --ci
+
       - name: Run bdd-acceptance unittest suite
         run: |
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests
@@ -127,3 +151,11 @@ jobs:
           run_and_scan "git-branch-workflow/sim-v0.6.sh" /bin/bash git-branch-workflow/sim-v0.6.sh
           run_and_scan "workflow-qa/tests/test-doc-size-gate.sh" /bin/bash workflow-qa/tests/test-doc-size-gate.sh
           run_and_scan "workflow-qa/doc-size-gate.sh --ci" /bin/bash workflow-qa/doc-size-gate.sh --ci
+          run_and_scan "tests/test-config-lib.sh" /bin/bash tests/test-config-lib.sh
+          run_and_scan "tests/test-adapter.sh" /bin/bash tests/test-adapter.sh
+          run_and_scan "tests/test-installer.sh" /bin/bash tests/test-installer.sh
+          run_and_scan "tests/test-uninstall.sh" /bin/bash tests/test-uninstall.sh
+          run_and_scan "tests/test-reviewer-adapter.sh" /bin/bash tests/test-reviewer-adapter.sh
+          run_and_scan "teamwork-workflow/tests/test-entries.sh" /bin/bash teamwork-workflow/tests/test-entries.sh
+          run_and_scan "workflow-qa/tests/test-agent-neutrality.sh" /bin/bash workflow-qa/tests/test-agent-neutrality.sh
+          run_and_scan "workflow-qa/check-agent-neutrality.sh --ci" /bin/bash workflow-qa/check-agent-neutrality.sh --ci

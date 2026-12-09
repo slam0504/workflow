@@ -1,0 +1,530 @@
+#!/usr/bin/env bash
+# Shared configuration, agent registry, tier mapping, and assignment helpers
+# Compatible with macOS /bin/bash 3.2 and ShellCheck -S warning
+
+_wf_resolve_phys_dir() {
+  local target="$1"
+  local dir link
+  if [ -d "$target" ]; then
+    (cd -P "$target" && pwd)
+    return $?
+  fi
+  if [ -L "$target" ] || [ -e "$target" ]; then
+    while [ -L "$target" ]; do
+      dir=$(cd -P "$(dirname "$target")" && pwd) || return 1
+      link=$(readlink "$target") || return 1
+      case "$link" in
+        /*) target="$link" ;;
+        *) target="${dir}/${link}" ;;
+      esac
+    done
+    if [ -d "$target" ]; then
+      (cd -P "$target" && pwd)
+    else
+      (cd -P "$(dirname "$target")" && pwd)
+    fi
+    return $?
+  fi
+  return 1
+}
+
+# shellcheck disable=SC2120
+wf_repo_root() {
+  if [ "$#" -ge 1 ] && [ -n "${1:-}" ]; then
+    _wf_resolve_phys_dir "$1"
+    return $?
+  fi
+  local lib_dir
+  lib_dir=$(_wf_resolve_phys_dir "${BASH_SOURCE[0]}") || return 1
+  (cd -P "${lib_dir}/.." && pwd)
+}
+
+_wf_agents_dir() {
+  if [ -n "${WORKFLOW_AGENTS_DIR:-}" ]; then
+    printf '%s\n' "${WORKFLOW_AGENTS_DIR%/}"
+    return 0
+  fi
+  local root
+  root=$(wf_repo_root) || return 1
+  printf '%s\n' "${root}/agents.d"
+}
+
+_wf_valid_agent_id() {
+  local id="${1:-}"
+  case "$id" in
+    ""|*[!a-z0-9_]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+_wf_value_is_safe() {
+  local val="$1"
+  case "$val" in
+    *$'\n'*|*$'\r'*|*'$'*|*'`'*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+_wf_csv_contains() {
+  local csv="$1"
+  local item="$2"
+  case ",${csv}," in
+    *",${item},"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+wf_config_path() {
+  local override="${1:-}"
+  local effective_home base_cfg_dir
+
+  if [ -n "$override" ]; then
+    printf '%s\n' "$override"
+    return 0
+  fi
+  if [ -n "${WORKFLOW_CONFIG:-}" ]; then
+    printf '%s\n' "$WORKFLOW_CONFIG"
+    return 0
+  fi
+  effective_home="${WORKFLOW_HOME:-${HOME:-}}"
+  effective_home="${effective_home%/}"
+  base_cfg_dir="${XDG_CONFIG_HOME:-${effective_home}/.config}"
+  base_cfg_dir="${base_cfg_dir%/}"
+  printf '%s/workflow/roles.conf\n' "$base_cfg_dir"
+}
+
+wf_load_agent() {
+  local id="${1:-}"
+  local agents_dir agent_file fn fn_type
+
+  if ! _wf_valid_agent_id "$id"; then
+    printf 'Error: invalid agent id "%s"\n' "$id" >&2
+    return 1
+  fi
+
+  agents_dir=$(_wf_agents_dir) || return 1
+  agent_file="${agents_dir}/${id}.sh"
+  if [ ! -f "$agent_file" ]; then
+    printf 'Error: agent adapter not found: %s\n' "$agent_file" >&2
+    return 1
+  fi
+
+  # shellcheck source=/dev/null
+  source "$agent_file" || return 1
+
+  for fn in \
+    "agent_${id}_label" \
+    "agent_${id}_skills_subdir" \
+    "agent_${id}_cli_bin" \
+    "agent_${id}_readonly_cli" \
+    "agent_${id}_readonly_argv" \
+    "agent_${id}_tier_model"; do
+    fn_type=$(type -t "$fn" 2>/dev/null || true)
+    if [ "$fn_type" != "function" ]; then
+      printf 'Error: agent "%s" missing required function %s\n' "$id" "$fn" >&2
+      return 1
+    fi
+  done
+
+  return 0
+}
+
+wf_agent_model_flag() {
+  local id="${1:-}"
+  local fn fn_type
+
+  wf_load_agent "$id" || return 1
+  fn="agent_${id}_model_flag"
+  fn_type=$(type -t "$fn" 2>/dev/null || true)
+  if [ "$fn_type" = "function" ]; then
+    "$fn"
+    return $?
+  fi
+  return 0
+}
+
+wf_agent_output_mode() {
+  local id="${1:-}"
+  local fn fn_type
+
+  wf_load_agent "$id" || return 1
+  fn="agent_${id}_output_mode"
+  fn_type=$(type -t "$fn" 2>/dev/null || true)
+  if [ "$fn_type" = "function" ]; then
+    "$fn"
+    return $?
+  fi
+  printf '%s\n' "stdout"
+}
+
+wf_agent_exists() {
+  local id="${1:-}"
+  wf_load_agent "$id" >/dev/null 2>&1
+}
+
+wf_agent_list() {
+  local agents_dir f id
+  agents_dir=$(_wf_agents_dir) || return 1
+  if [ ! -d "$agents_dir" ]; then
+    return 1
+  fi
+  for f in "${agents_dir}"/*.sh; do
+    [ -f "$f" ] || continue
+    id=$(basename "$f" .sh)
+    if wf_agent_exists "$id"; then
+      printf '%s\n' "$id"
+    fi
+  done
+}
+
+wf_agent_skills_dir() {
+  local id="${1:-}"
+  local home_override="${2:-}"
+  local upper_id env_name override_dir effective_home subdir
+
+  wf_load_agent "$id" || return 1
+
+  upper_id=$(printf '%s' "$id" | tr '[:lower:]' '[:upper:]')
+  env_name="WORKFLOW_SKILLS_DIR_${upper_id}"
+  override_dir="${!env_name:-}"
+  if [ -n "$override_dir" ]; then
+    printf '%s\n' "${override_dir%/}"
+    return 0
+  fi
+
+  effective_home="${home_override:-${WORKFLOW_HOME:-${HOME:-}}}"
+  effective_home="${effective_home%/}"
+  subdir=$("agent_${id}_skills_subdir") || return 1
+  subdir="${subdir#/}"
+  printf '%s/%s\n' "$effective_home" "$subdir"
+}
+
+wf_cfg_get() {
+  local file="${1:-}"
+  local key="${2:-}"
+  local line k v found=0 result=""
+
+  if [ -z "$file" ] || [ -z "$key" ] || [ ! -f "$file" ] || [ ! -r "$file" ]; then
+    return 1
+  fi
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    if printf '%s\n' "$line" | grep -qE '^[[:space:]]*(#|$)'; then
+      continue
+    fi
+    case "$line" in
+      *=*)
+        k="${line%%=*}"
+        v="${line#*=}"
+        if [ "$k" = "$key" ]; then
+          found=1
+          result="$v"
+        fi
+        ;;
+      *) continue ;;
+    esac
+  done < "$file"
+
+  if [ "$found" -eq 1 ]; then
+    printf '%s\n' "$result"
+    return 0
+  fi
+  return 1
+}
+
+wf_cfg_validate() {
+  local file="${1:-}"
+  local line k v
+  local version="" repo_root="" agents_csv=""
+  local role_host="" role_planner="" role_auditor="" role_reviewer=""
+  local has_reviewer=0
+  local agent_id
+
+  if [ -z "$file" ] || [ ! -f "$file" ] || [ ! -r "$file" ]; then
+    printf 'Error: config file not found: %s\n' "${file:-<empty>}" >&2
+    return 2
+  fi
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    if printf '%s\n' "$line" | grep -qE '^[[:space:]]*(#|$)'; then
+      continue
+    fi
+    case "$line" in
+      *=*)
+        k="${line%%=*}"
+        v="${line#*=}"
+        ;;
+      *)
+        printf 'Error: invalid config line in %s: %s\n' "$file" "$line" >&2
+        return 2
+        ;;
+    esac
+
+    if ! _wf_value_is_safe "$v"; then
+      printf 'Error: unsafe character ($ or backtick or CR) in key "%s"\n' "$k" >&2
+      return 2
+    fi
+
+    case "$k" in
+      version) version="$v" ;;
+      repo_root) repo_root="$v" ;;
+      agents) agents_csv="$v" ;;
+      role.host) role_host="$v" ;;
+      role.planner) role_planner="$v" ;;
+      role.auditor) role_auditor="$v" ;;
+      role.reviewer)
+        has_reviewer=1
+        role_reviewer="$v"
+        ;;
+      skills) ;;
+      *) ;;
+    esac
+  done < "$file"
+
+  if [ "$version" != "1" ]; then
+    printf 'Error: invalid or missing version (expected 1, got "%s")\n' "$version" >&2
+    return 2
+  fi
+
+  case "$repo_root" in
+    /*) ;;
+    *)
+      printf 'Error: repo_root must be a non-empty absolute path (got "%s")\n' "$repo_root" >&2
+      return 2
+      ;;
+  esac
+
+  if [ -z "$agents_csv" ]; then
+    printf 'Error: missing or empty agents list\n' >&2
+    return 2
+  fi
+  case ",${agents_csv}," in
+    *,,*)
+      printf 'Error: empty agent entry in agents="%s"\n' "$agents_csv" >&2
+      return 2
+      ;;
+  esac
+
+  local rest="${agents_csv},"
+  while [ -n "$rest" ]; do
+    agent_id="${rest%%,*}"
+    rest="${rest#*,}"
+    [ -n "$agent_id" ] || continue
+    if ! wf_agent_exists "$agent_id"; then
+      printf 'Error: unknown or unregistered agent "%s" in agents\n' "$agent_id" >&2
+      return 2
+    fi
+  done
+
+  if [ -z "$role_host" ]; then
+    printf 'Error: missing required role.host\n' >&2
+    return 2
+  fi
+  if ! _wf_csv_contains "$agents_csv" "$role_host"; then
+    printf 'Error: role.host "%s" is not in agents (%s)\n' "$role_host" "$agents_csv" >&2
+    return 2
+  fi
+
+  if [ -z "$role_planner" ]; then
+    printf 'Error: missing required role.planner\n' >&2
+    return 2
+  fi
+  if ! _wf_csv_contains "$agents_csv" "$role_planner"; then
+    printf 'Error: role.planner "%s" is not in agents (%s)\n' "$role_planner" "$agents_csv" >&2
+    return 2
+  fi
+
+  if [ -z "$role_auditor" ]; then
+    printf 'Error: missing required role.auditor\n' >&2
+    return 2
+  fi
+  if ! _wf_csv_contains "$agents_csv" "$role_auditor"; then
+    printf 'Error: role.auditor "%s" is not in agents (%s)\n' "$role_auditor" "$agents_csv" >&2
+    return 2
+  fi
+
+  if [ "$has_reviewer" -eq 1 ]; then
+    if [ -z "$role_reviewer" ]; then
+      printf 'Error: role.reviewer cannot be empty when specified\n' >&2
+      return 2
+    fi
+    if ! _wf_csv_contains "$agents_csv" "$role_reviewer"; then
+      printf 'Error: role.reviewer "%s" is not in agents (%s)\n' "$role_reviewer" "$agents_csv" >&2
+      return 2
+    fi
+  fi
+
+  return 0
+}
+
+wf_cfg_write() {
+  local file="" repo_root="" agents_csv="" host="" planner="" auditor="" reviewer="" skills_csv=""
+  local cfg_dir tmp_file val
+
+  if [ "$#" -eq 7 ]; then
+    file="$1"
+    repo_root="$2"
+    agents_csv="$3"
+    host="$4"
+    planner="$5"
+    auditor="$6"
+    skills_csv="$7"
+  elif [ "$#" -eq 8 ]; then
+    file="$1"
+    repo_root="$2"
+    agents_csv="$3"
+    host="$4"
+    planner="$5"
+    auditor="$6"
+    reviewer="$7"
+    skills_csv="$8"
+  else
+    printf 'Usage: wf_cfg_write <file> <repo_root> <agents_csv> <host> <planner> <auditor> [reviewer] <skills_csv>\n' >&2
+    return 1
+  fi
+
+  if [ -z "$file" ] || [ -z "$repo_root" ] || [ -z "$agents_csv" ] || [ -z "$host" ] || [ -z "$planner" ] || [ -z "$auditor" ]; then
+    printf 'Error: wf_cfg_write missing required non-empty argument\n' >&2
+    return 2
+  fi
+
+  for val in "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv"; do
+    if ! _wf_value_is_safe "$val"; then
+      printf 'Error: unsafe character (newline, $, or backtick) in config value\n' >&2
+      return 2
+    fi
+  done
+
+  cfg_dir=$(dirname "$file") || return 1
+  if ! mkdir -p "$cfg_dir"; then
+    return 1
+  fi
+  if ! tmp_file=$(mktemp "${cfg_dir}/.roles.conf.tmp.XXXXXX"); then
+    return 1
+  fi
+
+  if ! {
+    printf '# workflow roles configuration\n'
+    printf 'version=1\n'
+    printf 'repo_root=%s\n' "$repo_root"
+    printf 'agents=%s\n' "$agents_csv"
+    printf 'role.host=%s\n' "$host"
+    printf 'role.planner=%s\n' "$planner"
+    printf 'role.auditor=%s\n' "$auditor"
+    if [ -n "$reviewer" ]; then
+      printf 'role.reviewer=%s\n' "$reviewer"
+    fi
+    printf 'skills=%s\n' "$skills_csv"
+  } > "$tmp_file"; then
+    rm -f "$tmp_file"
+    return 1
+  fi
+
+  if ! wf_cfg_validate "$tmp_file"; then
+    rm -f "$tmp_file"
+    return 2
+  fi
+
+  if ! mv "$tmp_file" "$file"; then
+    rm -f "$tmp_file"
+    return 1
+  fi
+}
+
+wf_default_assignment() {
+  local agents_csv="${1:-}"
+  local host="" auditor="" planner=""
+  local cand agent_id rest
+
+  if [ -z "$agents_csv" ]; then
+    printf 'Error: agents list is empty\n' >&2
+    return 1
+  fi
+  case ",${agents_csv}," in
+    *,,*)
+      printf 'Error: empty agent entry in "%s"\n' "$agents_csv" >&2
+      return 1
+      ;;
+  esac
+
+  rest="${agents_csv},"
+  while [ -n "$rest" ]; do
+    agent_id="${rest%%,*}"
+    rest="${rest#*,}"
+    [ -n "$agent_id" ] || continue
+    if ! wf_agent_exists "$agent_id"; then
+      printf 'Error: unknown or unregistered agent "%s"\n' "$agent_id" >&2
+      return 1
+    fi
+  done
+
+  # host priority: agy > claude > codex, fallback to first in list
+  for cand in agy claude codex; do
+    if _wf_csv_contains "$agents_csv" "$cand"; then
+      host="$cand"
+      break
+    fi
+  done
+  if [ -z "$host" ]; then
+    host="${agents_csv%%,*}"
+  fi
+
+  # auditor priority: non-host in order codex > claude > agy, fallback to first non-host, else host
+  for cand in codex claude agy; do
+    if [ "$cand" != "$host" ] && _wf_csv_contains "$agents_csv" "$cand"; then
+      auditor="$cand"
+      break
+    fi
+  done
+  if [ -z "$auditor" ]; then
+    rest="${agents_csv},"
+    while [ -n "$rest" ]; do
+      agent_id="${rest%%,*}"
+      rest="${rest#*,}"
+      [ -n "$agent_id" ] || continue
+      if [ "$agent_id" != "$host" ]; then
+        auditor="$agent_id"
+        break
+      fi
+    done
+  fi
+  if [ -z "$auditor" ]; then
+    auditor="$host"
+  fi
+
+  # planner: remaining agent for 3+ agents, otherwise host
+  rest="${agents_csv},"
+  while [ -n "$rest" ]; do
+    agent_id="${rest%%,*}"
+    rest="${rest#*,}"
+    [ -n "$agent_id" ] || continue
+    if [ "$agent_id" != "$host" ] && [ "$agent_id" != "$auditor" ]; then
+      planner="$agent_id"
+      break
+    fi
+  done
+  if [ -z "$planner" ]; then
+    planner="$host"
+  fi
+
+  printf 'host=%s\n' "$host"
+  printf 'planner=%s\n' "$planner"
+  printf 'auditor=%s\n' "$auditor"
+}
+
+wf_tier_model() {
+  local agent_id="${1:-}"
+  local tier="${2:-}"
+
+  case "$tier" in
+    high|default|fast|lite) ;;
+    *)
+      printf 'Error: invalid tier "%s" (expected high|default|fast|lite)\n' "$tier" >&2
+      return 1
+      ;;
+  esac
+
+  wf_load_agent "$agent_id" || return 1
+  "agent_${agent_id}_tier_model" "$tier"
+}

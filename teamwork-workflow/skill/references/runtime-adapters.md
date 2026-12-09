@@ -1,39 +1,60 @@
-# Runtime Adapters（跨 AI Agent 宿主轉接表）
+# Runtime Adapters（跨 AI Agent 轉接與角色配置說明）
 
-本文件將 Teamwork Skill 的抽象能力與中立模型等級映射到不同 AI Agent 宿主。宿主啟動本 Skill 後，依自身環境對應下列實作方式。
+本文件說明 Teamwork 如何透過 repo 根目錄的 Agent 註冊表 `agents.d/*.sh`、本機設定檔 `roles.conf` 與通用調度器 `lib/wf-dispatch.sh`，將中立角色與相對模型等級（`high` / `default` / `fast` / `lite`）轉接至實際執行的 AI Agent（本檔屬白名單 adapter 參考文件）。
 
 ---
 
-## 1. 中立模型等級（Reasoning Tier）映射
+## 1. 設定與單一事實來源（`roles.conf` + `agents.d/*.sh`）
 
-| 中立等級 | 適用角色 | Antigravity (AGY) | Claude Code | Codex / 其他 CLI Agent |
+- **本機設定檔**：`${WORKFLOW_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/workflow/roles.conf}`，由 repo 根目錄 `install.sh` 互動或旗標產生與維護（包含 `agents`、`role.host`、`role.planner`、`role.auditor`、`role.reviewer`、`skills`）。
+- **Agent 註冊表**：具體 Agent 的 skills 路徑、CLI 執行檔、唯讀參數組與模型等級對映，**統一收斂在 repo 根目錄 `agents.d/<id>.sh`**（例如 `agents.d/agy.sh`、`agents.d/claude.sh`、`agents.d/codex.sh`），由 `lib/workflow-common.sh` 依 `agent_<id>_*` 函式介面載入：
+  - `agent_<id>_label` / `agent_<id>_skills_subdir` / `agent_<id>_cli_bin`
+  - `agent_<id>_readonly_cli`（`yes`｜`unverified`）與 `agent_<id>_readonly_argv`
+  - `agent_<id>_tier_model <tier>`、`agent_<id>_model_flag`、`agent_<id>_output_mode`
+
+---
+
+## 2. 相對模型等級（Reasoning Tier）對映原則
+
+規格書、規劃書與交接檔一律只寫 `high` / `default` / `fast` / `lite`，不硬寫具體模型名：
+
+- **`default`**：沿用目前 session 預設模型（調度器不額外傳遞模型旗標）。
+- **`high` / `fast` / `lite`**：透過 `wf-dispatch.sh --tier <tier>` 轉交 `agents.d/<id>.sh` 的 `agent_<id>_tier_model` 解析（目前 `agy.sh` 對映 `pro` / `flash` / `flash_lite`，`claude.sh` 對映 `opus` / `sonnet` / `haiku`，`codex.sh` 交由預設設定或明確 `--model` 覆寫；完整與最新映射請直接以 `agents.d/*.sh` 為準）。
+- **`--model <m>`**：明確指定模型時優先於 `--tier`。
+
+---
+
+## 3. 3 / 2 / 1 Agent 角色分配與隔離策略
+
+`install.sh` 依使用者選用的 Agent 自動套用預設分工（也可用 `--host` / `--planner` / `--auditor` / `--reviewer` 覆寫）：
+
+| 配置模式 | 已選 Agent | `host` | `planner` | `auditor`（預設兼 `reviewer`） |
 |---|---|---|---|---|
-| `high` | 複雜 Orchestrator、2 輪退回後升級的 Builder | `Model: "pro"` | `model: "opus"` | 宿主高推理模型或預設 |
-| `default` | Sentinel、一般 Orchestrator、一般升級 Builder | `Model: "inherit"` | `model: "inherit"` | 沿用當前 session 模型 |
-| `fast` | Explorer、規格已定稿的 Builder | `Model: "flash"` | `model: "sonnet"`（輕量讀碼可用 `haiku`） | 宿主快速模型或預設 |
-| `lite` | Utility（機械搬運、摘要整理） | `Model: "flash_lite"` | `model: "haiku"` | 宿主最輕量模型或預設 |
+| **3-Agent** | `agy,claude,codex` | `agy` | `claude` | `codex` |
+| **2-Agent** | `claude,codex` | `claude` | `claude`（fresh） | `codex` |
+| **2-Agent** | `agy,codex` | `agy` | `agy`（fresh） | `codex` |
+| **2-Agent** | `agy,claude` | `agy` | `agy`（fresh） | `claude` |
+| **1-Agent** | 僅單一 Agent（任選其一） | 該 Agent | 該 Agent（fresh） | 該 Agent（fresh 獨立唯讀） |
 
-> 規劃師（Planner）與審計者（Auditor）固定透過 `scripts/invoke-claude-planner.sh` 與 `scripts/invoke-codex-auditor.sh` 呼叫外部 CLI，不走宿主內部模型映射。
+### 兩種隔離模式（`lib/wf-dispatch.sh`）
 
----
+1. **`external-cli`（`readonly_cli=yes`，如 `claude`、`codex`）**：
+   - `scripts/invoke-planner.sh` 與 `scripts/invoke-auditor.sh` 透過 `wf-dispatch.sh` 組出嚴格唯讀參數組，以**全新無頭程序**執行。
+   - 護欄強制禁止 `--resume`、`--continue`、`-c`、`--session` 等續接旗標與可寫／越權旗標（違反回傳 exit 4）；即使 `auditor` 與 `host` 為同一 Agent（1-Agent 或 2-Agent），仍為獨立程序隔離。
+2. **`host-subtask`（`readonly_cli=unverified`，如 `agy`）**：
+   - 當該角色對應的 Agent 尚無已驗證的無頭唯讀 CLI 時，`wf-dispatch.sh` 拒絕降級放行非唯讀命令，而是輸出保留的 prompt 檔路徑與目標輸出路徑並回傳 **exit 5**。
+   - Host 必須依輸出指引開啟**全新獨立唯讀子任務**（不沿用原對話歷史），產出結果後手動補跑 `scripts/check-artifacts.sh milestones|audit <output>` 完成驗證。
 
-## 2. 抽象能力映射與降級策略
-
-| 抽象能力 | Antigravity (AGY) | Claude Code | Codex | 一般 Agent（Cursor / OpenCode / 純 CLI） |
-|---|---|---|---|---|
-| **向使用者提問確認** | `ask_question`（多選）或純文字 | 純文字提問或內建問答工具 | 純文字提問 | 純文字提問 |
-| **派發子任務（Explorer / Orchestrator / Builder）** | `define_subagent` + `invoke_subagent` + `send_message` | `Agent` tool（指定 `subagent_type` 與 `model`） | 原生 subagent（若未啟用則循序執行） | 若有 subagent 則派發；否則由主 session 依里程碑**循序執行** |
-| **平行寫檔隔離** | `Workspace: "branch"` / `"share"`，或標準 `git worktree` | `isolation: "worktree"`，或標準 `git worktree` | 標準 `git worktree`（或循序執行） | 標準 `git worktree`（無平行時直接循序執行） |
-| **主動巡檢（防卡死）** | `schedule`（每 10 分鐘跑 `check-stale.sh` + `manage_subagents`） | 內建排程／背景任務跑 `check-stale.sh` | **降級為被動巡檢**：里程碑交接點跑 `check-stale.sh` | **降級為被動巡檢**：里程碑交接點跑 `check-stale.sh` |
-| **Self-Succession（自我接班）** | Sentinel 終止舊 Orchestrator 並派發全新 Orchestrator 讀取 `handover.md` | 主 session 結束舊 `Agent` 並開啟新 `Agent` 讀取 `handover.md` | 寫完 `handover.md` 後提示使用者開新對話續跑 | 寫完 `handover.md` 後提示使用者開新對話或 `/compact` 後續跑 |
+> 舊有固定入口腳本已收斂為固定 `--agent` 的向後相容 wrapper（不依賴 `roles.conf`），新流程請一律使用 `invoke-planner.sh` 與 `invoke-auditor.sh`。
 
 ---
 
-## 3. 宿主與固定角色的特殊情況
+## 4. 宿主內部抽象能力對照與降級策略
 
-- **宿主本身就是 Claude Code**：
-  - 規劃階段仍建議呼叫 `scripts/invoke-claude-planner.sh`，以確保獨立乾淨的唯讀 `plan` context 並自動跑 `check-artifacts.sh`；若使用者明確要求省一次呼叫，也可在主 session 嚴格只讀產出 `milestones.md` 並執行 `check-artifacts.sh milestones`。
-- **宿主本身就是 Codex**：
-  - 審計階段**不可**在同一個實作對話裡自我審查，必須執行 `scripts/invoke-codex-auditor.sh` 另開乾淨的 `-s read-only` session，保持獨立審計視角。
-- **無 git repo 的目錄**：
-  - 略過 worktree 隔離；若有平行寫檔需求，以 `milestones.md` 嚴格切分互不重疊的檔案路徑，或改為循序執行。
+| 抽象能力 | 有原生 subagent / 排程之宿主 | 純對話／單一 session 宿主降級策略 |
+|---|---|---|
+| **向使用者提問確認** | 宿主問答工具或純文字提問 | 純文字提問 |
+| **派發子任務（Explorer / Orchestrator / Builder）** | 派發隔離 subagent（依中立 tier 對應宿主參數） | 由主 session 依里程碑**循序執行** |
+| **平行寫檔隔離** | 原生 branch/worktree 隔離或標準 `git worktree` | 依里程碑循序執行（無 git repo 則嚴格切分不重疊路徑） |
+| **主動巡檢（防卡死）** | 排程工具每 10 分鐘跑 `check-stale.sh` | **被動巡檢**：於里程碑交接點執行 `check-stale.sh` |
+| **Self-Succession（自我接班）** | Sentinel 終止舊 Orchestrator 並派全新實例讀 `handover.md` | 寫完 `handover.md` 後提示使用者開新對話或 `/compact` 續跑 |

@@ -1,11 +1,11 @@
 # Teamwork 工作流規格書（v0.2 — Agent-Agnostic）
 
-本規格定義一套**不綁定特定 AI Agent 宿主**的多 Agent 自主協作工作流，適用於大型、長週期、多步驟的工程或研究任務。任何具備檔案讀寫與 Shell 能力的 AI Agent（AGY、Claude Code、Codex、Cursor、OpenCode 等）皆可作為**宿主（Host Agent）**執行本流程，並固定整合 **Claude CLI（規劃）** 與 **Codex CLI（審計）**。
+本規格定義一套**不綁定特定 AI Agent 宿主**的多 Agent 自主協作工作流，適用於大型、長週期、多步驟的工程或研究任務。任何具備檔案讀寫與 Shell 能力的 AI Agent 皆可作為**宿主（Host Agent）**執行本流程，並依本機設定檔 `roles.conf`（`${WORKFLOW_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/workflow/roles.conf}`）與 Agent 註冊表 `agents.d/*.sh` 解析 **Planner（規劃）** 與 **Auditor（審計）**。
 
 本設計解決長任務的三大痛點：
 1. **Context 膨脹劣化** → 以「里程碑（Milestones）+ 結構化檔案交接（Artifact Handoff）+ 自我接班（Self-Succession）」取代單一長對話。
 2. **子任務卡死無人管** → 透過 `progress.md` 時間戳與 `check-stale.sh` 搭配主動排程或交接點被動巡檢。
-3. **LLM 偷懶與假綠燈** → 以獨立唯讀的 Codex Auditor 在每個里程碑邊界與最終結案進行反偷懶審計。
+3. **LLM 偷懶與假綠燈** → 以獨立唯讀的 Auditor 在每個里程碑邊界與最終結案進行反偷懶審計。
 
 ---
 
@@ -13,25 +13,35 @@
 
 | 角色 | 執行引擎 | 模型等級（中立） | 權限 | 核心職責 | 禁止事項 |
 |---|---|---|---|---|---|
-| **Sentinel**（總控前檯） | 宿主主 session | `default`（使用者當前模型） | 讀寫交接檔、派發子任務、呼叫外部 CLI | 唯一對接使用者；Phase 1 需求訪談；產出 `request.md`；派發 Explorer；呼叫 Claude 規劃；啟動／接班 Orchestrator；維護巡檢；呼叫 Codex 最終審計；結案回報 | 不親自投入大型實作或冗長除錯 |
-| **Planner**（規劃師） | **Claude Code CLI** | Claude 預設（可 `--model` 覆寫） | **唯讀**（`--permission-mode plan` + `--tools "Read,Glob,Grep"`） | 讀取 `request.md` 與 `context-map.md`，產出 `milestones.md`（介面契約、檔案邊界、平行軌、自動化驗收指令、建議模型等級）；重大變更時重規劃 | 不修改 repo 檔案、不執行具副作用指令 |
-| **Orchestrator**（編排者） | 宿主 subagent（無 subagent 宿主則由主 session 兼任） | 預設 `default`；>4 里程碑或高耦合用 `high` | 讀寫交接檔、派發子任務、呼叫審計腳本 | 依 `milestones.md` 派發 Explorer/Builder、維護 `progress.md`、整合結果、送 Codex 做里程碑審計、達門檻時執行 Self-Succession | 不直接大改產品程式碼（除極小整合膠水） |
+| **Sentinel**（總控前檯） | 宿主主 session（`role.host`） | `default`（使用者當前模型） | 讀寫交接檔、派發子任務、呼叫調度入口 | 唯一對接使用者；Phase 1 需求訪談；產出 `request.md`；派發 Explorer；呼叫 Planner 規劃；啟動／接班 Orchestrator；維護巡檢；呼叫 Auditor 最終審計；結案回報 | 不親自投入大型實作或冗長除錯 |
+| **Planner**（規劃師） | 依 `roles.conf`（`role.planner`）解析 | 由 `agents.d/*.sh` 對映（可 `--tier` / `--model` 覆寫） | **嚴格唯讀**（`external-cli` 唯讀旗標或 `host-subtask`） | 讀取 `request.md` 與 `context-map.md`，產出 `milestones.md`（介面契約、檔案邊界、平行軌、自動化驗收指令、建議模型等級）；重大變更時重規劃 | 不修改 repo 檔案、不執行具副作用指令 |
+| **Orchestrator**（編排者） | 宿主 subagent（無 subagent 宿主則由主 session 兼任） | 預設 `default`；>4 里程碑或高耦合用 `high` | 讀寫交接檔、派發子任務、呼叫審計腳本 | 依 `milestones.md` 派發 Explorer/Builder、維護 `progress.md`、整合結果、送 Auditor 做里程碑審計、達門檻時執行 Self-Succession | 不直接大改產品程式碼（除極小整合膠水） |
 | **Explorer**（探索者） | 宿主 subagent（或唯讀步驟） | `fast` | 唯讀 | 盤點 codebase 結構、既有測試、共用介面與相依，產出 `context-map.md` | 不修改檔案 |
 | **Builder**（實作者） | 宿主 subagent（或單一里程碑隔離步驟） | 預設 `fast`；複雜演算法／深層除錯升級 `default` 或 `high` | 讀寫程式碼與終端（平行時用隔離 worktree） | 依里程碑範圍先補測試再實作（BDD -> TDD），執行驗證指令並回報實測證據 | 不越界改檔；不偷改既有驗收測試湊綠燈 |
 | **Utility**（輔助，可選） | 宿主 subagent | `lite` | 視任務唯讀或限特定檔案 | 純機械搬運、摘要整理 | 不負責設計或審計判斷 |
-| **Auditor**（審計者） | **Codex CLI** | Codex 預設（可 `-m` 覆寫） | **嚴格唯讀**（`codex exec -s read-only -o`） | 執行 Milestone Audit 與 Final Success Audit：核對規格、抓假 mock／hardcode／跳過邏輯、驗證真實指令輸出 | 不做任何檔案或 git 寫入 |
+| **Auditor**（審計者） | 依 `roles.conf`（`role.auditor`）解析 | 由 `agents.d/*.sh` 對映（可 `--tier` / `--model` 覆寫） | **嚴格唯讀**（`external-cli` 唯讀旗標或 `host-subtask`） | 執行 Milestone Audit 與 Final Success Audit：核對規格、抓假 mock／hardcode／跳過邏輯、驗證真實指令輸出 | 不做任何檔案或 git 寫入 |
 
 ### 中立模型分級策略與任務分級（Reasoning Tier & Task Sizing）
 
-規格與交接檔一律使用中立等級 `high` / `default` / `fast` / `lite`，各宿主依 `skill/references/runtime-adapters.md` 映射為實際參數：
+規格與交接檔一律使用中立相對等級 `high` / `default` / `fast` / `lite`，具體模型參數只存於 repo 根目錄 `agents.d/*.sh`（轉接機制見 `skill/references/runtime-adapters.md`），並依 `roles.conf` 決定各角色實際執行者：
 
-1. **先定稿、再降階**：凡規格、檔案邊界與驗收指令已由 Claude 寫進 `milestones.md` 的任務，一律派 `fast`。
-2. **動態升級（Escalation）**：同一個里程碑在 `fast` Builder 上連續 **2 輪**被 Codex Auditor 退回，下一輪自動升級為 `default`（必要時 `high`）。
-3. **固定跨工具邊界**：規劃固定由 Claude CLI 執行，審計固定由 Codex CLI 執行；即使宿主本身就是 Codex，審計仍必須另開乾淨的 `codex exec -s read-only` session，避免「自己審自己」的上下文偏誤。
+1. **先定稿、再降階**：凡規格、檔案邊界與驗收指令已由 Planner 寫進 `milestones.md` 的任務，一律派 `fast`。
+2. **動態升級（Escalation）**：同一個里程碑在 `fast` Builder 上連續 **2 輪**被 Auditor 退回，下一輪自動升級為 `default`（必要時 `high`）。
+3. **角色隔離邊界**：Planner 與 Auditor 一律經 `invoke-planner.sh` / `invoke-auditor.sh`（底層 `lib/wf-dispatch.sh`）依 `roles.conf` 解析並強制唯讀與反續接護欄；即使使用者僅設定 1 個或 2 個 Agent，仍必須以全新唯讀程序或 `host-subtask` 隔離執行。
 4. **任務分級與批次送審（P0-7）**：
    - **簡單任務**（單一檔案微調、純文件／註解更新）：可直接收斂為單一里程碑，若符合白名單可走 `SKIP` 留痕，但仍受 Final Success Audit 把關。
    - **中等任務**（2–4 個相關檔案、低耦合多項小改）：將性質相近之小任務**合併為單一里程碑批次實作並一次送審**，避免逐小改動反覆冷啟動審計。
    - **複雜任務**（跨模組契約、平行寫檔、或涉及金流／權限／批次刪資料等高風險操作）：完整執行 Phase 1（含 `context-map.md`、高風險獨立切片）並逐里程碑獨立審計。
+
+### 1-Agent 反自我審查與隔離規範
+
+本工作流支援 3-Agent、2-Agent 與 1-Agent 配置（可透過 `install.sh` 互動或旗標設定於 `roles.conf`）。即使使用者僅選用 **單一 AI Agent**（`role.host`、`role.planner` 與 `role.auditor` 同為同一 Agent），仍嚴格適用以下反自我審查與隔離強制規範：
+
+1. **禁止同對話自我審查**：Host 不得在剛完成規劃或實作的同一對話／同一 session context 內直接充當 Planner 或 Auditor 並自行判通過。
+2. **兩種法定隔離模式（由 `agents.d/<id>.sh` 的 `readonly_cli` 決定）**：
+   - **`external-cli`（`readonly_cli=yes`）**：`lib/wf-dispatch.sh` 強制以全新無頭程序呼叫該 Agent 的唯讀參數組，並於護欄中檢查不得包含 `--resume`、`--continue`、`-c`、`--session` 等續接旗標或可寫／越權旗標（違反即 exit 4 阻斷）。
+   - **`host-subtask`（`readonly_cli=unverified`）**：當目標 Agent 尚無已驗證的無頭唯讀 CLI 時，`wf-dispatch.sh` 不得降級放行非唯讀命令，而是保留提示檔路徑並回傳 **exit 5**；Host 必須開啟**全新獨立唯讀子任務**執行審計或規劃並寫出目標檔，完成後再補跑 `check-artifacts.sh milestones|audit` 檢核。
+3. **禁止未經授權略過**：若未設置 `roles.conf`（exit 2）、CLI 不存在（exit 3）或護欄失敗（exit 4），一律停止並上報，嚴禁私自降級為同對話自審。
 
 ---
 
@@ -42,7 +52,7 @@
 2. **需求訪談（Sentinel）**：向使用者提問釐清目標、非目標、邊界條件與**可執行的驗收標準**（聚焦 *What* 而非 *How*）。
 3. **產出 `request.md`** 並取得使用者確認。
 4. **盤點現況（Explorer, `fast`）**：既有專案產出 `context-map.md`；全新專案可略過。
-5. **技術規劃（Claude Planner）**：執行 `invoke-claude-planner.sh` 產出 `milestones.md`（自動跑 `check-artifacts.sh milestones`；高風險操作獨立成里程碑；半號插隊如 `M2.5` 必先補齊子任務條目）。
+5. **技術規劃（Planner）**：執行 `invoke-planner.sh`（依 `roles.conf` 解析 `role.planner`）產出 `milestones.md`（自動跑 `check-artifacts.sh milestones`；高風險操作獨立成里程碑；半號插隊如 `M2.5` 必先補齊子任務條目）。遇 `host-subtask`（exit 5）時，由 Host 開全新獨立唯讀子任務產出並補跑 `check-artifacts.sh milestones`。
    - **Planner 失敗仍必停止上報**，禁止自行替代或繞過規劃。
 6. **規劃預審與核准（含「不審直接交」例外）**：
    - 依 `review-pack.md`（結尾含哨兵 `<<<審查包結束>>>`）檢視規劃風險，規劃預審僅於同時滿足「重大三條件」（常走的路或高風險／照做必壞或跳過使用者決定／錯了不報錯且後續關卡抓不到）時阻塞退回。
@@ -56,11 +66,11 @@
 2. **里程碑迴圈（Orchestrator）**：
    - **派工與讀檔紀律**：派工顯式指明檔案路徑、總行數與結尾哨兵（大檔須分段讀完整區間）；子代理回報採「第 1 行結論＋最多 5 行事實＋長 log 存檔附路徑」。
    - **支援平行 subagent 的宿主**：對無相依衝突的里程碑平行派發 Builder，並使用獨立 worktree（原生隔離或 `git worktree`）避免寫檔衝突。
-   - **不支援 subagent 的宿主**：依拓樸順序逐一執行每個里程碑，但**不可省略** `progress.md` 更新與 Codex 里程碑審計。
+   - **不支援 subagent 的宿主**：依拓樸順序逐一執行每個里程碑，但**不可省略** `progress.md` 更新與獨立 Auditor 里程碑審計。
    - **純文件／微里程碑 `SKIP` 留痕（白名單）**：
      - 僅限純文件、註解、無邏輯設定檔，或已被機械檢查完全覆蓋之純格式微改動；**排除**任何程式碼／腳本／測試變更及引用他處行號／函式／指令語意之規範檔；**禁以改動行數少跳過程式碼審查**。
      - 跳審時必產出 `<run-dir>/audit-m<N>-skip.md`（含跳過理由、變更檔案清單、自核證據）並通過 `check-artifacts.sh skip`，`progress.md` 記 `skipped-audit`。**Final Success Audit 不可免除**。
-   - **里程碑審計與雙層阻塞＋確認輪 `3C`**：每個非 skip 里程碑完成後執行 `invoke-codex-auditor.sh --mode milestone`，審查者強制讀檔舉證，接獲批評採對抗查證（預設批評可能是錯的、不表決）。
+   - **里程碑審計與雙層阻塞＋確認輪 `3C`**：每個非 skip 里程碑完成後執行 `invoke-auditor.sh --mode milestone`（遇 `host-subtask` exit 5 時由 Host 開全新獨立唯讀子任務並補跑 `check-artifacts.sh audit`），審查者強制讀檔舉證，接獲批評採對抗查證（預設批評可能是錯的、不表決）。
      - **第一層硬阻塞**（測試／驗證失敗、AC 未達、假測試／mock 承重支／刪改既有測試、越界修改、未實作 stub、安全／權限／資料損毀）一律 `審計結論：需修正`。
      - **第二層發現**僅同時滿足重大三條件列 `[阻塞]`，其餘歸 `[建議]`。
      - 連續第 3 輪修正仍未過且**已無第一層硬阻塞**時，使用者可選進入單次確認輪 `--confirm-round`（`3C`，僅審第 3 輪修正 diff；若引入第一層硬阻塞仍必 `需修正`）。
@@ -71,7 +81,7 @@
      - **支援自動接班的宿主**：由 Sentinel 關閉舊 Orchestrator，啟動全新 Orchestrator 讀取 `request.md` + `milestones.md` + `handover.md` 續跑。
      - **單一 session 宿主**：停止當前迴圈，向使用者回報 `handover.md` 路徑，請使用者開啟新對話／執行 `/compact` 後帶入 `handover.md` 接手。
 4. **Final Success Audit & Closeout（最終審計與結案，不可免除）**：
-   - 全部里程碑完成（含 `skipped-audit`）後，**必須**執行 `invoke-codex-auditor.sh --mode final` 逐條核對 `request.md`。
+   - 全部里程碑完成（含 `skipped-audit`）後，**必須**執行 `invoke-auditor.sh --mode final` 逐條核對 `request.md`（遇 `host-subtask` exit 5 時由 Host 開全新獨立唯讀子任務並補跑 `check-artifacts.sh audit`）。
    - 僅在結尾為 `審計結論：通過` 時取消巡檢、清理暫存 worktree 並回報結案。
 
 ---

@@ -1,0 +1,343 @@
+#!/usr/bin/env bash
+# Agent-agnostic auditor entry point for teamwork-workflow
+# Compatible with macOS /bin/bash 3.2 and ShellCheck -S warning
+set -euo pipefail
+
+_wf_resolve_script_dir() {
+  local target="$1"
+  local dir link
+  while [ -L "$target" ]; do
+    dir=$(cd -P "$(dirname "$target")" && pwd) || return 1
+    link=$(readlink "$target") || return 1
+    case "$link" in
+      /*) target="$link" ;;
+      *) target="${dir}/${link}" ;;
+    esac
+  done
+  cd -P "$(dirname "$target")" && pwd
+}
+
+SCRIPT_DIR=$(_wf_resolve_script_dir "${BASH_SOURCE[0]}")
+REPO_ROOT=$(cd -P "${SCRIPT_DIR}/../../.." && pwd)
+DISPATCH="${REPO_ROOT}/lib/wf-dispatch.sh"
+CHECK_ARTIFACTS="${SCRIPT_DIR}/check-artifacts.sh"
+
+MODE=""
+MILESTONE=""
+ROUND=""
+WORKDIR=""
+REQUEST=""
+MILESTONES=""
+CHECKLIST="${SCRIPT_DIR}/../references/audit-checklist.md"
+OUTPUT=""
+MODEL=""
+AGENT=""
+TIER=""
+CONFIG=""
+CONFIRM_ROUND=0
+CONFIRM_SCOPE=""
+DRY_RUN=0
+
+usage() {
+  printf '%s\n' \
+    "Usage: invoke-auditor.sh --mode <milestone|final> --workdir <dir> --request <request.md> --milestones <milestones.md> --output <audit.md> [--milestone M1 --round 1] [--confirm-round --confirm-scope <diff-range-or-file>] [--checklist <audit-checklist.md>] [--model <model>] [--agent <id>] [--tier <tier>] [--config <path>] [--dry-run]" >&2
+  exit 1
+}
+
+require_opt_val() {
+  local opt="$1"
+  local argc="$2"
+  local val="${3:-}"
+  if [ "$argc" -lt 2 ] || [ -z "$val" ]; then
+    printf 'Error: %s requires a non-empty value\n' "$opt" >&2
+    exit 1
+  fi
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --mode)
+      require_opt_val "$1" "$#" "${2:-}"
+      MODE="$2"
+      shift 2
+      ;;
+    --milestone)
+      require_opt_val "$1" "$#" "${2:-}"
+      MILESTONE="$2"
+      shift 2
+      ;;
+    --round)
+      require_opt_val "$1" "$#" "${2:-}"
+      ROUND="$2"
+      shift 2
+      ;;
+    --workdir)
+      require_opt_val "$1" "$#" "${2:-}"
+      WORKDIR="$2"
+      shift 2
+      ;;
+    --request)
+      require_opt_val "$1" "$#" "${2:-}"
+      REQUEST="$2"
+      shift 2
+      ;;
+    --milestones)
+      require_opt_val "$1" "$#" "${2:-}"
+      MILESTONES="$2"
+      shift 2
+      ;;
+    --checklist)
+      require_opt_val "$1" "$#" "${2:-}"
+      CHECKLIST="$2"
+      shift 2
+      ;;
+    --output)
+      require_opt_val "$1" "$#" "${2:-}"
+      OUTPUT="$2"
+      shift 2
+      ;;
+    --model)
+      require_opt_val "$1" "$#" "${2:-}"
+      MODEL="$2"
+      shift 2
+      ;;
+    --agent)
+      require_opt_val "$1" "$#" "${2:-}"
+      AGENT="$2"
+      shift 2
+      ;;
+    --tier)
+      require_opt_val "$1" "$#" "${2:-}"
+      TIER="$2"
+      shift 2
+      ;;
+    --config)
+      require_opt_val "$1" "$#" "${2:-}"
+      CONFIG="$2"
+      shift 2
+      ;;
+    --confirm-round)
+      CONFIRM_ROUND=1
+      shift
+      ;;
+    --confirm-scope)
+      require_opt_val "$1" "$#" "${2:-}"
+      CONFIRM_SCOPE="$2"
+      shift 2
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      ;;
+    *)
+      printf 'Unknown option: %s\n' "$1" >&2
+      usage
+      ;;
+  esac
+done
+
+if [ "$MODE" != "milestone" ] && [ "$MODE" != "final" ]; then
+  usage
+fi
+if [ -z "$WORKDIR" ] || [ -z "$REQUEST" ] || [ -z "$MILESTONES" ] || [ -z "$OUTPUT" ]; then
+  usage
+fi
+if [ "$MODE" = "milestone" ] && { [ -z "$MILESTONE" ] || [ -z "$ROUND" ]; }; then
+  printf 'Error: --milestone and --round are required for --mode milestone\n' >&2
+  exit 1
+fi
+if [ "$CONFIRM_ROUND" -eq 1 ] && [ "$MODE" != "milestone" ]; then
+  printf 'Error: --confirm-round is only supported with --mode milestone\n' >&2
+  exit 1
+fi
+if [ "$CONFIRM_ROUND" -eq 1 ] && [ -z "$CONFIRM_SCOPE" ]; then
+  printf 'Error: --confirm-round requires --confirm-scope <diff-range-or-file>\n' >&2
+  exit 1
+fi
+if [ -n "$CONFIRM_SCOPE" ] && [ "$CONFIRM_ROUND" -ne 1 ]; then
+  printf 'Error: --confirm-scope requires --confirm-round (with --mode milestone)\n' >&2
+  exit 1
+fi
+
+if [ ! -d "$WORKDIR" ]; then
+  printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
+  exit 1
+fi
+if [ ! -f "$REQUEST" ]; then
+  printf 'Error: request file not found: %s\n' "$REQUEST" >&2
+  exit 1
+fi
+if [ ! -f "$MILESTONES" ]; then
+  printf 'Error: milestones file not found: %s\n' "$MILESTONES" >&2
+  exit 1
+fi
+if [ ! -f "$CHECKLIST" ]; then
+  printf 'Error: checklist file not found: %s\n' "$CHECKLIST" >&2
+  exit 1
+fi
+
+abspath() {
+  local p="$1"
+  local dir base prefix=""
+  if [ "$p" = "/" ]; then
+    printf '/\n'
+    return 0
+  fi
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do
+    p="${p%/}"
+  done
+  case "$p" in
+    /*) ;;
+    *) p="${PWD}/${p}" ;;
+  esac
+  dir=$(dirname "$p")
+  base=$(basename "$p")
+  if [ -d "$dir" ]; then
+    prefix=$(cd "$dir" && pwd)
+  else
+    prefix=$(abspath "$dir")
+  fi
+  case "$base" in
+    .|"") printf '%s\n' "$prefix" ;;
+    ..)
+      if [ "$prefix" = "/" ]; then
+        printf '/\n'
+      else
+        dirname "$prefix"
+      fi
+      ;;
+    *)
+      if [ "$prefix" = "/" ]; then
+        printf '/%s\n' "$base"
+      else
+        printf '%s/%s\n' "$prefix" "$base"
+      fi
+      ;;
+  esac
+}
+
+WORKDIR=$(cd "$WORKDIR" && pwd)
+REQUEST=$(abspath "$REQUEST")
+MILESTONES=$(abspath "$MILESTONES")
+CHECKLIST=$(abspath "$CHECKLIST")
+OUTPUT=$(abspath "$OUTPUT")
+
+if [ ! -x "$DISPATCH" ]; then
+  printf 'Error: dispatcher not found or not executable: %s\n' "$DISPATCH" >&2
+  exit 2
+fi
+
+DISPATCH_ARGS=(--role auditor --workdir "$WORKDIR" --output "$OUTPUT")
+if [ -n "$AGENT" ]; then
+  DISPATCH_ARGS+=(--agent "$AGENT")
+fi
+if [ -n "$TIER" ]; then
+  DISPATCH_ARGS+=(--tier "$TIER")
+fi
+if [ -n "$MODEL" ]; then
+  DISPATCH_ARGS+=(--model "$MODEL")
+fi
+if [ -n "$CONFIG" ]; then
+  DISPATCH_ARGS+=(--config "$CONFIG")
+fi
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  rc=0
+  dispatch_out=$("$DISPATCH" "${DISPATCH_ARGS[@]}" --prompt-file "$REQUEST" --dry-run) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    exit "$rc"
+  fi
+  printf '[DRY-RUN] mode:       %s\n' "$MODE"
+  printf '[DRY-RUN] confirm-round: %s\n' "$CONFIRM_ROUND"
+  if [ -n "$CONFIRM_SCOPE" ]; then
+    printf '[DRY-RUN] confirm-scope: %s\n' "$CONFIRM_SCOPE"
+  fi
+  printf '[DRY-RUN] workdir:    %s\n' "$WORKDIR"
+  printf '[DRY-RUN] request:    %s\n' "$REQUEST"
+  printf '[DRY-RUN] milestones: %s\n' "$MILESTONES"
+  printf '[DRY-RUN] checklist:  %s\n' "$CHECKLIST"
+  printf '[DRY-RUN] output:     %s\n' "$OUTPUT"
+  printf '%s\n' "$dispatch_out"
+  exit 0
+fi
+
+if [ "$MODE" = "milestone" ]; then
+  if [ "$CONFIRM_ROUND" -eq 1 ]; then
+    SCOPE_DESC="里程碑 ${MILESTONE}（第 ${ROUND} 輪，確認輪 3C）Milestone Audit"
+  else
+    SCOPE_DESC="里程碑 ${MILESTONE}（第 ${ROUND} 輪）Milestone Audit"
+  fi
+else
+  SCOPE_DESC="端到端 Final Success Audit（對應 request.md 全部驗收標準）"
+fi
+
+write_auditor_prompt() {
+  local prompt_file="$1"
+  {
+    printf '%s\n' \
+      "你是 Teamwork 工作流的獨立審計者（Auditor，嚴格唯讀）。" \
+      "本次審計範圍：${SCOPE_DESC}" \
+      "目標工作目錄：${WORKDIR}" \
+      "" \
+      "請閱讀下列依據後，對目標工作目錄的程式碼、測試與執行結果進行獨立審計：" \
+      "- 需求規格：${REQUEST}" \
+      "- 里程碑規劃：${MILESTONES}" \
+      "- 反偷懶檢查清單：${CHECKLIST}" \
+      "" \
+      "你的最終回覆即為完整審計報告，必須包含：" \
+      "1. 審查範圍與依據" \
+      "2. 驗收標準逐項核對（附檔案路徑、行號或實測證據）" \
+      '3. 問題清單（清楚區分 [阻塞] 與 [建議]；每條 [阻塞] 必附 <檔案路徑>:<行號> 或「證據：`<命令>` exit <碼>」實測證據）' \
+      "4. 未驗證項目與原因（若因唯讀沙盒限制無法執行某指令，如實列出，不得假裝已驗證）" \
+      "" \
+      "嚴格規則：" \
+      "- 不得修改任何檔案或執行任何 git 寫入。" \
+      "- 強制讀檔舉證與對抗查證（預設既有批評也可能是錯的、不表決），並依反偷懶檢查清單執行雙層阻塞判定。"
+    if [ "$CONFIRM_ROUND" -eq 1 ]; then
+      printf '%s\n' \
+        "" \
+        "確認輪 3C 規則：" \
+        "- 本次為單次確認輪（3C），請僅審第 3 輪修正 diff；範圍外且非第一層硬阻塞之邊角發現一律歸 [建議]，不阻擋結論。" \
+        "- 明確受審修正範圍（基準／diff／檔案）：${CONFIRM_SCOPE}" \
+        "- 但若修正 diff 引入或仍存在任何第一層硬阻塞（測試／驗證失敗、規格或 AC 未達、假測試／mock 承重支／刪改既有測試、越界修改、未實作 stub、安全／權限／資料損毀），仍必判「審計結論：需修正」。"
+    fi
+    printf '%s\n' \
+      "- 回覆的最後一行必須嚴格只寫「審計結論：通過」或「審計結論：需修正」（不要加標點、反引號或其他字元）。"
+  } > "$prompt_file"
+}
+
+out_dir=$(dirname "$OUTPUT")
+mkdir -p "$out_dir"
+if ! PROMPT_FILE=$(mktemp "${out_dir}/.$(basename "$OUTPUT").prompt.XXXXXX"); then
+  printf 'Error: failed to create temporary prompt file in %s\n' "$out_dir" >&2
+  exit 1
+fi
+if ! write_auditor_prompt "$PROMPT_FILE"; then
+  rm -f "$PROMPT_FILE"
+  exit 1
+fi
+
+rc=0
+"$DISPATCH" "${DISPATCH_ARGS[@]}" --prompt-file "$PROMPT_FILE" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  rm -f "$PROMPT_FILE"
+  bash "$CHECK_ARTIFACTS" audit "$OUTPUT"
+  verdict=$(tail -n 1 "$OUTPUT" | tr -d '\r')
+  printf 'Audit report verified: %s (%s)\n' "$OUTPUT" "$verdict"
+  exit 0
+fi
+
+if [ "$rc" -eq 5 ]; then
+  printf '[HOST-SUBTASK] Auditor prompt retained at: %s\n' "$PROMPT_FILE" >&2
+  printf '[HOST-SUBTASK] Target audit output: %s\n' "$OUTPUT" >&2
+  printf '[HOST-SUBTASK] After host runs the independent readonly subtask and writes %s, verify with:\n' "$OUTPUT" >&2
+  printf '  bash %s audit %s\n' "$CHECK_ARTIFACTS" "$OUTPUT" >&2
+  exit 5
+fi
+
+rm -f "$PROMPT_FILE"
+exit "$rc"

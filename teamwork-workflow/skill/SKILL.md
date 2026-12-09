@@ -3,11 +3,9 @@ name: teamwork-workflow
 description: >-
   Agent-agnostic multi-agent autonomous teamwork workflow for large,
   multi-milestone engineering or research tasks. Any shell-capable host agent
-  (AGY, Claude Code, Codex, Cursor, OpenCode, etc.) runs as
-  Sentinel/Orchestrator/Explorer/Builder with neutral reasoning tiers
-  (high/default/fast/lite), while Claude Code CLI (read-only plan mode) handles
-  planning and Codex CLI (read-only exec) handles independent milestone and
-  final audits.
+  runs as Sentinel/Orchestrator/Explorer/Builder with neutral reasoning tiers
+  (high/default/fast/lite), while role-resolved Planner and Auditor run
+  isolated read-only planning and audit sessions configured via roles.conf.
 ---
 
 # Teamwork 協作工作流（跨 AI Agent 通用版）
@@ -31,12 +29,12 @@ description: >-
 | 角色 | 執行者 | 模型等級（中立） | 說明 |
 |---|---|---|---|
 | **Sentinel** | 宿主主 session | `default` | 需求訪談、總控、巡檢、接班切換、最終結案 |
-| **Planner** | **Claude CLI** | `--permission-mode plan`（唯讀） | 產出／修訂 `milestones.md` |
+| **Planner** | 依 `roles.conf`（`role.planner`）解析 | 由 `agents.d/*.sh` 對應（唯讀） | 產出／修訂 `milestones.md` |
 | **Orchestrator** | 宿主 subagent（或主 session 兼任） | `default`（>4 里程碑或高耦合用 `high`） | 派工、整合、送審、Self-Succession |
 | **Explorer** | 宿主 subagent（或唯讀步驟） | `fast` | 唯讀盤點 codebase -> `context-map.md` |
 | **Builder** | 宿主 subagent（或隔離步驟） | `fast`（同里程碑退回 >=2 輪升級 `default`/`high`） | 隔離實作與自動化測試 |
 | **Utility**（可選） | 宿主 subagent | `lite` | 機械搬運／摘要 |
-| **Auditor** | **Codex CLI** | `codex exec -s read-only -o` | Milestone Audit 與 Final Success Audit |
+| **Auditor** | 依 `roles.conf`（`role.auditor`）解析 | 獨立唯讀程序或 `host-subtask` | Milestone Audit 與 Final Success Audit |
 
 詳細 Prompt 模板、讀檔／精簡回報與舉證／對抗查證規範見 [references/roles.md](./references/roles.md)。
 
@@ -51,15 +49,16 @@ description: >-
 2. **結構化訪談**：向使用者提問釐清目標、非目標、邊界限制、**可執行的驗收標準**（聚焦 *What* 而非 *How*）與驗證指令。
 3. **寫入 `request.md`**：依 [references/artifacts.md](./references/artifacts.md) 格式產出，執行 `bash ./scripts/check-artifacts.sh request <run-dir>/request.md`，並請使用者確認。
 4. **盤點現況（既有專案）**：以 `fast` 等級執行唯讀 `Explorer` 產出 `<run-dir>/context-map.md`；全新專案可略過。
-5. **交給 Claude 規劃**：
+5. **交給 Planner 規劃**（依 `roles.conf` 解析 `role.planner` 並經中立調度層執行唯讀規劃）：
    ```bash
-   bash ./scripts/invoke-claude-planner.sh \
+   bash ./scripts/invoke-planner.sh \
      --workdir <target-repo-dir> \
      --request <run-dir>/request.md \
      --context <run-dir>/context-map.md \
      --output <run-dir>/milestones.md
    ```
-   - Claude 失敗時**停止並回報錯誤**，不得自行替代或繞過規劃。
+   - 若 `invoke-planner.sh` 回傳 **exit 5**（`host-subtask` 隔離模式），由 Host 依印出的提示檔開**全新獨立唯讀子任務**（禁止沿用現有對話或續接參數）寫出 `<run-dir>/milestones.md`，再補跑 `bash ./scripts/check-artifacts.sh milestones <run-dir>/milestones.md`。
+   - 其他非 0 失敗（未設定 `roles.conf`、缺 CLI 或護欄違反）時**停止並回報錯誤**，不得自行替代或繞過規劃。
    - 若需半號插隊（如 `M2.5`），必先補齊子任務條目並通過 `check-artifacts.sh milestones`。
 6. **規劃預審與確認（含「不審直接交」例外）**：
    - 可彙整 `<run-dir>/review-pack.md`（經 `check-artifacts.sh review-pack` 檢核）依「重大三條件」（見 `roles.md`）預審；確認後進入 Phase 2。
@@ -82,9 +81,9 @@ description: >-
 3. **純文件／微改動 `SKIP` 留痕（僅限白名單）**：
    - 白名單僅限純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；**排除**程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；**嚴禁以改動行數少跳過程式碼審查**。
    - 跳審須寫出 `<run-dir>/audit-m<N>-skip.md` 並執行 `bash ./scripts/check-artifacts.sh skip <run-dir>/audit-m<N>-skip.md`，將 `progress.md` 記為 `skipped-audit`（**Final Success Audit 不可免除**）。
-4. **交給 Codex 做 Milestone Audit**（即使宿主是 Codex，仍必走本腳本開獨立唯讀 session）：
+4. **交給 Auditor 做 Milestone Audit**（即使 `role.auditor` 與 `role.host` 同為一個 Agent，仍必走本腳本開全新獨立唯讀程序或 `host-subtask` 隔離子任務，禁止同對話自我審查）：
    ```bash
-   bash ./scripts/invoke-codex-auditor.sh \
+   bash ./scripts/invoke-auditor.sh \
      --mode milestone \
      --milestone M<N> \
      --round <R> \
@@ -94,11 +93,12 @@ description: >-
      --checklist ./references/audit-checklist.md \
      --output <run-dir>/audit-m<N>-r<R>.md
    ```
+   - 若回傳 **exit 5**（`host-subtask` 隔離模式），由 Host 依印出的提示檔開**全新獨立唯讀子任務**寫出審計報告後，補跑 `bash ./scripts/check-artifacts.sh audit <run-dir>/audit-m<N>-r<R>.md`。
 5. **依雙層阻塞與審計結論決策**（細節見 [references/audit-checklist.md](./references/audit-checklist.md)）：
    - 第一層硬阻塞（測試／AC 失敗、假測試、越界修改、stub、安全／權限／資料損毀）必判 `需修正`；第二層發現僅同時滿足重大三條件才列 `[阻塞]`。
    - `審計結論：通過` → 更新 `progress.md`（含最新 `Updated-At`），進入下一里程碑。
    - `審計結論：需修正` → 先對抗查證（預設批評可能是錯的、不表決），確認後以乾淨上下文派新 Builder 修正；連續 **2 輪**未過升級模型等級（`fast -> default -> high`）；連續 **3 輪**仍未過且**已無第一層硬阻塞**時，由使用者決定是否加上 `--confirm-round --confirm-scope <diff-range-or-file>`（明確綁定受審範圍）進入單次確認輪 `3C`（僅審修正 diff）。
-   - 指令非 0 或無合法結論行 → 停止並上報，禁止自行判定通過。
+   - 其他非 0 結束（且非 exit 5 已完成子任務補驗）或無合法結論行 → 停止並上報，禁止自行判定通過。
 
 ### 3. Self-Succession（自我接班）
 滿足任一條件即觸發：
@@ -114,9 +114,9 @@ description: >-
    - **單一 session 宿主**：回報 `handover.md` 路徑，請使用者開新對話續跑。
 
 ### 4. Final Success Audit 與結案（Sentinel，不可免除）
-1. 全部里程碑完成（含 `skipped-audit`）後，**必須**執行最終審計：
+1. 全部里程碑完成（含 `skipped-audit`）後，**必須**執行最終審計（遇 exit 5 時同樣由 Host 開全新獨立唯讀子任務並補跑 `bash ./scripts/check-artifacts.sh audit <run-dir>/audit-final.md`）：
    ```bash
-   bash ./scripts/invoke-codex-auditor.sh \
+   bash ./scripts/invoke-auditor.sh \
      --mode final \
      --workdir <target-repo-dir> \
      --request <run-dir>/request.md \

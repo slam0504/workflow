@@ -1,7 +1,24 @@
 #!/usr/bin/env bash
+# Legacy fixed-agent wrapper around invoke-auditor.sh (--agent codex)
+# Compatible with macOS /bin/bash 3.2 and ShellCheck -S warning
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_wf_resolve_script_dir() {
+  local target="$1"
+  local dir link
+  while [ -L "$target" ]; do
+    dir=$(cd -P "$(dirname "$target")" && pwd) || return 1
+    link=$(readlink "$target") || return 1
+    case "$link" in
+      /*) target="$link" ;;
+      *) target="${dir}/${link}" ;;
+    esac
+  done
+  cd "$(dirname "$target")" && pwd
+}
+
+SCRIPT_DIR=$(_wf_resolve_script_dir "${BASH_SOURCE[0]}")
+AUDITOR_ENTRY="${SCRIPT_DIR}/invoke-auditor.sh"
 
 MODE=""
 MILESTONE=""
@@ -17,177 +34,193 @@ CONFIRM_SCOPE=""
 DRY_RUN=0
 
 usage() {
-  cat <<'EOF' >&2
-Usage: invoke-codex-auditor.sh --mode <milestone|final> --workdir <dir> --request <request.md> --milestones <milestones.md> --output <audit.md> [--milestone M1 --round 1] [--confirm-round --confirm-scope <diff-range-or-file>] [--checklist <audit-checklist.md>] [--model <model>] [--dry-run]
-EOF
+  printf '%s\n' \
+    "Usage: invoke-codex-auditor.sh --mode <milestone|final> --workdir <dir> --request <request.md> --milestones <milestones.md> --output <audit.md> [--milestone M1 --round 1] [--confirm-round --confirm-scope <diff-range-or-file>] [--checklist <audit-checklist.md>] [--model <model>] [--dry-run]" >&2
   exit 1
 }
 
-while [[ $# -gt 0 ]]; do
+require_opt_val() {
+  local opt="$1"
+  local argc="$2"
+  local val="${3:-}"
+  if [ "$argc" -lt 2 ] || [ -z "$val" ]; then
+    printf 'Error: %s requires a non-empty value\n' "$opt" >&2
+    exit 1
+  fi
+}
+
+while [ "$#" -gt 0 ]; do
   case "$1" in
-    --mode) MODE="${2:-}"; shift 2 ;;
-    --milestone) MILESTONE="${2:-}"; shift 2 ;;
-    --round) ROUND="${2:-}"; shift 2 ;;
-    --workdir) WORKDIR="${2:-}"; shift 2 ;;
-    --request) REQUEST="${2:-}"; shift 2 ;;
-    --milestones) MILESTONES="${2:-}"; shift 2 ;;
-    --checklist) CHECKLIST="${2:-}"; shift 2 ;;
-    --output) OUTPUT="${2:-}"; shift 2 ;;
-    --model) MODEL="${2:-}"; shift 2 ;;
-    --confirm-round) CONFIRM_ROUND=1; shift ;;
+    --mode)
+      require_opt_val "$1" "$#" "${2:-}"
+      MODE="$2"
+      shift 2
+      ;;
+    --milestone)
+      require_opt_val "$1" "$#" "${2:-}"
+      MILESTONE="$2"
+      shift 2
+      ;;
+    --round)
+      require_opt_val "$1" "$#" "${2:-}"
+      ROUND="$2"
+      shift 2
+      ;;
+    --workdir)
+      require_opt_val "$1" "$#" "${2:-}"
+      WORKDIR="$2"
+      shift 2
+      ;;
+    --request)
+      require_opt_val "$1" "$#" "${2:-}"
+      REQUEST="$2"
+      shift 2
+      ;;
+    --milestones)
+      require_opt_val "$1" "$#" "${2:-}"
+      MILESTONES="$2"
+      shift 2
+      ;;
+    --checklist)
+      require_opt_val "$1" "$#" "${2:-}"
+      CHECKLIST="$2"
+      shift 2
+      ;;
+    --output)
+      require_opt_val "$1" "$#" "${2:-}"
+      OUTPUT="$2"
+      shift 2
+      ;;
+    --model)
+      require_opt_val "$1" "$#" "${2:-}"
+      MODEL="$2"
+      shift 2
+      ;;
+    --confirm-round)
+      CONFIRM_ROUND=1
+      shift
+      ;;
     --confirm-scope)
-      if [[ $# -lt 2 || -z "${2:-}" ]]; then
-        echo "Error: --confirm-scope requires a non-empty value" >&2
-        exit 1
-      fi
+      require_opt_val "$1" "$#" "${2:-}"
       CONFIRM_SCOPE="$2"
       shift 2
       ;;
-    --dry-run) DRY_RUN=1; shift ;;
-    -h|--help) usage ;;
-    *) echo "Unknown option: $1" >&2; usage ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      ;;
+    *)
+      printf 'Unknown option: %s\n' "$1" >&2
+      usage
+      ;;
   esac
 done
 
-[[ "$MODE" == "milestone" || "$MODE" == "final" ]] || usage
-[[ -n "$WORKDIR" && -n "$REQUEST" && -n "$MILESTONES" && -n "$OUTPUT" ]] || usage
-if [[ "$MODE" == "milestone" && ( -z "$MILESTONE" || -z "$ROUND" ) ]]; then
-  echo "Error: --milestone and --round are required for --mode milestone" >&2
+if [ "$MODE" != "milestone" ] && [ "$MODE" != "final" ]; then
+  usage
+fi
+if [ -z "$WORKDIR" ] || [ -z "$REQUEST" ] || [ -z "$MILESTONES" ] || [ -z "$OUTPUT" ]; then
+  usage
+fi
+if [ "$MODE" = "milestone" ] && { [ -z "$MILESTONE" ] || [ -z "$ROUND" ]; }; then
+  printf 'Error: --milestone and --round are required for --mode milestone\n' >&2
   exit 1
 fi
-if [[ "$CONFIRM_ROUND" -eq 1 && "$MODE" != "milestone" ]]; then
-  echo "Error: --confirm-round is only supported with --mode milestone" >&2
+if [ "$CONFIRM_ROUND" -eq 1 ] && [ "$MODE" != "milestone" ]; then
+  printf 'Error: --confirm-round is only supported with --mode milestone\n' >&2
   exit 1
 fi
-if [[ "$CONFIRM_ROUND" -eq 1 && -z "$CONFIRM_SCOPE" ]]; then
-  echo "Error: --confirm-round requires --confirm-scope <diff-range-or-file>" >&2
+if [ "$CONFIRM_ROUND" -eq 1 ] && [ -z "$CONFIRM_SCOPE" ]; then
+  printf 'Error: --confirm-round requires --confirm-scope <diff-range-or-file>\n' >&2
   exit 1
 fi
-if [[ -n "$CONFIRM_SCOPE" && "$CONFIRM_ROUND" -ne 1 ]]; then
-  echo "Error: --confirm-scope requires --confirm-round (with --mode milestone)" >&2
+if [ -n "$CONFIRM_SCOPE" ] && [ "$CONFIRM_ROUND" -ne 1 ]; then
+  printf 'Error: --confirm-scope requires --confirm-round (with --mode milestone)\n' >&2
   exit 1
 fi
 
-[[ -d "$WORKDIR" ]] || { echo "Error: workdir not found: $WORKDIR" >&2; exit 1; }
-[[ -f "$REQUEST" ]] || { echo "Error: request file not found: $REQUEST" >&2; exit 1; }
-[[ -f "$MILESTONES" ]] || { echo "Error: milestones file not found: $MILESTONES" >&2; exit 1; }
-[[ -f "$CHECKLIST" ]] || { echo "Error: checklist file not found: $CHECKLIST" >&2; exit 1; }
-
-abspath() {
-  local p="$1"
-  local dir base prefix=""
-  if [[ "$p" == "/" ]]; then
-    echo "/"
-    return 0
-  fi
-  if [[ "$p" != /* ]]; then
-    p="$PWD/$p"
-  fi
-  dir="$(dirname "$p")"
-  base="$(basename "$p")"
-  if [[ -d "$dir" ]]; then
-    prefix="$(cd "$dir" && pwd)"
-  else
-    prefix="$(abspath "$dir")"
-  fi
-  case "$base" in
-    .|"") echo "$prefix" ;;
-    ..)
-      if [[ "$prefix" == "/" ]]; then
-        echo "/"
-      else
-        dirname "$prefix"
-      fi
-      ;;
-    *)
-      if [[ "$prefix" == "/" ]]; then
-        echo "/$base"
-      else
-        echo "$prefix/$base"
-      fi
-      ;;
-  esac
-}
-
-WORKDIR="$(cd "$WORKDIR" && pwd)"
-REQUEST="$(abspath "$REQUEST")"
-MILESTONES="$(abspath "$MILESTONES")"
-CHECKLIST="$(abspath "$CHECKLIST")"
-OUTPUT="$(abspath "$OUTPUT")"
-
-if [[ "$MODE" == "milestone" ]]; then
-  if [[ "$CONFIRM_ROUND" -eq 1 ]]; then
-    SCOPE_DESC="里程碑 ${MILESTONE}（第 ${ROUND} 輪，確認輪 3C）Milestone Audit"
-  else
-    SCOPE_DESC="里程碑 ${MILESTONE}（第 ${ROUND} 輪）Milestone Audit"
-  fi
-else
-  SCOPE_DESC="端到端 Final Success Audit（對應 request.md 全部驗收標準）"
+if [ ! -d "$WORKDIR" ]; then
+  printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
+  exit 1
+fi
+if [ ! -f "$REQUEST" ]; then
+  printf 'Error: request file not found: %s\n' "$REQUEST" >&2
+  exit 1
+fi
+if [ ! -f "$MILESTONES" ]; then
+  printf 'Error: milestones file not found: %s\n' "$MILESTONES" >&2
+  exit 1
+fi
+if [ ! -f "$CHECKLIST" ]; then
+  printf 'Error: checklist file not found: %s\n' "$CHECKLIST" >&2
+  exit 1
 fi
 
-CONFIRM_BLOCK=""
-if [[ "$CONFIRM_ROUND" -eq 1 ]]; then
-  CONFIRM_BLOCK="
-確認輪 3C 規則：
-- 本次為單次確認輪（3C），請僅審第 3 輪修正 diff；範圍外且非第一層硬阻塞之邊角發現一律歸 [建議]，不阻擋結論。
-- 明確受審修正範圍（基準／diff／檔案）：${CONFIRM_SCOPE}
-- 但若修正 diff 引入或仍存在任何第一層硬阻塞（測試／驗證失敗、規格或 AC 未達、假測試／mock 承重支／刪改既有測試、越界修改、未實作 stub、安全／權限／資料損毀），仍必判「審計結論：需修正」。"
+if [ ! -f "$AUDITOR_ENTRY" ]; then
+  printf 'Error: auditor entry script not found: %s\n' "$AUDITOR_ENTRY" >&2
+  exit 2
 fi
 
-PROMPT=$(cat <<EOF
-你是 Teamwork 工作流的獨立審計者（Codex Auditor，嚴格唯讀）。
-本次審計範圍：${SCOPE_DESC}
-目標工作目錄：${WORKDIR}
-
-請閱讀下列依據後，對目標工作目錄的程式碼、測試與執行結果進行獨立審計：
-- 需求規格：${REQUEST}
-- 里程碑規劃：${MILESTONES}
-- 反偷懶檢查清單：${CHECKLIST}
-
-你的最終回覆即為完整審計報告，必須包含：
-1. 審查範圍與依據
-2. 驗收標準逐項核對（附檔案路徑、行號或實測證據）
-3. 問題清單（清楚區分 [阻塞] 與 [建議]；每條 [阻塞] 必附 <檔案路徑>:<行號> 或「證據：\`<命令>\` exit <碼>」實測證據）
-4. 未驗證項目與原因（若因唯讀沙盒限制無法執行某指令，如實列出，不得假裝已驗證）
-
-嚴格規則：
-- 不得修改任何檔案或執行任何 git 寫入。
-- 強制讀檔舉證與對抗查證（預設既有批評也可能是錯的、不表決），並依反偷懶檢查清單執行雙層阻塞判定。${CONFIRM_BLOCK}
-- 回覆的最後一行必須嚴格只寫「審計結論：通過」或「審計結論：需修正」（不要加標點、反引號或其他字元）。
-EOF
-)
-
-CMD=(codex exec -C "$WORKDIR" -s read-only -o "$OUTPUT")
-if [[ "$(git -C "$WORKDIR" rev-parse --is-inside-work-tree 2>/dev/null || true)" != "true" ]]; then
-  CMD+=(--skip-git-repo-check)
+ARGS=(--agent codex --mode "$MODE" --workdir "$WORKDIR" --request "$REQUEST" --milestones "$MILESTONES" --output "$OUTPUT")
+if [ -n "$MILESTONE" ]; then
+  ARGS+=(--milestone "$MILESTONE")
 fi
-if [[ -n "$MODEL" ]]; then
-  CMD+=(-m "$MODEL")
+if [ -n "$ROUND" ]; then
+  ARGS+=(--round "$ROUND")
 fi
-
-if [[ "$DRY_RUN" -eq 1 ]]; then
-  echo "[DRY-RUN] mode:       $MODE"
-  echo "[DRY-RUN] confirm-round: $CONFIRM_ROUND"
-  if [[ -n "$CONFIRM_SCOPE" ]]; then
-    echo "[DRY-RUN] confirm-scope: $CONFIRM_SCOPE"
+ARGS+=(--checklist "$CHECKLIST")
+if [ -n "$MODEL" ]; then
+  ARGS+=(--model "$MODEL")
+fi
+if [ "$CONFIRM_ROUND" -eq 1 ]; then
+  ARGS+=(--confirm-round)
+fi
+if [ -n "$CONFIRM_SCOPE" ]; then
+  ARGS+=(--confirm-scope "$CONFIRM_SCOPE")
+fi
+if [ "$DRY_RUN" -eq 1 ]; then
+  ARGS+=(--dry-run)
+  rc=0
+  dry_out=$(bash "$AUDITOR_ENTRY" ${ARGS[@]+"${ARGS[@]}"}) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if [ -n "$dry_out" ]; then
+      printf '%s\n' "$dry_out"
+    fi
+    exit "$rc"
   fi
-  echo "[DRY-RUN] workdir:    $WORKDIR"
-  echo "[DRY-RUN] request:    $REQUEST"
-  echo "[DRY-RUN] milestones: $MILESTONES"
-  echo "[DRY-RUN] checklist:  $CHECKLIST"
-  echo "[DRY-RUN] output:     $OUTPUT"
-  printf '[DRY-RUN] command:'
-  printf ' %q' "${CMD[@]}"
-  printf ' <prompt>\n'
+  seen_workdir=0
+  seen_output=0
+  printf '%s\n' "$dry_out" | while IFS= read -r line; do
+    case "$line" in
+      '[DRY-RUN] agent: '*|'[DRY-RUN] isolation: '*|'[DRY-RUN] prompt-file: '*)
+        continue
+        ;;
+      '[DRY-RUN] workdir: '*)
+        if [ "$seen_workdir" -eq 1 ]; then
+          continue
+        fi
+        seen_workdir=1
+        printf '%s\n' "$line"
+        ;;
+      '[DRY-RUN] output: '*)
+        if [ "$seen_output" -eq 1 ]; then
+          continue
+        fi
+        seen_output=1
+        printf '%s\n' "$line"
+        ;;
+      '[DRY-RUN] command: '*' -- <prompt>')
+        printf '%s <prompt>\n' "${line% -- <prompt>}"
+        ;;
+      *)
+        printf '%s\n' "$line"
+        ;;
+    esac
+  done
   exit 0
 fi
 
-command -v codex >/dev/null 2>&1 || { echo "Error: codex CLI not found in PATH" >&2; exit 1; }
-
-mkdir -p "$(dirname "$OUTPUT")"
-rm -f "$OUTPUT"
-"${CMD[@]}" "$PROMPT"
-
-bash "$SCRIPT_DIR/check-artifacts.sh" audit "$OUTPUT"
-VERDICT="$(tail -n 1 "$OUTPUT" | tr -d '\r')"
-echo "Audit report verified: $OUTPUT ($VERDICT)"
+exec bash "$AUDITOR_ENTRY" ${ARGS[@]+"${ARGS[@]}"}

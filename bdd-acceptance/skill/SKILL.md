@@ -4,7 +4,7 @@ description: >
   以行為影響判定是否套用 BDD 驗收流程：新增或修改功能、修 bug，或任何改變使用者可見行為、權限、路由、資料正確性或對外介面（含設定檔）的變更時使用；
   判斷不了是否影響行為時視為有影響。純文件、註解、格式調整、行為不變重構、拋棄式 spike 或使用者明確要求省略時可跳過。
   涵蓋規格撰寫與核准、案例指紋與 --diff／--verify-chain、測試清單與紅燈證據、ac_trace.py 完整驗收與報告解讀，以及與 git-branch-workflow 的銜接。
-  Claude Code 用 /bdd-acceptance；Codex 用 $bdd-acceptance。
+  透過根目錄 `install.sh` 安裝後，依目前 AI Agent 的 skill 呼叫方式觸發。
 ---
 
 # bdd-acceptance
@@ -329,7 +329,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py \
 - **4.1／4.2（整合者）**：規劃書引用規格與核准紀錄路徑，每個階段完成條件寫成該階段負責的案例 ID 清單。須於 4.2 打 base tag 前依序完成：規格撰寫與 commit（在整合分支 `feat/<topic>`）→ 執行 `ac_trace.py --diff` 並連同差異清單（含區段變動、「修改（既有，不要求紅燈）」標記）、來源說明與核准範圍呈交使用者 → 待使用者核准後依原話完成核准紀錄（寫進紀錄分支）→ 執行 `ac_trace.py --verify-chain` 核對歷史鏈。
 - **4.3（階段執行者）**：依第 3 節步驟 4–6 進行；紅燈與綠燈報告寫進紀錄 worktree，由整合者 commit。階段進行中規格修訂時，由整合者在整合分支修改並 commit 後，先執行 `--diff` 呈交待核准差異、待使用者核准後完成核准紀錄並執行 `--verify-chain`，階段 worktree 再**改以 `git merge origin/feat/<topic>` 同步，不可 `cherry-pick` 或 `rebase`**（否則規格 commit 不是祖先或改寫紅燈 commit SHA）。
 - **4.6／4.7（整合者）**：驗證指令必須包含完整 `ac_trace.py --run`（**禁用 `--cases` 與 `--regression`**）**加上**逐版核對（先於紀錄 worktree 確認各版核准紀錄通過 `git ls-files --error-unmatch` 與 `git diff --quiet HEAD`，再執行 `ac_trace.py --verify-chain`）。
-- **4.4 Codex 審查**：整合者在 Codex prompt 加上「載入 `$bdd-acceptance`」，並完整審查以下兩組項目（可用 `--coverage-only` 唯讀對照，但該輸出不代表驗收）：
+- **4.4 獨立審查（reviewer）**：整合者透過 `git-branch-workflow` 的 `invoke-reviewer.sh` 或同等獨立唯讀審查 session，在審查 prompt 要求載入 `bdd-acceptance` skill，並完整審查以下兩組項目（可用 `--coverage-only` 唯讀對照，但該輸出不代表驗收）：
   - **既有七項（v4 6.2）**：
     1. 案例是否對應實際使用情境。
     2. 每個案例的關鍵斷言（`AC-ASSERT`）是否真的檢查了預期結果。

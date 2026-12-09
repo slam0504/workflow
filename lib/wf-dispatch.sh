@@ -1,0 +1,502 @@
+#!/usr/bin/env bash
+# Generic role dispatcher with readonly and anti-self-review guardrails
+# Compatible with macOS /bin/bash 3.2 and ShellCheck -S warning
+set -euo pipefail
+
+_wf_dispatch_script_dir() {
+  local target="$1"
+  local dir link
+  while [ -L "$target" ]; do
+    dir=$(cd -P "$(dirname "$target")" && pwd) || return 1
+    link=$(readlink "$target") || return 1
+    case "$link" in
+      /*) target="$link" ;;
+      *) target="${dir}/${link}" ;;
+    esac
+  done
+  cd -P "$(dirname "$target")" && pwd
+}
+
+SCRIPT_DIR=$(_wf_dispatch_script_dir "${BASH_SOURCE[0]}")
+REPO_ROOT=$(cd -P "${SCRIPT_DIR}/.." && pwd)
+COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
+
+if [ ! -f "$COMMON_LIB" ]; then
+  printf 'Error: missing shared library: %s\n' "$COMMON_LIB" >&2
+  exit 2
+fi
+
+# shellcheck source=workflow-common.sh
+source "$COMMON_LIB"
+
+usage() {
+  printf '%s\n' \
+    "Usage: wf-dispatch.sh --role <planner|auditor|reviewer> --workdir <dir> --prompt-file <f> --output <f> [--agent <id>] [--tier <high|default|fast|lite>] [--model <m>] [--config <path>] [--dry-run]" >&2
+  exit 1
+}
+
+require_opt_val() {
+  local opt="$1"
+  local argc="$2"
+  local val="${3:-}"
+  if [ "$argc" -lt 2 ] || [ -z "$val" ]; then
+    printf 'Error: %s requires a non-empty value\n' "$opt" >&2
+    exit 1
+  fi
+}
+
+wf_abspath() {
+  local p="$1"
+  local dir base prefix=""
+  if [ "$p" = "/" ]; then
+    printf '/\n'
+    return 0
+  fi
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do
+    p="${p%/}"
+  done
+  case "$p" in
+    /*) ;;
+    *) p="${PWD}/${p}" ;;
+  esac
+  dir=$(dirname "$p")
+  base=$(basename "$p")
+  if [ -d "$dir" ]; then
+    prefix=$(cd "$dir" && pwd)
+  else
+    prefix=$(wf_abspath "$dir")
+  fi
+  case "$base" in
+    .|"") printf '%s\n' "$prefix" ;;
+    ..)
+      if [ "$prefix" = "/" ]; then
+        printf '/\n'
+      else
+        dirname "$prefix"
+      fi
+      ;;
+    *)
+      if [ "$prefix" = "/" ]; then
+        printf '/%s\n' "$base"
+      else
+        printf '%s/%s\n' "$prefix" "$base"
+      fi
+      ;;
+  esac
+}
+
+wf_validate_readonly_cmd() {
+  local arg="" next_arg="" prev_arg=""
+  local has_readonly=0
+
+  while [ "$#" -gt 0 ]; do
+    arg="$1"
+    next_arg="${2:-}"
+
+    case "$arg" in
+      --)
+        printf 'Error: guardrail violation: option terminator "--" is reserved for dispatcher and forbidden in readonly command\n' >&2
+        return 4
+        ;;
+      -r|-r=*|-r?*|--resume|--resume=*|--resume-session|--resume-session=*|-c|-c=*|-c?*|--continue|--continue=*|--config|--config=*|--session|--session=*|--session-id|--session-id=*|--fork-session|--fork-session=*|--from-pr|--from-pr=*|--teleport|--teleport=*|--cloud|--cloud=*|--remote|--remote=*|--remote-control|--remote-control=*)
+        printf 'Error: guardrail violation: forbidden continuation/session flag "%s" in readonly command\n' "$arg" >&2
+        return 4
+        ;;
+      resume|fork|attach|respawn)
+        case "$prev_arg" in
+          -m|--model|-o|--output-last-message|-C|--cd|--tools|--output-format|--input-format|--output-schema|--profile|--effort|--fallback-model|--color|--system-prompt|--append-system-prompt|--agent)
+            ;;
+          *)
+            printf 'Error: guardrail violation: forbidden continuation subcommand "%s" in readonly command\n' "$arg" >&2
+            return 4
+            ;;
+        esac
+        ;;
+      --dangerously-bypass-approvals-and-sandbox|--dangerously-bypass-approvals-and-sandbox=*|--dangerously-skip-permissions|--dangerously-skip-permissions=*|--allow-dangerously-skip-permissions|--allow-dangerously-skip-permissions=*|--dangerously-bypass-hook-trust|--dangerously-bypass-hook-trust=*|--approve-for-me|--approve-for-me=*|--full-auto|--full-auto=*|--yolo|--yolo=*|--trust|--trust=*|--add-dir|--add-dir=*|--allow-write|--allow-write=*|--workspace-write|--workspace-write=*|--danger-full-access|--danger-full-access=*)
+        printf 'Error: guardrail violation: forbidden writable/unsafe flag "%s" in readonly command\n' "$arg" >&2
+        return 4
+        ;;
+      --permission-mode)
+        if [ "$#" -ge 2 ] && [ "$next_arg" = "plan" ]; then
+          has_readonly=1
+          prev_arg="$next_arg"
+          shift 2
+          continue
+        fi
+        printf 'Error: guardrail violation: --permission-mode must be "plan" (got "%s")\n' "$next_arg" >&2
+        return 4
+        ;;
+      --permission-mode=plan)
+        has_readonly=1
+        ;;
+      --permission-mode=*)
+        printf 'Error: guardrail violation: non-readonly permission mode "%s"\n' "$arg" >&2
+        return 4
+        ;;
+      -s|--sandbox)
+        if [ "$#" -ge 2 ] && [ "$next_arg" = "read-only" ]; then
+          has_readonly=1
+          prev_arg="$next_arg"
+          shift 2
+          continue
+        fi
+        printf 'Error: guardrail violation: %s must be "read-only" (got "%s")\n' "$arg" "$next_arg" >&2
+        return 4
+        ;;
+      -s=read-only|--sandbox=read-only)
+        has_readonly=1
+        ;;
+      -s=*|--sandbox=*|-s?*)
+        printf 'Error: guardrail violation: non-readonly sandbox mode "%s"\n' "$arg" >&2
+        return 4
+        ;;
+      -m|--model)
+        if [ "$#" -lt 2 ] || [ -z "$next_arg" ]; then
+          printf 'Error: guardrail violation: %s requires a non-empty model value\n' "$arg" >&2
+          return 4
+        fi
+        case "$next_arg" in
+          -*|*$'\n'*|*$'\r'*)
+            printf 'Error: guardrail violation: model value for %s must not start with "-" (got "%s")\n' "$arg" "$next_arg" >&2
+            return 4
+            ;;
+        esac
+        prev_arg="$next_arg"
+        shift 2
+        continue
+        ;;
+      -m=*|--model=*)
+        case "${arg#*=}" in
+          ""|-*|*$'\n'*|*$'\r'*)
+            printf 'Error: guardrail violation: invalid model value in "%s"\n' "$arg" >&2
+            return 4
+            ;;
+        esac
+        ;;
+      --read-only|--readonly)
+        has_readonly=1
+        ;;
+    esac
+
+    prev_arg="$arg"
+    shift
+  done
+
+  if [ "$has_readonly" -ne 1 ]; then
+    printf 'Error: guardrail violation: readonly command lacks explicit readonly flag evidence\n' >&2
+    return 4
+  fi
+
+  return 0
+}
+
+ROLE=""
+WORKDIR=""
+PROMPT_FILE=""
+OUTPUT=""
+AGENT_ARG=""
+TIER=""
+MODEL=""
+CONFIG_ARG=""
+DRY_RUN=0
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --role)
+      require_opt_val "$1" "$#" "${2:-}"
+      ROLE="$2"
+      shift 2
+      ;;
+    --workdir)
+      require_opt_val "$1" "$#" "${2:-}"
+      WORKDIR="$2"
+      shift 2
+      ;;
+    --prompt-file)
+      require_opt_val "$1" "$#" "${2:-}"
+      PROMPT_FILE="$2"
+      shift 2
+      ;;
+    --output)
+      require_opt_val "$1" "$#" "${2:-}"
+      OUTPUT="$2"
+      shift 2
+      ;;
+    --agent)
+      require_opt_val "$1" "$#" "${2:-}"
+      AGENT_ARG="$2"
+      shift 2
+      ;;
+    --tier)
+      require_opt_val "$1" "$#" "${2:-}"
+      TIER="$2"
+      shift 2
+      ;;
+    --model)
+      require_opt_val "$1" "$#" "${2:-}"
+      MODEL="$2"
+      shift 2
+      ;;
+    --config)
+      require_opt_val "$1" "$#" "${2:-}"
+      CONFIG_ARG="$2"
+      shift 2
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      ;;
+    *)
+      printf 'Error: unknown option: %s\n' "$1" >&2
+      usage
+      ;;
+  esac
+done
+
+if [ -z "$ROLE" ] || [ -z "$WORKDIR" ] || [ -z "$PROMPT_FILE" ] || [ -z "$OUTPUT" ]; then
+  usage
+fi
+
+case "$ROLE" in
+  planner|auditor|reviewer) ;;
+  *)
+    printf 'Error: invalid --role "%s" (expected planner|auditor|reviewer)\n' "$ROLE" >&2
+    exit 1
+    ;;
+esac
+
+if [ -n "$TIER" ]; then
+  case "$TIER" in
+    high|default|fast|lite) ;;
+    *)
+      printf 'Error: invalid --tier "%s" (expected high|default|fast|lite)\n' "$TIER" >&2
+      exit 1
+      ;;
+  esac
+fi
+
+if [ -n "$MODEL" ]; then
+  case "$MODEL" in
+    -*|*$'\n'*|*$'\r'*)
+      printf 'Error: guardrail violation: --model value must not start with "-" (got "%s")\n' "$MODEL" >&2
+      exit 4
+      ;;
+  esac
+fi
+
+if [ ! -d "$WORKDIR" ]; then
+  printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
+  exit 1
+fi
+
+if [ ! -f "$PROMPT_FILE" ] || [ ! -r "$PROMPT_FILE" ]; then
+  printf 'Error: prompt file not found or not readable: %s\n' "$PROMPT_FILE" >&2
+  exit 1
+fi
+
+WORKDIR=$(cd "$WORKDIR" && pwd)
+PROMPT_FILE=$(wf_abspath "$PROMPT_FILE")
+OUTPUT=$(wf_abspath "$OUTPUT")
+
+AGENT=""
+if [ -n "$AGENT_ARG" ]; then
+  AGENT="$AGENT_ARG"
+  if ! wf_load_agent "$AGENT"; then
+    printf 'Error: unknown or unregistered agent "%s"\n' "$AGENT" >&2
+    exit 2
+  fi
+else
+  CFG_FILE=$(wf_config_path "$CONFIG_ARG")
+  if [ ! -f "$CFG_FILE" ] || [ ! -r "$CFG_FILE" ]; then
+    printf 'Error: config file not found: %s (run install.sh to create roles.conf, or pass --agent <id>)\n' "$CFG_FILE" >&2
+    exit 2
+  fi
+  if ! wf_cfg_validate "$CFG_FILE"; then
+    exit 2
+  fi
+
+  if [ "$ROLE" = "reviewer" ]; then
+    AGENT=$(wf_cfg_get "$CFG_FILE" "role.reviewer" 2>/dev/null || true)
+    if [ -z "$AGENT" ]; then
+      AGENT=$(wf_cfg_get "$CFG_FILE" "role.auditor" 2>/dev/null || true)
+    fi
+  else
+    AGENT=$(wf_cfg_get "$CFG_FILE" "role.${ROLE}" 2>/dev/null || true)
+  fi
+
+  if [ -z "$AGENT" ]; then
+    printf 'Error: role.%s is not configured in %s\n' "$ROLE" "$CFG_FILE" >&2
+    exit 2
+  fi
+
+  AGENTS_CSV=$(wf_cfg_get "$CFG_FILE" "agents" 2>/dev/null || true)
+  if ! _wf_csv_contains "$AGENTS_CSV" "$AGENT"; then
+    printf 'Error: guardrail violation: resolved agent "%s" for role "%s" is not in agents (%s)\n' "$AGENT" "$ROLE" "$AGENTS_CSV" >&2
+    exit 4
+  fi
+
+  if ! wf_load_agent "$AGENT"; then
+    printf 'Error: failed to load registered agent "%s"\n' "$AGENT" >&2
+    exit 2
+  fi
+fi
+
+READONLY_CLI=$("agent_${AGENT}_readonly_cli" || true)
+
+if [ "$READONLY_CLI" = "unverified" ]; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '[DRY-RUN] agent: %s\n' "$AGENT"
+    printf '[DRY-RUN] isolation: host-subtask\n'
+    printf '[DRY-RUN] workdir: %s\n' "$WORKDIR"
+    printf '[DRY-RUN] prompt-file: %s\n' "$PROMPT_FILE"
+    printf '[DRY-RUN] output: %s\n' "$OUTPUT"
+    exit 0
+  fi
+  printf '[HOST-SUBTASK] agent: %s\n' "$AGENT" >&2
+  printf '[HOST-SUBTASK] isolation: host-subtask\n' >&2
+  printf '[HOST-SUBTASK] workdir: %s\n' "$WORKDIR" >&2
+  printf '[HOST-SUBTASK] prompt-file: %s\n' "$PROMPT_FILE" >&2
+  printf '[HOST-SUBTASK] output: %s\n' "$OUTPUT" >&2
+  printf 'Notice: agent "%s" has no verified readonly CLI (readonly_cli=unverified). 需由 host 開獨立唯讀子任務執行（不得於同一實作對話自我審查），並將結果寫入上述 output 路徑。\n' "$AGENT" >&2
+  exit 5
+fi
+
+if [ "$READONLY_CLI" != "yes" ]; then
+  printf 'Error: guardrail violation: agent "%s" declared unsupported readonly_cli="%s"\n' "$AGENT" "$READONLY_CLI" >&2
+  exit 4
+fi
+
+CLI_BIN=$("agent_${AGENT}_cli_bin" || true)
+if [ -z "$CLI_BIN" ]; then
+  printf 'Error: guardrail violation: agent "%s" has empty cli_bin\n' "$AGENT" >&2
+  exit 4
+fi
+
+RAW_ARGV=""
+if ! RAW_ARGV=$("agent_${AGENT}_readonly_argv" "$ROLE" "$WORKDIR" "$OUTPUT"); then
+  printf 'Error: guardrail violation: agent_%s_readonly_argv failed\n' "$AGENT" >&2
+  exit 4
+fi
+
+CMD=()
+NL=$'\n'
+if [ -n "$RAW_ARGV" ]; then
+  REST="${RAW_ARGV}${NL}"
+  while [ -n "$REST" ]; do
+    LINE="${REST%%"${NL}"*}"
+    REST="${REST#*"${NL}"}"
+    CMD+=("$LINE")
+  done
+fi
+
+if [ "${#CMD[@]}" -eq 0 ]; then
+  printf 'Error: guardrail violation: agent "%s" returned empty readonly_argv\n' "$AGENT" >&2
+  exit 4
+fi
+
+if [ "${CMD[0]}" != "$CLI_BIN" ]; then
+  printf 'Error: guardrail violation: CMD[0] ("%s") does not match cli_bin ("%s")\n' "${CMD[0]}" "$CLI_BIN" >&2
+  exit 4
+fi
+
+RESOLVED_MODEL=""
+if [ -n "$MODEL" ]; then
+  RESOLVED_MODEL="$MODEL"
+elif [ -n "$TIER" ] && [ "$TIER" != "default" ]; then
+  if ! RESOLVED_MODEL=$(wf_tier_model "$AGENT" "$TIER"); then
+    exit 1
+  fi
+fi
+
+if [ -n "$RESOLVED_MODEL" ]; then
+  case "$RESOLVED_MODEL" in
+    -*|*$'\n'*|*$'\r'*)
+      printf 'Error: guardrail violation: resolved model value must not start with "-" (got "%s")\n' "$RESOLVED_MODEL" >&2
+      exit 4
+      ;;
+  esac
+  MODEL_FLAG=""
+  if ! MODEL_FLAG=$(wf_agent_model_flag "$AGENT"); then
+    printf 'Error: guardrail violation: wf_agent_model_flag failed for agent "%s"\n' "$AGENT" >&2
+    exit 4
+  fi
+  if [ -n "$MODEL_FLAG" ]; then
+    case "$MODEL_FLAG" in
+      -m|--model) ;;
+      *)
+        printf 'Error: guardrail violation: disallowed model_flag "%s" (only -m or --model allowed)\n' "$MODEL_FLAG" >&2
+        exit 4
+        ;;
+    esac
+    CMD+=("$MODEL_FLAG" "$RESOLVED_MODEL")
+  fi
+fi
+
+if ! wf_validate_readonly_cmd "${CMD[@]}"; then
+  exit 4
+fi
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  printf '[DRY-RUN] agent: %s\n' "$AGENT"
+  printf '[DRY-RUN] isolation: external-cli\n'
+  printf '[DRY-RUN] workdir: %s\n' "$WORKDIR"
+  printf '[DRY-RUN] prompt-file: %s\n' "$PROMPT_FILE"
+  printf '[DRY-RUN] output: %s\n' "$OUTPUT"
+  printf '[DRY-RUN] command:'
+  printf ' %q' "${CMD[@]}"
+  printf ' -- <prompt>\n'
+  exit 0
+fi
+
+if ! command -v "$CLI_BIN" >/dev/null 2>&1; then
+  printf 'Error: required CLI "%s" for agent "%s" not found in PATH\n' "$CLI_BIN" "$AGENT" >&2
+  exit 3
+fi
+
+OUTPUT_MODE=$(wf_agent_output_mode "$AGENT" || true)
+PROMPT_TEXT=$(cat "$PROMPT_FILE")
+OUT_PARENT=$(dirname "$OUTPUT")
+mkdir -p "$OUT_PARENT"
+
+case "$OUTPUT_MODE" in
+  stdout)
+    TMP_OUT=$(mktemp "${OUT_PARENT}/.wf-dispatch.tmp.XXXXXX")
+    rc=0
+    (
+      cd "$WORKDIR" || exit 1
+      "${CMD[@]}" -- "$PROMPT_TEXT" > "$TMP_OUT"
+    ) || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rm -f "$TMP_OUT"
+      exit "$rc"
+    fi
+    if [ ! -s "$TMP_OUT" ]; then
+      rm -f "$TMP_OUT"
+      printf 'Error: agent "%s" (%s) produced empty output\n' "$AGENT" "$CLI_BIN" >&2
+      exit 1
+    fi
+    mv "$TMP_OUT" "$OUTPUT"
+    ;;
+  file)
+    rm -f "$OUTPUT"
+    rc=0
+    "${CMD[@]}" -- "$PROMPT_TEXT" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      exit "$rc"
+    fi
+    if [ ! -f "$OUTPUT" ] || [ ! -s "$OUTPUT" ]; then
+      if [ -f "$OUTPUT" ]; then
+        rm -f "$OUTPUT"
+      fi
+      printf 'Error: agent "%s" (%s) produced missing or empty output file: %s\n' "$AGENT" "$CLI_BIN" "$OUTPUT" >&2
+      exit 1
+    fi
+    ;;
+  *)
+    printf 'Error: guardrail violation: unsupported output_mode "%s" for agent "%s"\n' "$OUTPUT_MODE" "$AGENT" >&2
+    exit 4
+    ;;
+esac
