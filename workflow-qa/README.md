@@ -1,6 +1,6 @@
 # workflow-qa
 
-跨工作流（`teamwork-workflow`、`git-branch-workflow`）共用的品質門禁與自動化檢查工具，相容 macOS 內建 `/bin/bash`（3.2）與 Linux bash。
+跨工作流（`teamwork-workflow`、`git-branch-workflow`、`bdd-acceptance`）共用的品質門禁與自動化檢查工具，相容 macOS 內建 `/bin/bash`（3.2）與 Linux bash。
 
 ## 目錄內容
 
@@ -18,6 +18,7 @@
 teamwork-workflow/skill/SKILL.md=16000
 teamwork-workflow/teamwork-spec.md=24000
 git-branch-workflow/skill/SKILL.md=20000
+bdd-acceptance/skill/SKILL.md=36000
 ```
 
 - 左側為相對於 repo 根目錄的檔案路徑（支援 UTF-8 檔名）。
