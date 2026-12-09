@@ -26,3 +26,9 @@
 
 - 2026-12-09｜整合者（AGY 主 session）＋ Codex 審查者｜草案 4.4／4.5／4.6｜topic `claude-dd-p0`（p1/p2/p3 平行 worktree 實作 P0 9 項與 3 項有條件契約變更）：Codex 審查觀察指出兩項工具陷阱：① `bash -n file1 file2` 僅檢查第一個檔案，整合與 CI 改以逐檔迴圈 `for f in ...; do /bin/bash -n "$f"; done`；② macOS Codex 唯讀沙盒下系統 `/usr/bin/git` 會出現 `/tmp/xcrun_db-*` 快取建立警告，且 bash heredoc `<<` 需寫暫存檔，改用 `/Library/Developer/CommandLineTools/usr/bin/git` 或無 heredoc 管線可穩定唯讀驗證。各階段 worktree 準備耗時均 < 5 秒（無外部套件安裝）。
 - 2026-12-09｜整合者／Sentinel（AGY 主 session）＋ Codex 審計者｜teamwork-workflow Phase 2 審計（M11）｜topic `bdd-acceptance`：`invoke-codex-auditor.sh` 在 Codex 實際輸出「審計結論：通過」與零阻塞問題時，因新版 `check-artifacts.sh`（`is_blocking_list` 第 172 行）把 `- **[阻塞] 無。**` 誤判為缺少結構化證據的阻塞條目而 exit 1。依「指令非 0 即停止並上報」原則未手改審計檔或跳過規則，先向使用者確認授權放行 M11 並續跑 M12–M14，後續須另案修補 `check-artifacts.sh` 豁免 `[阻塞] 無`。
+
+## 2026-12-09 auditor-followups（整合者，Claude 主 session）
+- **4.1／4.2（草案沒寫到）**：規劃書 commit 打 tag 後才執行 `git pull --rebase`，遠端剛好有其他 topic 的新紀錄，rebase 讓 commit 改成 c8263b1，但 tag 仍指向重寫前的 20ebb94 且已推送。處理：確認兩者 plan.md 內容相同後，把 tag 改指 c8263b1 並 force push 這個 tag。建議：紀錄分支先 pull --rebase、commit，推送成功後再打 plan tag。
+- **4.7 步驟 1（第 6 節調整不夠用）**：把驗證函式用 `source <(sed ...)` 載入暫存腳本時失敗（`verify: command not found`），核對串接在建立驗證紀錄前停止，未留下任何 commit。處理：改把函式寫成檔案再 `source`，重跑通過（9155268）。
+- **目標分支不是 main**：本 repo 依使用者決定以 `feat/claude-only-audit` 擔任草案中 `main` 的角色，4.7 的 `origin/main`、`git switch main` 都換成該分支執行，核對全數通過，合併結果 10d4c8a 已推送。
+- **環境準備時間（8.1）**：p1 worktree 不需安裝相依套件，建立即可使用。
