@@ -49,10 +49,12 @@ printf '[PASS] 1/6 bash -n (%d scripts)\n' "${#scripts[@]}"
 
 # 2. ShellCheck (warning level)
 step_header "2/6 Static check (shellcheck -S warning)"
+shellcheck_status="SKIPPED (deferred to CI)"
 if command -v shellcheck >/dev/null 2>&1; then
   if ! shellcheck -S warning "${scripts[@]}"; then
     step_fail "2/6 shellcheck" "shellcheck -S warning failed"
   fi
+  shellcheck_status="passed (${#scripts[@]} scripts)"
   printf '[PASS] 2/6 shellcheck -S warning (%d scripts)\n' "${#scripts[@]}"
 else
   printf '[SKIP] shellcheck 未安裝，由 CI 驗證\n'
@@ -107,5 +109,5 @@ if [ -n "$dirty_files" ]; then
 fi
 printf '[PASS] 6/6 working tree is clean\n'
 
-printf '\n=== ALL CHECKS PASSED ===\n'
-printf 'Summary: syntax (%d .sh), shellcheck, %d shell suites, 2 quality gates, bdd-acceptance tests, and clean working tree verified.\n' "${#scripts[@]}" "${#suites[@]}"
+printf '\n=== ALL EXECUTABLE LOCAL CHECKS PASSED ===\n'
+printf 'Summary: syntax (%d .sh) passed, shellcheck %s, %d shell suites passed, 2 quality gates passed, bdd-acceptance tests passed, clean working tree verified.\n' "${#scripts[@]}" "$shellcheck_status" "${#suites[@]}"

@@ -28,6 +28,7 @@ _wf_resolve_phys_dir() {
   return 1
 }
 
+# shellcheck disable=SC2120
 wf_repo_root() {
   if [ "$#" -ge 1 ] && [ -n "${1:-}" ]; then
     _wf_resolve_phys_dir "$1"

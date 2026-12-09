@@ -11,7 +11,6 @@ COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
 
 PLANNER="${TW_ROOT}/skill/scripts/invoke-planner.sh"
 AUDITOR="${TW_ROOT}/skill/scripts/invoke-auditor.sh"
-CHECKLIST="${TW_ROOT}/skill/references/audit-checklist.md"
 
 if [ ! -f "$HELPERS" ]; then
   printf 'Error: missing test helpers: %s\n' "$HELPERS" >&2
