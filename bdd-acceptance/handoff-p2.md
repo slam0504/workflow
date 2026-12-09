@@ -75,3 +75,15 @@
   - `git diff --name-only origin/feat/bdd-acceptance...HEAD` 僅含 `README.md`、`bdd-acceptance/skill/SKILL.md`、`bdd-acceptance/templates/*`、`git-branch-workflow/skill/SKILL.md`。
   - `git status --porcelain --untracked-files=all` 為空，`M12_ACCEPTANCE_EXIT=0`。
   - 詳細輸出：`/Users/eason/.gemini/antigravity-cli/brain/d41d76ff-2a3d-4bb4-b189-532992e48337/scratch/teamwork-bdd-acceptance/m12-builder-log.txt`。
+
+
+### M12 第 2 輪修正完成（核准前先執行 `--diff` 呈交待核准差異）
+- **受測分支與 SHA**：`feat/bdd-acceptance-p2-skill`，HEAD 與 `origin/feat/bdd-acceptance-p2-skill` 均為 `71e706ab639fe4587d2f8157560801566bfb9256`（commit：`docs: 修正 bdd-acceptance SKILL.md 核准前先執行 --diff 呈交待核准差異`，trailers：`Refs: bdd-acceptance-plan-v4`、`Phase: bdd-acceptance-p2`）。
+- **修正內容（對準 `audit-m12-r1.md` 阻塞項目）**：
+  - 僅修改 `bdd-acceptance/skill/SKILL.md`（第 14 行流程圖、第 3 節步驟 2 第 59–64 行、第 5 節第 132–136 行、第 7.1／7.4 節第 243／270 行、第 9 節 4.1／4.2／4.3 第 329–330 行），未更動其他檔案。
+  - 全文統一修正為：`commit 規格 → 核准前執行 ac_trace.py --diff（v2 起帶 --prev）產出待核准的「本版差異」與「指紋表」→ 連同差異清單（含區段變動、「修改（既有，不要求紅燈）」標記）、來源說明與核准範圍呈交並停下來等使用者核准 → 依使用者原話完成核准紀錄 → 執行 ac_trace.py --verify-chain 核對歷史鏈`。
+- **驗收結果**：
+  - `git diff --name-only 7e8f5af..HEAD` 僅含 `bdd-acceptance/skill/SKILL.md`。
+  - `template-check.py`：`結果：51 過 0 敗`（結束碼 0）。
+  - `git status --porcelain --untracked-files=all` 為空，`M12_ACCEPTANCE_EXIT=0`。
+  - 詳細輸出：`/Users/eason/.gemini/antigravity-cli/brain/d41d76ff-2a3d-4bb4-b189-532992e48337/scratch/teamwork-bdd-acceptance/m12-r2-builder-log.txt`。
