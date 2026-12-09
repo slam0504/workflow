@@ -20,6 +20,7 @@ _wf_dispatch_script_dir() {
 SCRIPT_DIR=$(_wf_dispatch_script_dir "${BASH_SOURCE[0]}")
 REPO_ROOT=$(cd -P "${SCRIPT_DIR}/.." && pwd)
 COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
+I18N_LIB="${REPO_ROOT}/lib/i18n.sh"
 
 if [ ! -f "$COMMON_LIB" ]; then
   printf 'Error: missing shared library: %s\n' "$COMMON_LIB" >&2
@@ -28,11 +29,27 @@ fi
 
 # shellcheck source=workflow-common.sh
 source "$COMMON_LIB"
+if [ -f "$I18N_LIB" ]; then
+  # shellcheck source=i18n.sh
+  source "$I18N_LIB"
+fi
 
 usage() {
-  printf '%s\n' \
-    "Usage: wf-dispatch.sh --role <planner|auditor|reviewer> --workdir <dir> --prompt-file <f> --output <f> [--agent <id>] [--tier <high|default|fast|lite>] [--model <m>] [--config <path>] [--dry-run]" >&2
-  exit 1
+  wf_msgln dispatch.usage.header
+  printf '\n'
+  wf_msgln dispatch.usage.desc
+  printf '\n'
+  wf_msgln dispatch.usage.options_title
+  wf_msgln dispatch.usage.opt_role
+  wf_msgln dispatch.usage.opt_workdir
+  wf_msgln dispatch.usage.opt_prompt_file
+  wf_msgln dispatch.usage.opt_output
+  wf_msgln dispatch.usage.opt_agent
+  wf_msgln dispatch.usage.opt_tier
+  wf_msgln dispatch.usage.opt_model
+  wf_msgln dispatch.usage.opt_config
+  wf_msgln dispatch.usage.opt_dry_run
+  wf_msgln dispatch.usage.opt_help
 }
 
 require_opt_val() {
@@ -248,16 +265,19 @@ while [ "$#" -gt 0 ]; do
       ;;
     -h|--help)
       usage
+      exit 0
       ;;
     *)
       printf 'Error: unknown option: %s\n' "$1" >&2
-      usage
+      usage >&2
+      exit 1
       ;;
   esac
 done
 
 if [ -z "$ROLE" ] || [ -z "$WORKDIR" ] || [ -z "$PROMPT_FILE" ] || [ -z "$OUTPUT" ]; then
-  usage
+  usage >&2
+  exit 1
 fi
 
 case "$ROLE" in

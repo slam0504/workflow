@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Traditional Chinese (zh-TW) locale catalog for workflow CLI tools
+# Compatible with macOS /bin/bash 3.2 and ShellCheck -S warning
+
+wf_locale_lookup_zh_TW() {
+  case "${1:-}" in
+    install.usage.header) printf '%s' '用法：%s [選項]' ;;
+    install.usage.options_title) printf '%s' '選項：' ;;
+    install.usage.opt_agents) printf '%s' '  --agents <csv>       逗號分隔的 Agent ID（例如 agy,claude,codex）' ;;
+    install.usage.opt_host) printf '%s' '  --host <id>          指定 host 角色的 Agent ID' ;;
+    install.usage.opt_planner) printf '%s' '  --planner <id>       指定 planner 角色的 Agent ID' ;;
+    install.usage.opt_auditor) printf '%s' '  --auditor <id>       指定 auditor 角色的 Agent ID' ;;
+    install.usage.opt_reviewer) printf '%s' '  --reviewer <id>      可選，指定 reviewer 角色的 Agent ID（預設同 auditor）' ;;
+    install.usage.opt_skills) printf '%s' '  --skills <csv>       逗號分隔要安裝的 Skill（預設：%s）' ;;
+    install.usage.opt_home) printf '%s' '  --home <dir>         覆寫設定檔與 Skill 的 home 目錄' ;;
+    install.usage.opt_config) printf '%s' '  --config <path>      覆寫 roles.conf 路徑' ;;
+    install.usage.opt_non_interactive) printf '%s' '  --non-interactive    非互動模式，不讀取標準輸入提示（需搭配 --agents）' ;;
+    install.usage.opt_dry_run) printf '%s' '  --dry-run            僅預覽預計變更，不實際寫入檔案' ;;
+    install.usage.opt_backup) printf '%s' '  --backup             遇到衝突時將既有目標重新命名為 <target>.bak.<epoch>' ;;
+    install.usage.opt_status) printf '%s' '  --status             顯示目前安裝設定與符號連結狀態' ;;
+    install.usage.opt_help) printf '%s' '  -h, --help           顯示此說明訊息' ;;
+
+    install.prompt.available_agents) printf '%s' '可用的 AI Agent：' ;;
+    install.prompt.cli_found) printf '%s' '已安裝' ;;
+    install.prompt.cli_not_found) printf '%s' '未安裝' ;;
+    install.prompt.select_agents) printf '%s' '請選擇要使用的 Agent（逗號分隔 ID 或編號，例如 agy,claude,codex 或 1,2,3）：' ;;
+    install.prompt.default_roles) printf '%s' '預設角色分配：host=%s、planner=%s、auditor=%s' ;;
+    install.prompt.single_agent_notice) printf '%s' '[INFO] 單一 Agent 模式（%s）：planner／auditor 將在獨立全新唯讀工作階段執行（禁止續接原對話）。' ;;
+    install.prompt.role_host) printf '%s' 'host 角色 [%s]：' ;;
+    install.prompt.role_planner) printf '%s' 'planner 角色 [%s]：' ;;
+    install.prompt.role_auditor) printf '%s' 'auditor 角色 [%s]：' ;;
+    install.prompt.role_reviewer) printf '%s' 'reviewer 角色 [%s，按 Enter 使用預設]：' ;;
+    install.prompt.available_skills) printf '%s' '可用的 Skill：%s' ;;
+    install.prompt.select_skills) printf '%s' '要安裝的 Skill [%s]：' ;;
+
+    uninstall.usage.header) printf '%s' '用法：%s [選項]' ;;
+    uninstall.usage.desc1) printf '%s' '安全卸載指向本儲存庫的工作流 Skill 符號連結。' ;;
+    uninstall.usage.desc2) printf '%s' '預設以預覽（dry-run）模式執行，直到傳入 --yes 才會實際移除。' ;;
+    uninstall.usage.options_title) printf '%s' '選項：' ;;
+    uninstall.usage.opt_home) printf '%s' '  --home <dir>      覆寫設定檔與 Skill 的 home 目錄' ;;
+    uninstall.usage.opt_config) printf '%s' '  --config <path>   覆寫 roles.conf 路徑' ;;
+    uninstall.usage.opt_yes) printf '%s' '  --yes             實際執行移除（未指定時僅預覽動作）' ;;
+    uninstall.usage.opt_purge_config) printf '%s' '  --purge-config    一併移除已驗證的 roles.conf（需搭配 --yes 才會執行）' ;;
+    uninstall.usage.opt_dry_run) printf '%s' '  --dry-run         僅預覽預計動作，不移除任何檔案（預設）' ;;
+    uninstall.usage.opt_help) printf '%s' '  -h, --help        顯示此說明訊息' ;;
+
+    dispatch.usage.header) printf '%s' '用法：wf-dispatch.sh [選項]' ;;
+    dispatch.usage.desc) printf '%s' '以嚴格唯讀隔離模式調度指定的工作流角色。' ;;
+    dispatch.usage.options_title) printf '%s' '選項：' ;;
+    dispatch.usage.opt_role) printf '%s' '  --role <planner|auditor|reviewer>   目標角色（必填）' ;;
+    dispatch.usage.opt_workdir) printf '%s' '  --workdir <dir>                     目標工作目錄（必填）' ;;
+    dispatch.usage.opt_prompt_file) printf '%s' '  --prompt-file <f>                   Prompt 檔案路徑（必填）' ;;
+    dispatch.usage.opt_output) printf '%s' '  --output <f>                        輸出檔案路徑（必填）' ;;
+    dispatch.usage.opt_agent) printf '%s' '  --agent <id>                        覆寫設定的 Agent ID' ;;
+    dispatch.usage.opt_tier) printf '%s' '  --tier <high|default|fast|lite>     相對模型等級' ;;
+    dispatch.usage.opt_model) printf '%s' '  --model <m>                         明確指定模型名稱' ;;
+    dispatch.usage.opt_config) printf '%s' '  --config <path>                     覆寫 roles.conf 路徑' ;;
+    dispatch.usage.opt_dry_run) printf '%s' '  --dry-run                           預覽調度指令而不實際執行' ;;
+    dispatch.usage.opt_help) printf '%s' '  -h, --help                          顯示此說明訊息' ;;
+
+    reviewer.usage.header) printf '%s' '用法：invoke-reviewer.sh [選項]' ;;
+    reviewer.usage.desc) printf '%s' '呼叫 git-branch-workflow 的獨立唯讀審查者（reviewer）。' ;;
+    reviewer.usage.options_title) printf '%s' '選項：' ;;
+    reviewer.usage.opt_workdir) printf '%s' '  --workdir <dir>                     目標 git worktree 目錄（必填）' ;;
+    reviewer.usage.opt_base_sha) printf '%s' '  --base-sha <sha>                    基準 commit SHA（或改用 --diff-range）' ;;
+    reviewer.usage.opt_review_sha) printf '%s' '  --review-sha <sha>                  待審查 commit SHA' ;;
+    reviewer.usage.opt_diff_range) printf '%s' '  --diff-range <base..head>           以差異區間取代個別 SHA' ;;
+    reviewer.usage.opt_topic) printf '%s' '  --topic <topic>                     工作流主題名稱（必填）' ;;
+    reviewer.usage.opt_phase) printf '%s' '  --phase <pN>                        階段標籤，例如 p1（必填）' ;;
+    reviewer.usage.opt_round) printf '%s' '  --round <M>                         審查輪次編號（必填）' ;;
+    reviewer.usage.opt_output) printf '%s' '  --output <review.md>                審查報告輸出檔案（必填）' ;;
+    reviewer.usage.opt_handoff) printf '%s' '  --handoff <handoff.md>              可選，交接紀錄檔案路徑' ;;
+    reviewer.usage.opt_extra_instruction) printf '%s' '  --extra-instruction <text>          可選，補充審查指示文字' ;;
+    reviewer.usage.opt_agent) printf '%s' '  --agent <id>                        覆寫設定的 reviewer Agent ID' ;;
+    reviewer.usage.opt_tier) printf '%s' '  --tier <high|default|fast|lite>     相對模型等級' ;;
+    reviewer.usage.opt_model) printf '%s' '  --model <model>                     明確指定模型名稱' ;;
+    reviewer.usage.opt_config) printf '%s' '  --config <path>                     覆寫 roles.conf 路徑' ;;
+    reviewer.usage.opt_dry_run) printf '%s' '  --dry-run                           僅預覽調度而不實際呼叫審查者' ;;
+    reviewer.usage.opt_help) printf '%s' '  -h, --help                          顯示此說明訊息' ;;
+
+    planner.usage.header) printf '%s' '用法：invoke-planner.sh [選項]' ;;
+    planner.usage.desc) printf '%s' '呼叫 teamwork-workflow 的唯讀規劃者（planner）產出里程碑規劃書。' ;;
+    planner.usage.options_title) printf '%s' '選項：' ;;
+    planner.usage.opt_workdir) printf '%s' '  --workdir <dir>                     目標工作目錄（必填）' ;;
+    planner.usage.opt_request) printf '%s' '  --request <request.md>              需求規格檔案（必填）' ;;
+    planner.usage.opt_output) printf '%s' '  --output <milestones.md>            里程碑輸出檔案（必填）' ;;
+    planner.usage.opt_context) printf '%s' '  --context <context-map.md>          可選，程式碼庫現況盤點檔案' ;;
+    planner.usage.opt_model) printf '%s' '  --model <model>                     明確指定模型名稱' ;;
+    planner.usage.opt_agent) printf '%s' '  --agent <id>                        覆寫設定的 planner Agent ID' ;;
+    planner.usage.opt_tier) printf '%s' '  --tier <tier>                       相對模型等級' ;;
+    planner.usage.opt_config) printf '%s' '  --config <path>                     覆寫 roles.conf 路徑' ;;
+    planner.usage.opt_dry_run) printf '%s' '  --dry-run                           僅預覽調度而不實際呼叫規劃者' ;;
+    planner.usage.opt_help) printf '%s' '  -h, --help                          顯示此說明訊息' ;;
+
+    auditor.usage.header) printf '%s' '用法：invoke-auditor.sh [選項]' ;;
+    auditor.usage.desc) printf '%s' '呼叫 teamwork-workflow 的獨立唯讀審計者（auditor）。' ;;
+    auditor.usage.options_title) printf '%s' '選項：' ;;
+    auditor.usage.opt_mode) printf '%s' '  --mode <milestone|final>            審計模式（必填）' ;;
+    auditor.usage.opt_workdir) printf '%s' '  --workdir <dir>                     目標工作目錄（必填）' ;;
+    auditor.usage.opt_request) printf '%s' '  --request <request.md>              需求規格檔案（必填）' ;;
+    auditor.usage.opt_milestones) printf '%s' '  --milestones <milestones.md>        里程碑規劃檔案（必填）' ;;
+    auditor.usage.opt_output) printf '%s' '  --output <audit.md>                 審計報告輸出檔案（必填）' ;;
+    auditor.usage.opt_milestone) printf '%s' '  --milestone <M1>                    里程碑 ID（milestone 模式必填）' ;;
+    auditor.usage.opt_round) printf '%s' '  --round <1>                         審計輪次（milestone 模式必填）' ;;
+    auditor.usage.opt_confirm_round) printf '%s' '  --confirm-round                     啟用 3C 確認輪審計範圍' ;;
+    auditor.usage.opt_confirm_scope) printf '%s' '  --confirm-scope <diff-range-or-file> 3C 確認輪的 diff 區間或檔案範圍' ;;
+    auditor.usage.opt_checklist) printf '%s' '  --checklist <audit-checklist.md>    覆寫審計檢查清單路徑' ;;
+    auditor.usage.opt_model) printf '%s' '  --model <model>                     明確指定模型名稱' ;;
+    auditor.usage.opt_agent) printf '%s' '  --agent <id>                        覆寫設定的 auditor Agent ID' ;;
+    auditor.usage.opt_tier) printf '%s' '  --tier <tier>                       相對模型等級' ;;
+    auditor.usage.opt_config) printf '%s' '  --config <path>                     覆寫 roles.conf 路徑' ;;
+    auditor.usage.opt_dry_run) printf '%s' '  --dry-run                           僅預覽調度而不實際呼叫審計者' ;;
+    auditor.usage.opt_help) printf '%s' '  -h, --help                          顯示此說明訊息' ;;
+
+    neutrality.usage.header) printf '%s' '用法：check-agent-neutrality.sh [--ci] [--root <dir>] [--only <scope>]' ;;
+    neutrality.usage.options_title) printf '%s' '選項：' ;;
+    neutrality.usage.opt_ci_1) printf '%s' '  --ci              CI 模式：拒絕設定檔與目標檔為符號連結，' ;;
+    neutrality.usage.opt_ci_2) printf '%s' '                    並拒絕遺失的目標檔案。' ;;
+    neutrality.usage.opt_root) printf '%s' '  --root <dir>      指定要掃描的根目錄（預設：repo 根目錄）。' ;;
+    neutrality.usage.opt_only_1) printf '%s' '  --only <scope>    僅掃描符合 <scope> 或 <scope>/* 的目標路徑。' ;;
+    neutrality.usage.opt_only_2) printf '%s' '                    若無目標符合 <scope> 則回傳非 0。' ;;
+    neutrality.usage.opt_help) printf '%s' '  -h, --help        顯示此說明訊息。' ;;
+
+    doc_gate.usage.header) printf '%s' '用法：doc-size-gate.sh [--staged | --ci] [--repo <dir>] [--config <relpath>]' ;;
+    doc_gate.usage.modes_title) printf '%s' '模式：' ;;
+    doc_gate.usage.mode_staged_1) printf '%s' '  --staged          Pre-commit 模式（預設）：檢查 git 暫存區的 blob。' ;;
+    doc_gate.usage.mode_staged_2) printf '%s' '                    優先讀取 HEAD:<config> 的上限（找不到則退回暫存區／工作目錄）。' ;;
+    doc_gate.usage.mode_staged_3) printf '%s' '                    若檔案原已超限且暫存大小 <= HEAD 大小則允許通過。' ;;
+    doc_gate.usage.mode_ci_1) printf '%s' '  --ci              CI 模式：依 <config> 檢查工作目錄中的檔案。' ;;
+    doc_gate.usage.mode_ci_2) printf '%s' '                    拒絕符號連結與不存在的檔案。' ;;
+    doc_gate.usage.options_title) printf '%s' '選項：' ;;
+    doc_gate.usage.opt_repo) printf '%s' '  --repo <dir>      指定目標 git 儲存庫目錄（預設：目前 repo）。' ;;
+    doc_gate.usage.opt_config) printf '%s' '  --config <path>   大小上限設定檔的相對路徑（預設：workflow-qa/doc-size-limits.conf）。' ;;
+    doc_gate.usage.opt_help) printf '%s' '  -h, --help        顯示此說明訊息。' ;;
+
+    *) return 1 ;;
+  esac
+  return 0
+}

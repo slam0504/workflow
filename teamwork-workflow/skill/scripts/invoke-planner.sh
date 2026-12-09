@@ -21,6 +21,10 @@ SCRIPT_DIR=$(_wf_resolve_script_dir "${BASH_SOURCE[0]}")
 REPO_ROOT=$(cd -P "${SCRIPT_DIR}/../../.." && pwd)
 DISPATCH="${REPO_ROOT}/lib/wf-dispatch.sh"
 CHECK_ARTIFACTS="${SCRIPT_DIR}/check-artifacts.sh"
+I18N_LIB="${REPO_ROOT}/lib/i18n.sh"
+
+# shellcheck disable=SC1090
+source "$I18N_LIB"
 
 WORKDIR=""
 REQUEST=""
@@ -33,9 +37,21 @@ CONFIG=""
 DRY_RUN=0
 
 usage() {
-  printf '%s\n' \
-    "Usage: invoke-planner.sh --workdir <dir> --request <request.md> --output <milestones.md> [--context <context-map.md>] [--model <model>] [--agent <id>] [--tier <tier>] [--config <path>] [--dry-run]" >&2
-  exit 1
+  wf_msgln planner.usage.header
+  printf '\n'
+  wf_msgln planner.usage.desc
+  printf '\n'
+  wf_msgln planner.usage.options_title
+  wf_msgln planner.usage.opt_workdir
+  wf_msgln planner.usage.opt_request
+  wf_msgln planner.usage.opt_output
+  wf_msgln planner.usage.opt_context
+  wf_msgln planner.usage.opt_model
+  wf_msgln planner.usage.opt_agent
+  wf_msgln planner.usage.opt_tier
+  wf_msgln planner.usage.opt_config
+  wf_msgln planner.usage.opt_dry_run
+  wf_msgln planner.usage.opt_help
 }
 
 require_opt_val() {
@@ -96,16 +112,19 @@ while [ "$#" -gt 0 ]; do
       ;;
     -h|--help)
       usage
+      exit 0
       ;;
     *)
       printf 'Unknown option: %s\n' "$1" >&2
-      usage
+      usage >&2
+      exit 1
       ;;
   esac
 done
 
 if [ -z "$WORKDIR" ] || [ -z "$REQUEST" ] || [ -z "$OUTPUT" ]; then
-  usage
+  usage >&2
+  exit 1
 fi
 
 if [ ! -d "$WORKDIR" ]; then

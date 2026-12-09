@@ -5,22 +5,61 @@
 
 set -u
 
+_wf_gate_resolve_dir() {
+    local target="$1"
+    local dir link
+    while [ -L "$target" ]; do
+        dir=$(cd -P "$(dirname "$target")" && pwd) || return 1
+        link=$(readlink "$target") || return 1
+        case "$link" in
+            /*) target="$link" ;;
+            *) target="${dir%/}/${link}" ;;
+        esac
+    done
+    cd -P "$(dirname "$target")" && pwd
+}
+
+GATE_SCRIPT_DIR=$(_wf_gate_resolve_dir "${BASH_SOURCE[0]}")
+GATE_REPO_ROOT=$(cd -P "${GATE_SCRIPT_DIR}/.." && pwd)
+I18N_LIB="${GATE_REPO_ROOT}/lib/i18n.sh"
+WF_HAS_I18N=0
+if [ -f "$I18N_LIB" ] && [ -r "$I18N_LIB" ]; then
+    # shellcheck disable=SC1090
+    source "$I18N_LIB"
+    WF_HAS_I18N=1
+fi
+
 usage() {
-    cat <<'EOF'
-Usage: doc-size-gate.sh [--staged | --ci] [--repo <dir>] [--config <relpath>]
-
-Modes:
-  --staged          Pre-commit mode (default): check staged blobs in git index.
-                    Reads limits from HEAD:<config> first (fallback: index/worktree).
-                    Allows already-oversized files if staged size <= HEAD size.
-  --ci              CI mode: check working tree files against <config>.
-                    Rejects symlinks and missing files.
-
-Options:
-  --repo <dir>      Target git repository directory (default: current repo).
-  --config <path>   Relative path to limits config (default: workflow-qa/doc-size-limits.conf).
-  -h, --help        Show this help message.
-EOF
+    if [ "$WF_HAS_I18N" -eq 1 ]; then
+        wf_msgln doc_gate.usage.header
+        printf '\n'
+        wf_msgln doc_gate.usage.modes_title
+        wf_msgln doc_gate.usage.mode_staged_1
+        wf_msgln doc_gate.usage.mode_staged_2
+        wf_msgln doc_gate.usage.mode_staged_3
+        wf_msgln doc_gate.usage.mode_ci_1
+        wf_msgln doc_gate.usage.mode_ci_2
+        printf '\n'
+        wf_msgln doc_gate.usage.options_title
+        wf_msgln doc_gate.usage.opt_repo
+        wf_msgln doc_gate.usage.opt_config
+        wf_msgln doc_gate.usage.opt_help
+    else
+        printf '%s\n' \
+            'Usage: doc-size-gate.sh [--staged | --ci] [--repo <dir>] [--config <relpath>]' \
+            '' \
+            'Modes:' \
+            '  --staged          Pre-commit mode (default): check staged blobs in git index.' \
+            '                    Reads limits from HEAD:<config> first (fallback: index/worktree).' \
+            '                    Allows already-oversized files if staged size <= HEAD size.' \
+            '  --ci              CI mode: check working tree files against <config>.' \
+            '                    Rejects symlinks and missing files.' \
+            '' \
+            'Options:' \
+            '  --repo <dir>      Target git repository directory (default: current repo).' \
+            '  --config <path>   Relative path to limits config (default: workflow-qa/doc-size-limits.conf).' \
+            '  -h, --help        Show this help message.'
+    fi
 }
 
 trim_ws() {

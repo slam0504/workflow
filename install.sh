@@ -19,29 +19,32 @@ _wf_resolve_self_dir() {
 REPO_ROOT=$(_wf_resolve_self_dir)
 COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
 INSTALLER_LIB="${REPO_ROOT}/lib/installer-lib.sh"
+I18N_LIB="${REPO_ROOT}/lib/i18n.sh"
 
 # shellcheck source=lib/workflow-common.sh
 source "$COMMON_LIB"
 # shellcheck source=lib/installer-lib.sh
 source "$INSTALLER_LIB"
+# shellcheck source=lib/i18n.sh
+source "$I18N_LIB"
 
 usage() {
-  printf 'Usage: %s [OPTIONS]\n' "$0"
+  wf_msgln install.usage.header "$0"
   printf '\n'
-  printf 'Options:\n'
-  printf '  --agents <csv>       Comma-separated agent IDs (e.g. agy,claude,codex)\n'
-  printf '  --host <id>          Agent ID for host role\n'
-  printf '  --planner <id>       Agent ID for planner role\n'
-  printf '  --auditor <id>       Agent ID for auditor role\n'
-  printf '  --reviewer <id>      Optional agent ID for reviewer role (defaults to auditor)\n'
-  printf '  --skills <csv>       Comma-separated skills (default: %s)\n' "$WF_ALL_SKILLS"
-  printf '  --home <dir>         Override home directory for config and skills\n'
-  printf '  --config <path>      Override roles.conf path\n'
-  printf '  --non-interactive    Run without stdin prompts (requires --agents)\n'
-  printf '  --dry-run            Preview planned changes without writing files\n'
-  printf '  --backup             Rename conflicting targets to <target>.bak.<epoch>\n'
-  printf '  --status             Print current installation config and symlink status\n'
-  printf '  -h, --help           Show this help message\n'
+  wf_msgln install.usage.options_title
+  wf_msgln install.usage.opt_agents
+  wf_msgln install.usage.opt_host
+  wf_msgln install.usage.opt_planner
+  wf_msgln install.usage.opt_auditor
+  wf_msgln install.usage.opt_reviewer
+  wf_msgln install.usage.opt_skills "$WF_ALL_SKILLS"
+  wf_msgln install.usage.opt_home
+  wf_msgln install.usage.opt_config
+  wf_msgln install.usage.opt_non_interactive
+  wf_msgln install.usage.opt_dry_run
+  wf_msgln install.usage.opt_backup
+  wf_msgln install.usage.opt_status
+  wf_msgln install.usage.opt_help
 }
 
 _trim_ws() {
@@ -343,7 +346,7 @@ else
   # Interactive mode
   avail_agents=()
   idx=0
-  printf 'Available AI agents:\n'
+  wf_msgln install.prompt.available_agents
   while IFS= read -r id; do
     [ -n "$id" ] || continue
     avail_agents[$idx]="$id"
@@ -352,9 +355,9 @@ else
     label=$("agent_${id}_label")
     cli_bin=$("agent_${id}_cli_bin")
     if command -v "$cli_bin" >/dev/null 2>&1; then
-      cli_state="found"
+      cli_state=$(wf_msg install.prompt.cli_found)
     else
-      cli_state="not found"
+      cli_state=$(wf_msg install.prompt.cli_not_found)
     fi
     printf '  %d) %s - %s [cli: %s (%s)]\n' "$idx" "$id" "$label" "$cli_bin" "$cli_state"
   done < <(wf_agent_list)
@@ -367,7 +370,7 @@ else
   if [ -n "$opt_agents" ]; then
     agents_csv=$(_normalize_and_validate_agents_csv "$opt_agents") || exit $?
   else
-    printf 'Select agents (comma-separated IDs or numbers, e.g. agy,claude,codex or 1,2,3): '
+    wf_msg install.prompt.select_agents
     if ! IFS= read -r raw_agents; then
       printf '\nError: failed to read agent selection from stdin\n' >&2
       exit 2
@@ -433,11 +436,11 @@ if [ "$opt_non_interactive" -eq 1 ]; then
     skills_csv="$WF_ALL_SKILLS"
   fi
 else
-  printf 'Default role assignment: host=%s, planner=%s, auditor=%s\n' "$def_host" "$def_planner" "$def_auditor"
+  wf_msgln install.prompt.default_roles "$def_host" "$def_planner" "$def_auditor"
   case "$agents_csv" in
     *,*) ;;
     *)
-      printf '[INFO] Single-agent mode (%s): planner/auditor will run in isolated fresh read-only sessions (no session resume).\n' "$agents_csv"
+      wf_msgln install.prompt.single_agent_notice "$agents_csv"
       ;;
   esac
 
@@ -445,25 +448,25 @@ else
   d_planner="${opt_planner:-$def_planner}"
   d_auditor="${opt_auditor:-$def_auditor}"
 
-  printf 'Role host [%s]: ' "$d_host"
+  wf_msg install.prompt.role_host "$d_host"
   IFS= read -r ans_host || true
   ans_host=$(_trim_ws "$ans_host")
   host="${ans_host:-$d_host}"
   _validate_role_in_agents "host" "$host" "$agents_csv" || exit $?
 
-  printf 'Role planner [%s]: ' "$d_planner"
+  wf_msg install.prompt.role_planner "$d_planner"
   IFS= read -r ans_planner || true
   ans_planner=$(_trim_ws "$ans_planner")
   planner="${ans_planner:-$d_planner}"
   _validate_role_in_agents "planner" "$planner" "$agents_csv" || exit $?
 
-  printf 'Role auditor [%s]: ' "$d_auditor"
+  wf_msg install.prompt.role_auditor "$d_auditor"
   IFS= read -r ans_auditor || true
   ans_auditor=$(_trim_ws "$ans_auditor")
   auditor="${ans_auditor:-$d_auditor}"
   _validate_role_in_agents "auditor" "$auditor" "$agents_csv" || exit $?
 
-  printf 'Role reviewer [%s, Enter for default]: ' "${opt_reviewer:-$auditor}"
+  wf_msg install.prompt.role_reviewer "${opt_reviewer:-$auditor}"
   IFS= read -r ans_reviewer || true
   ans_reviewer=$(_trim_ws "$ans_reviewer")
   if [ -n "$ans_reviewer" ]; then
@@ -476,8 +479,8 @@ else
   fi
 
   d_skills="${opt_skills:-$WF_ALL_SKILLS}"
-  printf 'Available skills: %s\n' "$WF_ALL_SKILLS"
-  printf 'Skills to install [%s]: ' "$d_skills"
+  wf_msgln install.prompt.available_skills "$WF_ALL_SKILLS"
+  wf_msg install.prompt.select_skills "$d_skills"
   IFS= read -r ans_skills || true
   ans_skills=$(_trim_ws "$ans_skills")
   raw_skills="${ans_skills:-$d_skills}"

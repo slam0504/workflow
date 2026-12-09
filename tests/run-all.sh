@@ -68,6 +68,7 @@ suites=(
   "tests/test-installer.sh"
   "tests/test-uninstall.sh"
   "tests/test-reviewer-adapter.sh"
+  "tests/test-i18n.sh"
   "teamwork-workflow/tests/test-entries.sh"
   "teamwork-workflow/tests/selftest.sh"
   "git-branch-workflow/sim-v0.6.sh"
@@ -93,12 +94,15 @@ if ! /bin/bash workflow-qa/check-agent-neutrality.sh --ci; then
 fi
 printf '[PASS] 4/6 core quality gates passed\n'
 
-# 5. BDD acceptance tool test suite
-step_header "5/6 BDD acceptance unittest suite"
+# 5. Python unittest suites (bdd-acceptance & CLI BDD)
+step_header "5/6 Python unittest suites (bdd-acceptance & CLI BDD)"
 if ! PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests; then
-  step_fail "5/6 bdd-acceptance" "python3 -m unittest discover bdd-acceptance/tools/tests failed"
+  step_fail "5/6 python unittests" "python3 -m unittest discover bdd-acceptance/tools/tests failed"
 fi
-printf '[PASS] 5/6 bdd-acceptance unittest suite passed\n'
+if ! PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*_bdd.py'; then
+  step_fail "5/6 python unittests" "python3 -m unittest discover -s tests -p 'test_*_bdd.py' failed"
+fi
+printf '[PASS] 5/6 python unittest suites passed\n'
 
 # 6. Clean working tree check
 step_header "6/6 Clean working tree check"

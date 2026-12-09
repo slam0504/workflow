@@ -5,18 +5,53 @@
 
 set -u
 
-usage() {
-    cat <<'EOF'
-Usage: check-agent-neutrality.sh [--ci] [--root <dir>] [--only <scope>]
+_wf_qa_resolve_dir() {
+    local target="$1"
+    local dir link
+    while [ -L "$target" ]; do
+        dir=$(cd -P "$(dirname "$target")" && pwd) || return 1
+        link=$(readlink "$target") || return 1
+        case "$link" in
+            /*) target="$link" ;;
+            *) target="${dir%/}/${link}" ;;
+        esac
+    done
+    cd -P "$(dirname "$target")" && pwd
+}
 
-Options:
-  --ci              CI mode: reject symlinks for config files and target files,
-                    and reject missing target files.
-  --root <dir>      Target root directory to scan (default: repo root).
-  --only <scope>    Only scan target paths matching <scope> or <scope>/*.
-                    Exits non-zero if no target matches <scope>.
-  -h, --help        Show this help message.
-EOF
+QA_SCRIPT_DIR=$(_wf_qa_resolve_dir "${BASH_SOURCE[0]}")
+QA_REPO_ROOT=$(cd -P "${QA_SCRIPT_DIR}/.." && pwd)
+I18N_LIB="${QA_REPO_ROOT}/lib/i18n.sh"
+WF_HAS_I18N=0
+if [ -f "$I18N_LIB" ] && [ -r "$I18N_LIB" ]; then
+    # shellcheck disable=SC1090
+    source "$I18N_LIB"
+    WF_HAS_I18N=1
+fi
+
+usage() {
+    if [ "$WF_HAS_I18N" -eq 1 ]; then
+        wf_msgln neutrality.usage.header
+        printf '\n'
+        wf_msgln neutrality.usage.options_title
+        wf_msgln neutrality.usage.opt_ci_1
+        wf_msgln neutrality.usage.opt_ci_2
+        wf_msgln neutrality.usage.opt_root
+        wf_msgln neutrality.usage.opt_only_1
+        wf_msgln neutrality.usage.opt_only_2
+        wf_msgln neutrality.usage.opt_help
+    else
+        printf '%s\n' \
+            'Usage: check-agent-neutrality.sh [--ci] [--root <dir>] [--only <scope>]' \
+            '' \
+            'Options:' \
+            '  --ci              CI mode: reject symlinks for config files and target files,' \
+            '                    and reject missing target files.' \
+            '  --root <dir>      Target root directory to scan (default: repo root).' \
+            '  --only <scope>    Only scan target paths matching <scope> or <scope>/*.' \
+            '                    Exits non-zero if no target matches <scope>.' \
+            '  -h, --help        Show this help message.'
+    fi
 }
 
 trim_ws() {
