@@ -158,12 +158,17 @@ check_audit_detail() {
   # (A) explicit file path with line/range/anchor, or backticked file path + line number; or
   # (B) explicit label (證據：/命令：/實測：) + backticked command (containing space, /, -, or .)
   #     paired with an explicit numeric exit code outside backticks.
-  awk '
+  # Empty placeholders (e.g. [阻塞] 無) are exempt only when verdict is 審計結論：通過
+  # and the block contains no non-blank continuation lines.
+  awk -v verdict="$last_line" '
     function is_heading(s) {
       return (s ~ /^[[:space:]]*##?#?#?#?#?[[:space:]]+/)
     }
     function is_top_list(s) {
       return (s ~ /^([-*][[:space:]]+|[0-9]+[.)][[:space:]]+)/)
+    }
+    function is_list_item(s) {
+      return (s ~ /^[[:space:]]*([-*][[:space:]]+|[0-9]+[.)][[:space:]]+)/)
     }
     function is_blocking_heading(s) {
       return (is_heading(s) && index(s, "[阻塞]") > 0)
@@ -240,7 +245,69 @@ check_audit_detail() {
       while (substr(tmp, flen + 1, 1) == ch) flen++
       return flen
     }
-    function check_block_evidence(kind, line_no, header, block) {
+    function has_raw_body_after(kind, idx, base_ind,    r, saw_blank) {
+      saw_blank = 0
+      for (r = idx + 1; r <= n; r++) {
+        if (is_blank[r]) {
+          saw_blank = 1
+          continue
+        }
+        if (is_fence[r]) {
+          if (kind == "heading") return 1
+          if (!saw_blank || indent[r] > base_ind) return 1
+          return 0
+        }
+        if (is_heading(lines[r]) || is_top_list(lines[r]) || is_blocking_heading(lines[r]) || is_blocking_list(lines[r]) || lines[r] ~ /^審計結論(：|:)/) {
+          return 0
+        }
+        if (kind == "heading") return 1
+        if (indent[r] <= base_ind && is_list_item(lines[r])) return 0
+        if (!saw_blank || indent[r] > base_ind) return 1
+        return 0
+      }
+      return 0
+    }
+    function is_empty_blocking_placeholder(kind, idx, base_ind, header, block, v,    nlines, blines, bi, s, ls, kw, rem, open_p, close_p, p, tail) {
+      if (v != "審計結論：通過") return 0
+      if (has_raw_body_after(kind, idx, base_ind)) return 0
+      nlines = split(block, blines, "\n")
+      for (bi = 2; bi <= nlines; bi++) {
+        if (blines[bi] !~ /^[[:space:]]*$/) return 0
+      }
+
+      s = header
+      sub(/^[[:space:]]+/, "", s)
+      sub(/[[:space:]]+$/, "", s)
+      if (s ~ /^#+[[:space:]]+/) {
+        sub(/^#+[[:space:]]+/, "", s)
+      } else {
+        sub(/^([-*][[:space:]]+|[0-9]+[.)][[:space:]]+)/, "", s)
+      }
+      sub(/^(\*\*)?\[阻塞\](\*\*)?((：|:))?(\*\*)?[[:space:]]*(\*\*)?/, "", s)
+      ls = tolower(s)
+
+      # Keep multi-byte UTF-8 punctuation out of [...] under LC_ALL=C.
+      kw = "(無阻塞問題|無阻塞項目|無阻塞項|無阻塞|無發現|無|none|n/a)"
+      if (ls ~ ("^" kw "(。|\\.)?(\\*\\*)?$")) return 1
+      if (ls ~ ("^" kw "(。|\\.)(\\*\\*)?[[:space:]]*[^[:space:]].*$")) return 1
+
+      if (ls ~ ("^" kw "[[:space:]]*(（|\\()")) {
+        rem = ls
+        sub(("^" kw "[[:space:]]*"), "", rem)
+        open_p = (substr(rem, 1, 1) == "(") ? "(" : "（"
+        close_p = (open_p == "(") ? ")" : "）"
+        if (substr(rem, 1, length(open_p)) == open_p) {
+          p = index(rem, close_p)
+          if (p > length(open_p) + 1) {
+            tail = substr(rem, p + length(close_p))
+            if (tail ~ /^((。|\.)?(\*\*)?)$/) return 1
+          }
+        }
+      }
+      return 0
+    }
+    function check_block_evidence(kind, line_no, base_ind, header, block) {
+      if (is_empty_blocking_placeholder(kind, line_no, base_ind, header, block, verdict)) return
       if (!has_path_evidence(block) && !has_cmd_evidence(block)) {
         printf "Error: audit blocking %s at line %d missing structured evidence (file:line/#L<n> or labeled command + exit code): %s\n", kind, line_no, header > "/dev/stderr"
         exit 1
@@ -291,7 +358,7 @@ check_audit_detail() {
             if (is_heading(lines[j]) || is_top_list(lines[j]) || is_blocking_list(lines[j]) || lines[j] ~ /^審計結論(：|:)/) break
             block = block "\n" lines[j]
           }
-          check_block_evidence("heading", i, lines[i], block)
+          check_block_evidence("heading", i, 0, lines[i], block)
         } else if (is_blocking_list(lines[i])) {
           base_ind = indent[i]
           block = lines[i]
@@ -317,7 +384,7 @@ check_audit_detail() {
             block = block "\n" lines[j]
             j++
           }
-          check_block_evidence("item", i, lines[i], block)
+          check_block_evidence("item", i, base_ind, lines[i], block)
         }
       }
     }
