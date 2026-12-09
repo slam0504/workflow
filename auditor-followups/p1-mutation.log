@@ -1,0 +1,10 @@
+== auditor cd removed
+[FAIL] claude auditor runs claude inside --workdir, not caller dir
+Selftest summary: PASS=173 FAIL=1
+== planner cd removed
+[FAIL] claude planner runs claude inside --workdir, not caller dir
+Selftest summary: PASS=173 FAIL=1
+== auditor empty check removed
+[FAIL] claude auditor fails on empty output (stderr missing: claude produced empty output)
+[FAIL] no partial audit output left
+Selftest summary: PASS=172 FAIL=2

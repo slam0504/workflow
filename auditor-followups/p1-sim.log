@@ -1,0 +1,116 @@
+S1 正常流程
+  PASS: 4.5 squash 成功
+  PASS: 4.5 squash commit 記錄 Reviewed-SHA
+  PASS: 4.5 squash commit 的父節點是原整合分支
+  PASS: 4.6 步驟 1 設定受測版本
+  PASS: 4.6 步驟 2 成功
+  PASS: 4.6 Validated-SHA 指向 squash commit
+  PASS: 4.6 驗證 commit 沒有變更
+  PASS: 4.6 已推送
+  PASS: 4.8 清理成功
+  PASS: 4.8 遠端階段分支已刪除
+  PASS: 4.8 worktree 已移除
+  PASS: 4.8 本機階段分支已刪除
+  PASS: 4.7 步驟 1a 成功
+  PASS: 4.7 步驟 1b 成功
+  PASS: 4.7 Main-Base 等於併入的 main
+  PASS: 4.7 步驟 2 核對通過
+  PASS: 4.7 步驟 3 合併並推送
+  PASS: main 的合併來源是 4.7 驗證紀錄 commit
+S2 審查後又推送 H2，4.5 應擋下
+  PASS: 4.5 不執行 squash
+  PASS: 整合分支未變且乾淨
+S3 squash 衝突
+  PASS: 4.5 squash 失敗
+  PASS: 確實是合併衝突（p1.txt 未合併）
+  PASS: git merge --abort 無效
+  PASS: git reset --merge 還原乾淨
+S4 驗證期間產生暫存變更
+  PASS: 4.6 步驟 2 不建立紀錄
+  PASS: HEAD 與遠端都未變
+S5 驗證指令失敗
+  PASS: 4.6 步驟 2 不建立紀錄
+  PASS: HEAD 與遠端都未變、工作目錄乾淨
+  PASS: 4.7 步驟 1a 後驗證失敗，1b 不建立紀錄
+  PASS: 沒有 Main-Base 紀錄被推送
+S6 步驟 1 時工作目錄不乾淨
+  PASS: 4.6 步驟 1 不設定受測版本
+  PASS: 4.6 步驟 2 不建立紀錄
+  PASS: HEAD 未變
+S7 本機 main 有額外 commit
+  PASS: 步驟 2 核對通過（遠端未變）
+  PASS: 步驟 3 不合併
+  PASS: 本機與遠端 main 都未變
+S8 驗證後遠端 main 更新
+  PASS: 步驟 2 核對不通過
+  PASS: 步驟 2 未設定 FINAL / MAIN_BASE
+  PASS: 步驟 3 不合併
+  PASS: 本機 main 未變
+S9 核對後、合併前遠端 main 更新（push 被拒絕）
+  PASS: 步驟 3 push 被拒絕
+  PASS: ORIG_HEAD 撤回本機合併
+S10 清理前已推送 H2
+  PASS: 4.8 不清理
+  PASS: 遠端分支仍為 H2、worktree 與本機分支仍在
+S11 核對通過後、刪除前才推送 H2（時間差）
+  PASS: 4.8 遠端刪除被拒絕
+  PASS: 遠端分支仍在且不是 H1
+  PASS: worktree 與本機分支仍在
+S12 遠端刪除後、本機刪除前本機分支被移動
+  PASS: 4.8 本機刪除被拒絕
+  PASS: 本機分支仍在（指向被移動後的位置）
+S13 在沒有本機階段分支的另一份 clone 清理
+  PASS: 4.8 清理成功
+  PASS: 4.8 遠端階段分支已刪除
+S14 只做 4.5、沒有 4.6 驗證紀錄
+  PASS: 4.8 不清理
+  PASS: 遠端分支、worktree 與本機分支都仍在
+S15 GitHub 式 squash（只有一個 squash commit）後同步、驗證、清理
+  PASS: 4.9 同步與核對通過
+  PASS: 4.6 驗證紀錄建立並推送
+  PASS: 4.8 清理成功
+S16 GitLab 式 squash（squash commit 加 merge commit）後同步、驗證、清理
+  PASS: 整合分支頂端是 merge commit
+  PASS: 4.9 同步與核對通過
+  PASS: 4.6 與 4.8 成功
+S17 平台用預設 squash 訊息（沒有 trailer）
+  PASS: 4.9 核對不通過
+  PASS: 接著執行 4.6 也不建立紀錄
+  PASS: 遠端整合分支未變、本機沒有驗證紀錄
+S18 平台合併時刪除了來源分支
+  PASS: 4.9 核對不通過
+  PASS: 4.6 不建立紀錄
+S19 平台尚未合併（排隊中，讀不到 PLATFORM_SHA）
+  PASS: 4.9 核對不通過
+  PASS: 4.6 不建立紀錄
+S20 平台以 merge commit 合併回 main
+  PASS: 4.7 合併結果核對通過
+S21 平台誤用 squash 合併回 main
+  PASS: 4.7 合併結果核對不通過
+S22 P0-1：驗證失敗或未追蹤檔干擾時，不得建立 chore(verify) commit（git stash -u 不可省 -u）
+  PASS: 未追蹤檔殘留（git stash 省 -u）時 4.6 步驟 1 擋下
+  PASS: 未追蹤檔干擾時 4.6 步驟 2 不建立 chore(verify)
+  PASS: HEAD 與遠端未變且無 Validated-SHA
+  PASS: git stash -u 清除未追蹤檔後 4.6 步驟 1 通過
+  PASS: 驗證失敗時 4.6 步驟 2 不建立 chore(verify)
+  PASS: 驗證失敗後 HEAD 與遠端仍未變且無 chore(verify)
+S23 契約變更 1 正向：合法 Skip-Review + Skip-Reviewed-SHA 通過 interpret-trailers 與 4.5／4.6／4.8
+  PASS: 合法 Skip-Review 訊息檔通過 git interpret-trailers --parse
+  PASS: 4.5 Skip-Review squash 成功並設定 MERGED_SHA
+  PASS: 4.5 squash commit 具 Skip-Review 與 Skip-Reviewed-SHA 且無 Reviewed-SHA
+  PASS: 4.6 整合驗證通過並建立 chore(verify)
+  PASS: 4.8 依 Skip-Reviewed-SHA 清理成功並移除階段分支與 worktree
+S24 契約變更 1 負向：空行拆斷 Skip-Review 或企圖偽造 Reviewed-SHA 時被擋下
+  PASS: 合法一般審查訊息檔通過 commit 前 interpret-trailers 核對
+  PASS: 一般審查路徑夾帶 Skip-Review 與 Skip-Reviewed-SHA 時核對擋下
+  PASS: 空行拆斷 Phase 與 Skip-Review 時 interpret-trailers 核對擋下
+  PASS: 空行拆斷 Skip-Review 與 Skip-Reviewed-SHA 時核對擋下
+  PASS: Skip-Review 夾帶偽造 Reviewed-SHA 時核對擋下
+  PASS: 免審路徑含兩行互相矛盾（含他階段）Skip-Review 時核對擋下
+  PASS: 免審路徑僅有他階段 Skip-Review 時核對擋下
+  PASS: 免審路徑 Skip-Review 理由為空時核對擋下
+  PASS: 偽造／過期 Reviewed-SHA（與遠端頂端不符）時 4.5 擋下
+  PASS: 整合分支缺少完整連續 Skip-Review trailer 時 4.8 拒絕清理
+  PASS: 4.8 擋下後遠端階段分支、worktree 與本機分支仍保留
+
+結果：90 過 0 敗，共 90 項（預期 90 項）
