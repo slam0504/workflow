@@ -57,6 +57,15 @@ jobs:
       - name: Check core doc size limits (--ci)
         run: bash workflow-qa/doc-size-gate.sh --ci
 
+      - name: Run bdd-acceptance unittest suite
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests
+          if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+            echo "::error::Working tree not clean after bdd-acceptance unittest"
+            git status --porcelain --untracked-files=all
+            exit 1
+          fi
+
   bash32-macos:
     name: macOS Bash 3.2 Compatibility
     runs-on: macos-latest
