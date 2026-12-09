@@ -1,6 +1,6 @@
-# Codex Auditor 反偷懶審計檢查清單
+# Auditor 反偷懶審計檢查清單
 
-Codex 執行 Milestone Audit 與 Final Success Audit 時，除了驗證功能是否符合規格，必須主動檢查下列常見 LLM 偷懶與假測試模式，並遵守舉證與雙層阻塞規範。
+Auditor 執行 Milestone Audit 與 Final Success Audit 時，除了驗證功能是否符合規格，必須主動檢查下列常見 LLM 偷懶與假測試模式，並遵守舉證與雙層阻塞規範。
 
 ## 1. 假測試、假綠燈與假紅（第一層硬阻塞）
 - [ ] **禁止篡改既有測試**：是否修改、刪除、skip（`xit` / `pytest.mark.skip` / `t.Skip`）既有測試來湊通過？
