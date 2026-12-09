@@ -20,25 +20,28 @@ _wf_resolve_self_dir() {
 REPO_ROOT=$(_wf_resolve_self_dir)
 COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
 INSTALLER_LIB="${REPO_ROOT}/lib/installer-lib.sh"
+I18N_LIB="${REPO_ROOT}/lib/i18n.sh"
 
 # shellcheck source=lib/workflow-common.sh
 source "$COMMON_LIB"
 # shellcheck source=lib/installer-lib.sh
 source "$INSTALLER_LIB"
+# shellcheck source=lib/i18n.sh
+source "$I18N_LIB"
 
 usage() {
-  printf 'Usage: %s [OPTIONS]\n' "$0"
+  wf_msgln uninstall.usage.header "$0"
   printf '\n'
-  printf 'Safely uninstall workflow skill symlinks pointing to this repository.\n'
-  printf 'Runs in preview (dry-run) mode by default until --yes is provided.\n'
+  wf_msgln uninstall.usage.desc1
+  wf_msgln uninstall.usage.desc2
   printf '\n'
-  printf 'Options:\n'
-  printf '  --home <dir>      Override home directory for config and skills\n'
-  printf '  --config <path>   Override roles.conf path\n'
-  printf '  --yes             Execute removal (without this flag, only previews actions)\n'
-  printf '  --purge-config    Also remove the validated roles.conf (requires --yes to execute)\n'
-  printf '  --dry-run         Preview planned actions without removing anything (default)\n'
-  printf '  -h, --help        Show this help message\n'
+  wf_msgln uninstall.usage.options_title
+  wf_msgln uninstall.usage.opt_home
+  wf_msgln uninstall.usage.opt_config
+  wf_msgln uninstall.usage.opt_yes
+  wf_msgln uninstall.usage.opt_purge_config
+  wf_msgln uninstall.usage.opt_dry_run
+  wf_msgln uninstall.usage.opt_help
 }
 
 _resolve_cfg_path() {

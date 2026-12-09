@@ -72,6 +72,9 @@ jobs:
       - name: Run reviewer adapter tests
         run: bash tests/test-reviewer-adapter.sh
 
+      - name: Run CLI i18n tests
+        run: bash tests/test-i18n.sh
+
       - name: Run teamwork-workflow entry tests
         run: bash teamwork-workflow/tests/test-entries.sh
 
@@ -81,9 +84,10 @@ jobs:
       - name: Check agent neutrality (--ci)
         run: bash workflow-qa/check-agent-neutrality.sh --ci
 
-      - name: Run bdd-acceptance unittest suite
+      - name: Run bdd-acceptance and CLI BDD unittest suites
         run: |
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*_bdd.py'
           if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
             echo "::error::Working tree not clean after bdd-acceptance unittest"
             git status --porcelain --untracked-files=all
@@ -156,6 +160,7 @@ jobs:
           run_and_scan "tests/test-installer.sh" /bin/bash tests/test-installer.sh
           run_and_scan "tests/test-uninstall.sh" /bin/bash tests/test-uninstall.sh
           run_and_scan "tests/test-reviewer-adapter.sh" /bin/bash tests/test-reviewer-adapter.sh
+          run_and_scan "tests/test-i18n.sh" /bin/bash tests/test-i18n.sh
           run_and_scan "teamwork-workflow/tests/test-entries.sh" /bin/bash teamwork-workflow/tests/test-entries.sh
           run_and_scan "workflow-qa/tests/test-agent-neutrality.sh" /bin/bash workflow-qa/tests/test-agent-neutrality.sh
           run_and_scan "workflow-qa/check-agent-neutrality.sh --ci" /bin/bash workflow-qa/check-agent-neutrality.sh --ci

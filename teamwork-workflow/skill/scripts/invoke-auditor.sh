@@ -21,6 +21,10 @@ SCRIPT_DIR=$(_wf_resolve_script_dir "${BASH_SOURCE[0]}")
 REPO_ROOT=$(cd -P "${SCRIPT_DIR}/../../.." && pwd)
 DISPATCH="${REPO_ROOT}/lib/wf-dispatch.sh"
 CHECK_ARTIFACTS="${SCRIPT_DIR}/check-artifacts.sh"
+I18N_LIB="${REPO_ROOT}/lib/i18n.sh"
+
+# shellcheck disable=SC1090
+source "$I18N_LIB"
 
 MODE=""
 MILESTONE=""
@@ -39,9 +43,27 @@ CONFIRM_SCOPE=""
 DRY_RUN=0
 
 usage() {
-  printf '%s\n' \
-    "Usage: invoke-auditor.sh --mode <milestone|final> --workdir <dir> --request <request.md> --milestones <milestones.md> --output <audit.md> [--milestone M1 --round 1] [--confirm-round --confirm-scope <diff-range-or-file>] [--checklist <audit-checklist.md>] [--model <model>] [--agent <id>] [--tier <tier>] [--config <path>] [--dry-run]" >&2
-  exit 1
+  wf_msgln auditor.usage.header
+  printf '\n'
+  wf_msgln auditor.usage.desc
+  printf '\n'
+  wf_msgln auditor.usage.options_title
+  wf_msgln auditor.usage.opt_mode
+  wf_msgln auditor.usage.opt_workdir
+  wf_msgln auditor.usage.opt_request
+  wf_msgln auditor.usage.opt_milestones
+  wf_msgln auditor.usage.opt_output
+  wf_msgln auditor.usage.opt_milestone
+  wf_msgln auditor.usage.opt_round
+  wf_msgln auditor.usage.opt_confirm_round
+  wf_msgln auditor.usage.opt_confirm_scope
+  wf_msgln auditor.usage.opt_checklist
+  wf_msgln auditor.usage.opt_model
+  wf_msgln auditor.usage.opt_agent
+  wf_msgln auditor.usage.opt_tier
+  wf_msgln auditor.usage.opt_config
+  wf_msgln auditor.usage.opt_dry_run
+  wf_msgln auditor.usage.opt_help
 }
 
 require_opt_val() {
@@ -131,19 +153,23 @@ while [ "$#" -gt 0 ]; do
       ;;
     -h|--help)
       usage
+      exit 0
       ;;
     *)
       printf 'Unknown option: %s\n' "$1" >&2
-      usage
+      usage >&2
+      exit 1
       ;;
   esac
 done
 
 if [ "$MODE" != "milestone" ] && [ "$MODE" != "final" ]; then
-  usage
+  usage >&2
+  exit 1
 fi
 if [ -z "$WORKDIR" ] || [ -z "$REQUEST" ] || [ -z "$MILESTONES" ] || [ -z "$OUTPUT" ]; then
-  usage
+  usage >&2
+  exit 1
 fi
 if [ "$MODE" = "milestone" ] && { [ -z "$MILESTONE" ] || [ -z "$ROUND" ]; }; then
   printf 'Error: --milestone and --round are required for --mode milestone\n' >&2

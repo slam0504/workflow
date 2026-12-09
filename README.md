@@ -9,8 +9,8 @@ AI 協作開發用的工作流程規範與 Agent 無關（Agent-Agnostic）安�
 | [`git-branch-workflow/`](git-branch-workflow/) | Git 分支與 commit 工作流：由 `host`（整合者）統籌、獨立 worktree 階段執行者平行開發、獨立唯讀 `reviewer` 審查，並以 git 作為跨 session 接手歷程 | v0.9.2，已支援中立 `invoke-reviewer.sh` 轉接 |
 | [`teamwork-workflow/`](teamwork-workflow/) | 跨 AI Agent 通用的多 Agent 自主協作工作流：`host` 總控編排、`planner` 唯讀規劃、`auditor` 獨立唯讀審計 | v0.2（Agent-Agnostic），已支援 `invoke-planner.sh` 與 `invoke-auditor.sh` |
 | [`bdd-acceptance/`](bdd-acceptance/) | BDD 規格驅動、案例指紋核准與自動化驗收追溯工作流：規格模板、核准與差異核對腳本 `ac_trace.py`、skill | v5 定稿，含 267 項 unittest、133 案例自我驗收與獨立 `reviewer` 審查流程 |
-| `install.sh` / `uninstall.sh` / [`lib/`](lib/) / [`agents.d/`](agents.d/) | 統一互動／非互動安裝器與安全卸載器、本機 `roles.conf` 管理、通用角色調度器 `wf-dispatch.sh` 與 Agent 註冊表 | 已啟用，相容 macOS `/bin/bash` 3.2 |
-| [`tests/`](tests/) | 共用設定庫、調度器、安裝／卸載與 `reviewer` 轉接測試，以及 Bash 3.2 靜默錯誤掃描包裝腳本 `scan-quiet.sh` | 已啟用 |
+| `install.sh` / `uninstall.sh` / [`lib/`](lib/) / [`locales/`](locales/) / [`agents.d/`](agents.d/) | 統一互動／非互動安裝器與安全卸載器、本機 `roles.conf` 管理、通用角色調度器 `wf-dispatch.sh`、CLI 多語系目錄與 Agent 註冊表 | 已啟用，相容 macOS `/bin/bash` 3.2 |
+| [`tests/`](tests/) | 共用設定庫、調度器、安裝／卸載、CLI i18n（`test-i18n.sh`、`test_cli_i18n_bdd.py`）與 `reviewer` 轉接測試，以及 Bash 3.2 靜默錯誤掃描包裝腳本 `scan-quiet.sh` | 已啟用 |
 | [`workflow-qa/`](workflow-qa/) | 跨工作流共用的品質門禁與自動化檢查（核心規範檔大小上限門禁 `doc-size-gate.sh`、Agent 中立性檢查 `check-agent-neutrality.sh`） | 已啟用 |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | 雙平台 CI（Ubuntu `bash -n`／`shellcheck`／shell 測試與 `bdd-acceptance` unittest＋乾淨工作目錄檢查，以及 macOS `/bin/bash` 3.2 相容＋quiet-error 驗證） | 已啟用 |
 
@@ -79,6 +79,16 @@ bash uninstall.sh --yes --purge-config
 | `WORKFLOW_CONFIG` | 覆寫 `roles.conf` 檔案路徑（預設 `${XDG_CONFIG_HOME:-$HOME/.config}/workflow/roles.conf`） | `--config` > `WORKFLOW_CONFIG` > `--home`／`WORKFLOW_HOME` |
 | `WORKFLOW_HOME` | 覆寫預設 home 目錄基準（影響預設 `roles.conf` 與 skills 目錄） | `--home` > `WORKFLOW_HOME` > `$HOME` |
 | `WORKFLOW_SKILLS_DIR_<AGENT>` | 依大寫 Agent ID 直接覆寫該 Agent 的 skills 目錄（例如將 `<AGENT>` 換成大寫 ID） | `WORKFLOW_SKILLS_DIR_<AGENT>` > `--home`／`WORKFLOW_HOME` |
+| `WORKFLOW_LANG` | 指定 CLI 顯示語系（如 `zh-TW`、`en`），優先覆寫系統環境變數 | `WORKFLOW_LANG` > `LC_ALL` > `LC_MESSAGES` > `LANG` |
+| `WORKFLOW_LOCALES_DIR` | 指定額外語系目錄（讀取 `<lang>.sh`） | `WORKFLOW_LOCALES_DIR` > 內建 `locales/` |
+
+### CLI 多語系（i18n）支援
+
+主要 CLI `--help`／用法說明（`install.sh`、`uninstall.sh`、`lib/wf-dispatch.sh`、`invoke-reviewer.sh`、`invoke-planner.sh`、`invoke-auditor.sh`、`check-agent-neutrality.sh`、`doc-size-gate.sh`）與 `install.sh` 互動導引皆支援依環境自動切換語言，同時保留 `[DRY-RUN]`、`ok`、`missing`、`with --yes` 等既有機器解析欄位。
+
+- **語言偵測優先序**：`WORKFLOW_LANG` > `LC_ALL` > `LC_MESSAGES` > `LANG` > 預設 `en`（`C`／`POSIX` 或無法辨識／不安全字串一律安全回退 `en`）。
+- **內建語系**：`zh-TW`（自動對應 `zh_TW`、`zh_HK`、`zh_MO`、`zh-Hant`、`zh` 等變體）與 `en`（fallback）。
+- **擴充新語系**：在 `locales/`（或 `WORKFLOW_LOCALES_DIR` 指定目錄）新增 `locales/<lang>.sh`，實作 `wf_locale_lookup_<safe_id>()`（將 `<lang>` 中的 `-` 轉為 `_`，依鍵名輸出翻譯文字並回傳 `0`，未知鍵回傳 `1`）；未翻譯鍵會自動回退 `en`。
 
 <!-- neutrality-allow:start -->
 ### 內建 Agent 與 3 / 2 / 1 Agent 預設分工表
@@ -221,8 +231,9 @@ bash install.sh --non-interactive --agents claude
 | 檔案 | 用途 |
 |---|---|
 | `lib/workflow-common.sh`、`lib/installer-lib.sh`、`lib/wf-dispatch.sh` | 設定檔讀寫驗證、Agent 註冊表載入、symlink 狀態判定與安全備份、通用角色唯讀調度與防自我審查護欄 |
+| `lib/i18n.sh`、`locales/*.sh` | CLI 多語系偵測、安全語系正規化、缺失鍵 `en` 回退與內建語系目錄（`en.sh`、`zh-TW.sh`） |
 | `tests/helpers.sh`、`tests/scan-quiet.sh` | 測試斷言與隔離 `$HOME` 工具、Bash 3.2 靜默錯誤掃描包裝腳本 |
-| `tests/test-config-lib.sh`、`tests/test-adapter.sh`、`tests/test-installer.sh`、`tests/test-uninstall.sh`、`tests/test-reviewer-adapter.sh` | 設定庫與 7 種分工組合、調度器與護欄、安裝／卸載與隔離 `$HOME` 哨兵保護、`reviewer` 轉接測試 |
+| `tests/test-config-lib.sh`、`tests/test-adapter.sh`、`tests/test-installer.sh`、`tests/test-uninstall.sh`、`tests/test-reviewer-adapter.sh`、`tests/test-i18n.sh`、`tests/test_cli_i18n_bdd.py` | 設定庫與 7 種分工組合、調度器與護欄、安裝／卸載與隔離 `$HOME` 哨兵保護、`reviewer` 轉接與 CLI 多語系測試 |
 | `workflow-qa/README.md` | 門禁用途、設定檔格式、`pre-commit` hook 安裝方式與驗證指令說明 |
 | `workflow-qa/doc-size-gate.sh`、`workflow-qa/doc-size-limits.conf`、`workflow-qa/tests/test-doc-size-gate.sh` | 核心規範檔大小上限門禁（支援 `--staged` 與 `--ci`）與隔離測試 |
 | `workflow-qa/check-agent-neutrality.sh`、`workflow-qa/neutrality-targets.conf`、`workflow-qa/neutrality-allowlist.conf`、`workflow-qa/tests/test-agent-neutrality.sh` | 核心文件 Agent 中立性檢查（支援 `--ci`、`--only` 與標記白名單）與測試套件 |
@@ -243,8 +254,10 @@ bash install.sh --non-interactive --agents claude
 /bin/bash tests/scan-quiet.sh /bin/bash tests/test-installer.sh
 /bin/bash tests/scan-quiet.sh /bin/bash tests/test-uninstall.sh
 /bin/bash tests/scan-quiet.sh /bin/bash tests/test-reviewer-adapter.sh
+/bin/bash tests/scan-quiet.sh /bin/bash tests/test-i18n.sh
 /bin/bash tests/scan-quiet.sh /bin/bash teamwork-workflow/tests/test-entries.sh
 /bin/bash tests/scan-quiet.sh /bin/bash teamwork-workflow/tests/selftest.sh
 /bin/bash tests/scan-quiet.sh /bin/bash git-branch-workflow/sim-v0.6.sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*_bdd.py'
 ```

@@ -19,16 +19,38 @@ _ir_script_dir() {
 SCRIPT_DIR=$(_ir_script_dir "${BASH_SOURCE[0]}")
 REPO_ROOT=$(cd -P "${SCRIPT_DIR}/../../.." && pwd)
 DISPATCH="${REPO_ROOT}/lib/wf-dispatch.sh"
+I18N_LIB="${REPO_ROOT}/lib/i18n.sh"
 
 if [ ! -x "$DISPATCH" ]; then
   printf 'Error: dispatcher not found or not executable: %s\n' "$DISPATCH" >&2
   exit 2
 fi
 
+# shellcheck disable=SC1090
+source "$I18N_LIB"
+
 usage() {
-  printf '%s\n' \
-    "Usage: invoke-reviewer.sh --workdir <dir> (--base-sha <sha> --review-sha <sha> | --diff-range <base..head>) --topic <topic> --phase <pN> --round <M> --output <review.md> [--handoff <handoff.md>] [--extra-instruction <text>] [--agent <id>] [--tier <high|default|fast|lite>] [--model <model>] [--config <path>] [--dry-run]" >&2
-  exit 1
+  wf_msgln reviewer.usage.header
+  printf '\n'
+  wf_msgln reviewer.usage.desc
+  printf '\n'
+  wf_msgln reviewer.usage.options_title
+  wf_msgln reviewer.usage.opt_workdir
+  wf_msgln reviewer.usage.opt_base_sha
+  wf_msgln reviewer.usage.opt_review_sha
+  wf_msgln reviewer.usage.opt_diff_range
+  wf_msgln reviewer.usage.opt_topic
+  wf_msgln reviewer.usage.opt_phase
+  wf_msgln reviewer.usage.opt_round
+  wf_msgln reviewer.usage.opt_output
+  wf_msgln reviewer.usage.opt_handoff
+  wf_msgln reviewer.usage.opt_extra_instruction
+  wf_msgln reviewer.usage.opt_agent
+  wf_msgln reviewer.usage.opt_tier
+  wf_msgln reviewer.usage.opt_model
+  wf_msgln reviewer.usage.opt_config
+  wf_msgln reviewer.usage.opt_dry_run
+  wf_msgln reviewer.usage.opt_help
 }
 
 require_opt_val() {
@@ -175,10 +197,12 @@ while [ "$#" -gt 0 ]; do
       ;;
     -h|--help)
       usage
+      exit 0
       ;;
     *)
       printf 'Error: unknown option: %s\n' "$1" >&2
-      usage
+      usage >&2
+      exit 1
       ;;
   esac
 done
@@ -215,7 +239,8 @@ if [ -n "$DIFF_RANGE" ]; then
 fi
 
 if [ -z "$WORKDIR" ] || [ -z "$BASE_SHA" ] || [ -z "$REVIEW_SHA" ] || [ -z "$TOPIC" ] || [ -z "$PHASE" ] || [ -z "$ROUND" ] || [ -z "$OUTPUT" ]; then
-  usage
+  usage >&2
+  exit 1
 fi
 
 if [ ! -d "$WORKDIR" ]; then
