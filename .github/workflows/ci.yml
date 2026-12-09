@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint-and-test-ubuntu:
+    name: Lint & Test (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Bash syntax check (all tracked .sh scripts)
+        run: |
+          scripts=()
+          while IFS= read -r -d '' script; do
+            scripts+=("$script")
+          done < <(git ls-files -z '*.sh')
+          if [ "${#scripts[@]}" -eq 0 ]; then
+            echo "::error::No tracked .sh files found"
+            exit 1
+          fi
+          fail=0
+          for script in "${scripts[@]}"; do
+            if ! bash -n "$script"; then
+              echo "::error file=${script}::bash -n syntax check failed"
+              fail=1
+            fi
+          done
+          exit "$fail"
+
+      - name: ShellCheck (warning level)
+        run: |
+          scripts=()
+          while IFS= read -r -d '' script; do
+            scripts+=("$script")
+          done < <(git ls-files -z '*.sh')
+          if [ "${#scripts[@]}" -eq 0 ]; then
+            echo "::error::No tracked .sh files found"
+            exit 1
+          fi
+          shellcheck -S warning "${scripts[@]}"
+
+      - name: Run teamwork-workflow selftest
+        run: bash teamwork-workflow/tests/selftest.sh
+
+      - name: Run git-branch-workflow simulation tests
+        run: bash git-branch-workflow/sim-v0.6.sh
+
+      - name: Run workflow-qa doc-size-gate tests
+        run: bash workflow-qa/tests/test-doc-size-gate.sh
+
+      - name: Check core doc size limits (--ci)
+        run: bash workflow-qa/doc-size-gate.sh --ci
+
+  bash32-macos:
+    name: macOS Bash 3.2 Compatibility
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify /bin/bash is version 3.2
+        run: |
+          bash_ver=$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"')
+          echo "/bin/bash version: ${bash_ver}"
+          /bin/bash --version
+          if [ "$bash_ver" != "3.2" ]; then
+            echo "ERROR: expected /bin/bash 3.2, got ${bash_ver}" >&2
+            exit 1
+          fi
+
+      - name: Run test suites under /bin/bash 3.2 and scan quiet-errors
+        run: |
+          quiet_pat='bad substitution|syntax error|unbound variable|command not found|invalid arithmetic operator'
+          log_dir=$(mktemp -d)
+          trap 'rm -rf "$log_dir"' EXIT
+
+          run_and_scan() {
+            local label="$1"
+            shift
+            local slug out_log err_log
+            slug=$(printf '%s' "$label" | tr ' /:' '___')
+            out_log="${log_dir}/${slug}.out"
+            err_log="${log_dir}/${slug}.err"
+
+            echo "=== Running: ${label} ==="
+            if ! "$@" > "$out_log" 2> "$err_log"; then
+              cat "$out_log"
+              cat "$err_log" >&2
+              echo "ERROR: ${label} failed" >&2
+              exit 1
+            fi
+
+            cat "$out_log"
+            if [ -s "$err_log" ]; then
+              cat "$err_log" >&2
+            fi
+
+            if grep -iE "$quiet_pat" "$err_log" >/dev/null 2>&1; then
+              echo "ERROR: detected bash 3.2 quiet-error in stderr of ${label}" >&2
+              grep -inE "$quiet_pat" "$err_log" >&2
+              exit 1
+            fi
+            if grep -vE '^(\[PASS\] |  PASS: )' "$out_log" | grep -iE "$quiet_pat" >/dev/null 2>&1; then
+              echo "ERROR: detected bash 3.2 quiet-error in stdout of ${label}" >&2
+              grep -vE '^(\[PASS\] |  PASS: )' "$out_log" | grep -inE "$quiet_pat" >&2
+              exit 1
+            fi
+          }
+
+          run_and_scan "teamwork-workflow/tests/selftest.sh" /bin/bash teamwork-workflow/tests/selftest.sh
+          run_and_scan "git-branch-workflow/sim-v0.6.sh" /bin/bash git-branch-workflow/sim-v0.6.sh
+          run_and_scan "workflow-qa/tests/test-doc-size-gate.sh" /bin/bash workflow-qa/tests/test-doc-size-gate.sh
+          run_and_scan "workflow-qa/doc-size-gate.sh --ci" /bin/bash workflow-qa/doc-size-gate.sh --ci
