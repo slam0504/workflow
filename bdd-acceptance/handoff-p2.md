@@ -120,3 +120,10 @@
 - Codex Final Success Audit（`$R/final-audit.md`）：AC-1–AC-8 全數符合、0 阻塞、結論「審計結論：通過」（同款 `check-artifacts.sh` 對 `**[阻塞] 無。**` 之誤判依使用者授權接受）。
 - 嚴格止於 4.7 步驟 3 之前：未合併或推送 `main`，未刪除階段／整合分支或 worktree，未安裝本機 symlink；待使用者確認併入 `main` 方案後再執行。
 - 併入 `main` 時順帶留意最終審計兩項 `[建議]`：(1) `README.md:73` 同步將「Task 11 待執行」改為已完成；(2) `workflow-bdd-p3` 為先前 session 結束前已移除（本輪接手前即已不存在，紅燈／受審 commit 仍保留於物件庫且追溯通過）。
+
+### 4.7 合併回 main 完成（2026-12-09）
+- 經使用者授權執行 4.7 步驟 1–3：
+  - 步驟 1a：於 `workflow-int-bdd` 併入 `origin/main`（`ffb74ba4023f665351d33231e6daa0b417cb732b`），解 `README.md` 衝突（併入 `bdd-acceptance` 並更新 Task 11 狀態），`git-branch-workflow/skill/SKILL.md` 無衝突自動合併，merge commit 為 `6769ec9256000dda57351373e8f4d657aa3a3479`。
+  - 步驟 1b：雙邊 9 項完整整合驗證全數通過（unittest 267/267 OK、`ac_trace --run` 全 133 案例 `$R/acceptance-run-main.md`、`sim-v0.6.sh` 90/90、`template-check.py` 51/51、`--verify-chain v1 v2`、`teamwork selftest` 150/150、`test-doc-size-gate` 19/19、`doc-size-gate --ci` 含 `gbw SKILL.md` 14036<=20000 bytes、全部 `.sh` `bash -n`），建立 `Main-Base` 驗證紀錄 `83c6e650c41af31156a8a9467644c86caec6deb9` 並推送 `origin/feat/bdd-acceptance`。
+  - 步驟 2–3：核對 `Main-Base` 與 `origin/main` 一致後，於 `main` 執行 `git merge --no-ff` 並推送 `origin/main`（`b6cd6a57e3e0aa2a0bce627df8181f6ca97e3f9b`）。
+- 尚未執行（待使用者確認）：4.8 清理遠端／本機階段與整合分支／worktree、安裝本機 `~/.claude/skills/bdd-acceptance` 與 `~/.agents/skills/bdd-acceptance` symlink、以及 4.8 後於 `main` 執行一次 `--regression`。
