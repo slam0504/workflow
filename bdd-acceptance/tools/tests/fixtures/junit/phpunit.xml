@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="Invoice Suite" tests="3" assertions="2" errors="0" failures="1" skipped="1" time="0.008500">
+    <testsuite name="Tests\InvoiceTest" file="/work/tests/InvoiceTest.php" tests="3" assertions="2" errors="0" failures="1" skipped="1" time="0.008500">
+      <testcase name="testINV_S01_1_pass" file="/work/tests/InvoiceTest.php" line="10" class="Tests\InvoiceTest" classname="Tests.InvoiceTest" assertions="1" time="0.004100"/>
+      <testcase name="testINV_S01_2_fail" file="/work/tests/InvoiceTest.php" line="15" class="Tests\InvoiceTest" classname="Tests.InvoiceTest" assertions="1" time="0.003900">
+        <failure type="PHPUnit\Framework\ExpectationFailedException">Tests\InvoiceTest::testINV_S01_2_fail
+Failed asserting that 2 matches expected 3.
+
+/work/tests/InvoiceTest.php:17</failure>
+      </testcase>
+      <testcase name="testINV_S01_3_skip" file="/work/tests/InvoiceTest.php" line="20" class="Tests\InvoiceTest" classname="Tests.InvoiceTest" assertions="0" time="0.000500">
+        <skipped/>
+      </testcase>
+    </testsuite>
+  </testsuite>
+</testsuites>

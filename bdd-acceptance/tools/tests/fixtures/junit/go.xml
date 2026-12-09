@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="3" failures="1" errors="0" time="0.629885">
+	<testsuite tests="3" failures="1" skipped="1" time="0.630000" name="example.com/inv" timestamp="2026-12-05T23:54:29+08:00">
+		<properties>
+			<property name="go.version" value="go1.27.4 darwin/arm64"></property>
+		</properties>
+		<testcase classname="example.com/inv" name="TestINV_S01_2_Fail" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestINV_S01_2_Fail&#xA;    inv_test.go:7: demo failure&#xA;--- FAIL: TestINV_S01_2_Fail (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="example.com/inv" name="TestINV_S01_3_Skip" time="0.000000">
+			<skipped message="=== RUN   TestINV_S01_3_Skip&#xA;    inv_test.go:9: AC-MISSING: demo token&#xA;--- SKIP: TestINV_S01_3_Skip (0.00s)&#xA;"></skipped>
+		</testcase>
+		<testcase classname="example.com/inv" name="TestINV_S01_1_Pass" time="0.000000"></testcase>
+	</testsuite>
+</testsuites>

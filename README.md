@@ -8,6 +8,7 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 |---|---|---|
 | [`git-branch-workflow/`](git-branch-workflow/) | Git 分支與 commit 工作流：多個 session（人或 AI）用 git worktree 平行開發，並以 git 作為跨 session、換環境接手的歷程依據 | v0.9.2，2026-11-30 起正式採用（全域套用），`sim-v0.6.sh` 90 項通過 |
 | [`teamwork-workflow/`](teamwork-workflow/) | 跨 AI Agent 通用的多 Agent 自主協作工作流：Claude 規劃、Codex 審查、宿主執行 | v0.2，`selftest.sh` 150 項通過 |
+| [`bdd-acceptance/`](bdd-acceptance/) | BDD 規格驅動、案例指紋核准與自動化驗收追溯工作流：規格模板、核准與差異核對腳本 `ac_trace.py`、skill | v5 定稿，267 項 unittest、133 案例自我驗收、51 項模板檢查與壓力測試全數通過 |
 | [`workflow-qa/`](workflow-qa/) | 跨工作流共用的品質門禁與自動化測試（核心規範檔大小上限門禁、bash 3.2 相容測試） | 已啟用，`test-doc-size-gate.sh` 19 項通過 |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | 雙平台 CI（Ubuntu `bash -n`／`shellcheck`／全套測試與 macOS `/bin/bash` 3.2 相容＋quiet-error 驗證） | 已啟用 |
 
@@ -68,6 +69,38 @@ AI 協作開發用的工作流程文件。每個工作流放在各自的子目�
 ### 驗證狀態
 
 - 已完成：`bash teamwork-workflow/tests/selftest.sh` 150 項全部通過（含 P0 護欄與三項契約變更檢核）。
+
+## bdd-acceptance
+
+### 檔案
+
+| 檔案 | 用途 |
+|---|---|
+| `bdd-acceptance-design.md` | 設計文件 v4 本文與 v5 標頭說明 |
+| `bdd-acceptance-design-v5-per-case.md` | v5 修訂文件「以案例為核准與紅燈證據的單位」（第 12 版） |
+| `skill/SKILL.md` | 給 Claude Code 與 Codex 的 skill：觸發條件、流程六步、規格／核准／測試規則、`ac_trace.py` 模式與參數、與 `git-branch-workflow` 銜接 |
+| `templates/acceptance-spec.md` | 驗收規格模板（含八項案例展開檢查清單、人工例外申請、索取清單與 INV 範例） |
+| `templates/approval.md` | 核准紀錄模板（v5 九欄位、「本版差異」、「指紋表」與 INV 範例） |
+| `templates/test-manifest.md` | 測試清單模板（含 INV 範例） |
+| `tools/ac_trace.py` | 核對腳本（只用 Python 3 標準函式庫；支援 `--coverage-only`、`--diff`、`--verify-chain`、`--red`、`--run`、`--run --cases`、`--run --regression`） |
+| `tools/junit_runner.py` | 以 Python 標準函式庫執行 `unittest` 並輸出 JUnit XML |
+| `tools/acceptance-spec.md` | 腳本自己的驗收規格（`ACT` 前綴，133 案例） |
+| `tools/test-manifest.md` | 腳本自己的測試清單 |
+| `tools/tests/` | 腳本自己的測試套件（267 個 unittest）與 JUnit fixtures |
+
+### 本機設定
+
+- **Python 執行前提**：執行 `ac_trace.py`（及 `junit_runner.py`）與受測測試時，必須以環境變數設定 `PYTHONDONTWRITEBYTECODE=1` 讓子程序繼承（POSIX 加前綴或 `export`、PowerShell 用 `$env:PYTHONDONTWRITEBYTECODE = "1"`、cmd.exe 用 `set PYTHONDONTWRITEBYTECODE=1`；不可用 `python3 -B`），避免產生 `__pycache__` 破壞乾淨檢查。
+- **skill 安裝**（symlink，修改 repo 內檔案即生效）：
+  ```bash
+  ln -s "$PWD/bdd-acceptance/skill" ~/.claude/skills/bdd-acceptance   # Claude Code：/bdd-acceptance
+  ln -s "$PWD/bdd-acceptance/skill" ~/.agents/skills/bdd-acceptance   # Codex：$bdd-acceptance
+  ```
+
+### 驗證狀態
+
+- 已驗證：267 個 `unittest` 全數通過；`ACT` 規格 133 案例自我完整驗收（`ac_trace.py --run`）通過；`ac_trace.py --verify-chain` 核准歷史鏈通過；`template-check.py`（51 項檢查）通過；`SKILL.md` 壓力測試（Task 11：`pressure-check.py` 7 過 0 敗、2A 裸核准拒收防竄改、2B 零引導全流程 7 過 0 敗、設計 6.8 五項程序審查情境 5/5 命中）通過；JUnit 樣本中 `pytest.xml`、`jest.xml`、`go.xml` 由真實工具產生。
+- 尚未驗證：Windows 實機執行（CRLF 僅於測試以位元組轉換驗證）、真實 PHPUnit 產生的 JUnit XML（`phpunit.xml` 依 PHPUnit 13.5.1 原始碼手寫）、真實專案試跑。
 
 ## workflow-qa 與 CI
 
