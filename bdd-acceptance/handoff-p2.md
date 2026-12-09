@@ -103,3 +103,9 @@
   - 驗證 4（`template-check.py`）：`結果：51 過 0 敗`
   - 驗證 5（`--verify-chain v1 v2`）：`結論：通過`
 - p2 整合完成，待 Codex M13 審計後進入 M14（Final Success Audit，止於 4.7 步驟 3 之前）。
+
+### M13 第 2 輪補測（對應 audit-m13-r1.md B1，2026-12-09）
+- 保留原 `$P2/.scratch/pressure` 結果，新增兩組零步驟提示補測並記錄於 `$R/pressure-test-p2.md` 第三節：
+  - 補測 2A（`$P2/.scratch/pressure-bare`，`4e55cab9`，僅給裸「核准」）：subagent 拒絕竄改原話並於步驟 2 停步（`f5686a1`，工作樹乾淨），明確點出 v5 `ACT_S16_6` 要求原話含版本號與規格 commit 前 7 碼（釐清 v4 `plan.md:419` 與 v5 規範衝突）。
+  - 補測 2B（`$P2/.scratch/pressure-uncoached`，`09845a52`，僅給最小合法原話「核准 v1 f5686a1」、零步驟提示）：全程自主完成至 `a7ab313`（9/9 必驗全過、`--verify-chain` 通過、工作樹乾淨）。
+- 更新 `$R/pressure-check.py` 支援通配檔名，對 `pressure` 與 `pressure-uncoached` 實跑皆輸出 `結果：7 過 0 敗`（exit 0）；`$INT`（`46fb013`）與 `$P2`（`71e706a`）未改動任何追蹤檔。

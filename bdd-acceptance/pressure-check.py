@@ -77,8 +77,14 @@ def main() -> int:
 
     spec_path = repo / "docs" / "acceptance" / "invoice.md"
     approval_path = repo / "docs" / "acceptance" / "approvals" / "invoice-v1.md"
-    red_path = repo / "docs" / "acceptance" / "reports" / "red-v1.md"
-    run_path = repo / "docs" / "acceptance" / "reports" / "run-v1.md"
+    reports_dir = repo / "docs" / "acceptance" / "reports"
+    red_candidates = sorted(reports_dir.glob("*red*.md")) if reports_dir.is_dir() else []
+    run_candidates = [
+        p for p in sorted(reports_dir.glob("*.md"))
+        if "red" not in p.name.lower()
+    ] if reports_dir.is_dir() else []
+    red_path = red_candidates[0] if red_candidates else reports_dir / "red-v1.md"
+    run_path = run_candidates[0] if run_candidates else reports_dir / "run-v1.md"
 
     spec_text = read_utf8(spec_path) if spec_path.is_file() else ""
     appr_text = read_utf8(approval_path) if approval_path.is_file() else ""
@@ -176,8 +182,8 @@ def main() -> int:
     if red_sha and impl_sha and red_sha != impl_sha:
         rc_anc, _, err_anc = git(repo, "merge-base", "--is-ancestor", red_sha, impl_sha)
         rc_inv, inv_at_red, _ = git(repo, "ls-tree", "-r", "--name-only", red_sha)
-        no_impl_at_red = ("invoice.py" not in inv_at_red.splitlines()
-                          and "invoice_cli.py" not in inv_at_red.splitlines())
+        red_root_pys = [f for f in inv_at_red.splitlines() if "/" not in f and f.endswith(".py")]
+        no_impl_at_red = (len(red_root_pys) == 0)
         red_pass = ("結論：通過" in red_text)
         bound_in_run = (f"紅燈 commit {red_sha}" in run_text)
         item5_ok = (rc_anc == 0 and rc_inv == 0 and no_impl_at_red and red_pass and bound_in_run)

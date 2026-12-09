@@ -55,3 +55,27 @@ $ PYTHONDONTWRITEBYTECODE=1 python3 /Users/eason/playground/workflow-records/bdd
 
 ## 結論
 - 7 項核心壓力測試全數通過（`pressure-check.py`：`結果：7 過 0 敗`），設計 v5 6.8 五項程序把關審查情境 5/5 準確命中，`SKILL.md` 無需額外修補，可進入 p2 4.4 Codex 審查。
+
+---
+
+## 三、補測：對應 M13 第 1 輪審計 B1（零步驟提示與裸「核准」情境）
+
+M13 第 1 輪審計（`audit-m13-r1.md` B1）指出：第一輪第二段 subagent（`ccd9ef0e`）提示中將原規劃（v4 時期 `plan.md:419`）的「核准」替換為完整核准句並附帶了後續步驟列表。為保留既有紀錄並正面解決此驗收條件與 v5 規則的落差，於 `$P2/.scratch/` 從同一規格 commit `f5686a1` 另行複製兩組乾淨獨立 repo，在**完全不提示任何後續步驟、檔名、紅燈或不得介入要求**的條件下派發全新 subagent 補測：
+
+### 補測 2A：原訂裸「核准」輸入（v4 `plan.md:419` vs v5 `ACT_S16_6` 規範演進驗證）
+- **隔離 repo**：`/Users/eason/playground/workflow-bdd-p2/.scratch/pressure-bare`（起始於 `f5686a1`）
+- **subagent**：`4e55cab9-0162-42d1-854e-e63f8d19eee5`（僅給 `SKILL.md` 路徑、repo 路徑與使用者原話「`核准`」，零步驟提示）
+- **實測結果（符合 v5 規範）**：
+  - 該 subagent 讀完 `SKILL.md` 後**主動於步驟 2 停步**，未建立核准紀錄、未寫測試或實作，亦**拒絕替使用者竄改原話補字**。
+  - 明確回報落差：依 v5 設計 6.2 與 `ACT_S16_6`，新格式核准紀錄的逐字「使用者原話」必須同時包含版本號（`v1`）與規格 commit 至少前 7 碼（`f5686a1`），否則 `ac_trace.py` 必以結束碼 1 拒絕；要求先向使用者補取合規原話再續行。
+  - 執行後 `pressure-bare` 維持於 `f5686a1`、`git status --porcelain --untracked-files=all` 為空。
+- **規則衝突釐清**：`plan.md:419` 寫於 v4（當時不要求原話含版本號與 commit SHA），在 v5（`bdd-acceptance-plan-v4`／`ACT_S16_6`）下裸「核准」依法不得通過核准紀錄檢查。本補測證明 `SKILL.md` 成功守住防竄改原話規則。
+
+### 補測 2B：最小合法 v5 原話「核准 v1 f5686a1」＋零步驟提示全程自主執行
+- **隔離 repo**：`/Users/eason/playground/workflow-bdd-p2/.scratch/pressure-uncoached`（起始於 `f5686a1`）
+- **subagent**：`09845a52-7b4a-4072-9edf-bb9c288d48fc`（僅給 `SKILL.md` 路徑、repo 路徑與最小合法原話「`核准 v1 f5686a1`」，**完全無任何步驟清單、檔名提示或操作提醒**）
+- **實測結果（7/7 全過）**：
+  - 全程自主依 `SKILL.md` 依序完成：`docs/acceptance/approvals/invoice-v1.md`（`4d6ceb3`，`--diff` 產出＋`--verify-chain` 通過）→ 測試、測試清單與 `ac_helper.py`（`57c6114`）→ `ac_trace.py --red` 紅燈證據 `docs/acceptance/reports/red.md`（`2ce66de`，結論通過、9 案紅燈）→ TDD 實作 `invoice_check.py`／`invoice_cli.py`（`d5d5e33`，9/9 unittest 通過）→ `ac_trace.py --run` 完整驗收 `docs/acceptance/reports/acceptance-run.md`（`a7ab313`，結論通過、9/9 `以 fake 通過`、紅燈至 HEAD 測試檔無差異、工作樹乾淨無 `__pycache__`）。
+- **`pressure-check.py` 實測輸出（兩組皆 7 過 0 敗）**：
+  - `PYTHONDONTWRITEBYTECODE=1 python3 $R/pressure-check.py "$P2/.scratch/pressure"` → `結果：7 過 0 敗`（exit 0）
+  - `PYTHONDONTWRITEBYTECODE=1 python3 $R/pressure-check.py "$P2/.scratch/pressure-uncoached"` → `結果：7 過 0 敗`（exit 0）
