@@ -87,3 +87,8 @@
   - `template-check.py`：`結果：51 過 0 敗`（結束碼 0）。
   - `git status --porcelain --untracked-files=all` 為空，`M12_ACCEPTANCE_EXIT=0`。
   - 詳細輸出：`/Users/eason/.gemini/antigravity-cli/brain/d41d76ff-2a3d-4bb4-b189-532992e48337/scratch/teamwork-bdd-acceptance/m12-r2-builder-log.txt`。
+
+### M13（Task 11 壓力測試，2026-12-09）
+- 於 `$P2/.scratch/pressure/` 完成兩段乾淨 subagent 端到端壓力測試（`d6eeb54a` 停於規格 commit `f5686a1` 與 `--diff` 後待核准；`ccd9ef0e` 獲原話後完成 `invoice-v1.md`、`red-v1.md`、`run-v1.md` 至 `2078faf`，9/9 必驗全過）與設計 6.8 五項程序審查情境測試（`9d441151`，5/5 命中）。
+- 自動化檢核腳本：`$R/pressure-check.py` 執行 `PYTHONDONTWRITEBYTECODE=1 python3 $R/pressure-check.py "$P2/.scratch/pressure"` 輸出 `結果：7 過 0 敗`（exit 0）；報告存 `$R/pressure-test-p2.md`。
+- `$P2` 受審 SHA 維持 `71e706ab639fe4587d2f8157560801566bfb9256`（工作樹乾淨），準備送 Codex 4.4 審查（`$R/review-p2-r1.md`）。
