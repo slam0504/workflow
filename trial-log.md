@@ -29,3 +29,5 @@
 
 - 2026-12-09｜整合者（Claude 主 session）＋ Claude 唯讀審查者｜草案 4.1／4.2／4.7｜topic `auditor-followups`（以 `feat/claude-only-audit` 擔任草案中 `main` 的角色，合併結果 `10d4c8a` 已推送）：① 規劃書 commit 打 tag 後才 `git pull --rebase`，遠端剛好有其他 topic 的新紀錄，rebase 讓 commit 變成 `c8263b1`，但已推送的 tag 仍指向 `20ebb94`；確認兩者 plan.md 相同後把 tag 改指 `c8263b1` 並 force push 這個 tag，建議先 pull、commit、推送成功後再打 plan tag。② 4.7 步驟 1 以 `source <(sed ...)` 載入驗證函式失敗（`verify: command not found`），核對在建立驗證紀錄前停止、未留下 commit；改成把函式寫成檔案再 `source`，重跑通過（`9155268`）。p1 worktree 不需安裝相依套件，建立即可使用。
 | 2026-12-09 | 整合者 | 4.3/4.6 | 本機沙盒限制寫入 workspace 外鄰近目錄與預設 /var/folders TMPDIR | 階段 worktree 改放 /tmp/workflow-p<N> 讓 subagent 免授權跑測，sim-v0.6.sh 傳 TMPDIR=/tmp，均順利通過且 CI 雙平台全綠 |
+
+- **2026-12-09 | 整合者 | 草案 4.6／5.1 與 bdd-acceptance 銜接**：階段分支 `feat/cli-i18n-p1-impl` 的紅燈 commit `93a612a` 漏寫 5.1 `Phase: cli-i18n-p1` trailer，在階段分支上 `--run` 通過，但於 4.6 squash 後遭 `ac_trace.py` 拒絕跨 squash 追溯（符合預期設計）。未改寫／force-push 舊分支，已改從 `cli-i18n-base-v1` 建立 `feat/cli-i18n-p1-impl-v2` 補齊 `Phase:` trailer、重留紅燈證據 `red-p1-v2.md` 並重新送審。
