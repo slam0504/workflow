@@ -23,8 +23,8 @@ expect_fail() { if eval "$2" >/dev/null 2>&1; then bad "$1（不應成功）"; e
 cdx() { cd "$1" || die "cd $1"; }
 
 setup() {
-  cd / && rm -rf "$W"/* && cdx "$W"
-  run git init -q --bare remote.git
+  cd / && rm -rf "${W:?}"/* && cdx "$W"
+  run git init -q -b main --bare remote.git
   run git clone -q "$W/remote.git" "$W/int"; cdx "$W/int"
   run git config user.email t@t; run git config user.name t
   run git switch -qc main; echo base > app.txt; run git add app.txt; run git commit -qm init; run git push -q -u origin main
@@ -84,7 +84,7 @@ doc47_1a() {
     && git merge --no-edit "$MAIN_BASE" \
     && test -z "$(git status --porcelain)" \
     && VERIFY_SHA=$(git rev-parse HEAD) \
-    && echo "OK：受測版本 $VERIFY_SHA，main 基準 $MAIN_BASE"
+    && echo "OK：受測版本 ${VERIFY_SHA}，main 基準 $MAIN_BASE"
 }
 doc47_1b() {
   test -n "${VERIFY_SHA:-}" && test -n "${MAIN_BASE:-}" \
@@ -536,6 +536,9 @@ q doc46_1 || die doc46_1_malformed
 q doc46_2 || die doc46_2_malformed
 expect_fail "整合分支缺少完整連續 Skip-Review trailer 時 4.8 拒絕清理" 'doc48'
 assert "4.8 擋下後遠端階段分支、worktree 與本機分支仍保留" 'test "$(remote_sha feat/T-p1-x)" = "$H1" && test -d "$W/wt-p1" && git rev-parse -q --verify refs/heads/feat/T-p1-x'
+
+# M, H2, SQ, R 只在單引號 assert 字串內透過 eval 參照，顯式引用避免 SC2034 誤報
+: "${M:-}" "${H2:-}" "${SQ:-}" "${R:-}"
 
 echo
 TOTAL=$((PASS+FAIL))
