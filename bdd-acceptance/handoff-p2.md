@@ -61,3 +61,17 @@
   - `unittest discover bdd-acceptance/tools/tests`：267 tests `OK`（結束碼 0）。
   - `! grep -q '規格雜湊不符' $R/template-check.py`、`git diff --name-only origin/feat/bdd-acceptance...HEAD` 僅含 `bdd-acceptance/templates/*`、`git status --porcelain --untracked-files=all` 為空，整條 M11 驗收指令結束碼 `0`。
   - 詳細輸出：`m11-builder-log.txt`。
+
+
+### M12 完成（p2 Task 10：`SKILL.md`、README、`git-branch-workflow` 單行指向）
+- **受測分支與 SHA**：`feat/bdd-acceptance-p2-skill`，HEAD 與 `origin/feat/bdd-acceptance-p2-skill` 均為 `7e8f5af46a9c1d638c2598620f3f70416ed5086c`（commit：`docs: bdd-acceptance skill 本體`，trailers：`Refs: bdd-acceptance-plan-v4`、`Phase: bdd-acceptance-p2`）。
+- **新增／修改檔案**：
+  - 新建 `bdd-acceptance/skill/SKILL.md`（frontmatter `name: bdd-acceptance` 與觸發條件 `description`，涵蓋適用與省略、`PYTHONDONTWRITEBYTECODE=1` 前提含 POSIX/PowerShell/cmd.exe 寫法、流程六步、規格寫法與四項正規化封閉清單／ID 規則、核准紀錄九欄位與 `--verify-chain` 時機、四語言測試命名與 `data-sources.jsonl` helper 範例、`ac_trace.py` 五種模式與結束碼 `0`/`1`/`2`/`3` 及規格檔檢查不符行為、報告五段閱讀方式、與 `git-branch-workflow` 銜接含 4.4 七項＋v5 6.8 六項審查項目、紅燈特殊情況與 `--regression` 限制）。
+  - 修改 `git-branch-workflow/skill/SKILL.md`（於第 1 節表格後嚴格新增 1 行：`會改變行為的修改，規格、測試與驗收依 \`bdd-acceptance\` skill。`；`numstat` = `1+0`）。
+  - 修改 `README.md`（目錄表新增 `bdd-acceptance/` 一列，並新增 `## bdd-acceptance` 檔案表、symlink 安裝與 `PYTHONDONTWRITEBYTECODE=1` 前提、已驗證／未驗證狀態）。
+- **驗收結果**：
+  - `template-check.py`：`結果：51 過 0 敗`（結束碼 0）。
+  - `git diff origin/feat/bdd-acceptance...HEAD --numstat -- git-branch-workflow/skill/SKILL.md` = `1+0`。
+  - `git diff --name-only origin/feat/bdd-acceptance...HEAD` 僅含 `README.md`、`bdd-acceptance/skill/SKILL.md`、`bdd-acceptance/templates/*`、`git-branch-workflow/skill/SKILL.md`。
+  - `git status --porcelain --untracked-files=all` 為空，`M12_ACCEPTANCE_EXIT=0`。
+  - 詳細輸出：`/Users/eason/.gemini/antigravity-cli/brain/d41d76ff-2a3d-4bb4-b189-532992e48337/scratch/teamwork-bdd-acceptance/m12-builder-log.txt`。
