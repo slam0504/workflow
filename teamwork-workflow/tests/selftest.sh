@@ -269,6 +269,26 @@ cat > "$RUN_DIR/milestones-bad.md" <<'EOF'
 EOF
 assert_fail "milestones.md without ### M1: fails" bash "$SCRIPTS_DIR/check-artifacts.sh" milestones "$RUN_DIR/milestones-bad.md"
 
+cat > "$RUN_DIR/milestones-comma-sep.md" <<'EOF'
+# Milestones: comma-separator
+
+## 規劃總覽
+Demo
+
+## 介面契約與共用規範
+Demo
+
+## 里程碑清單
+
+### M1: Comma
+- **目標**，Build core
+- **自動化驗收指令**，`echo ok`
+
+## 平行工作軌與風險控管
+Demo
+EOF
+assert_fail "milestones.md using fullwidth comma instead of colon fails under LC_ALL=C" env LC_ALL=C bash "$SCRIPTS_DIR/check-artifacts.sh" milestones "$RUN_DIR/milestones-comma-sep.md"
+
 # 5. handover.md validation (valid & invalid)
 cat > "$RUN_DIR/handover.md" <<'EOF'
 # Handover: Gen 1 -> 2
@@ -699,6 +719,16 @@ cat > "$RUN_DIR/skip-note-path.md" <<'EOF'
 - exit 0
 EOF
 assert_fail "skip record hiding another path in trailing note fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-note-path.md"
+
+UTF8_LOCALE="$(locale -a 2>/dev/null | grep -iEm1 '^en_US\.utf-?8$' || true)"
+if [[ -z "$UTF8_LOCALE" ]]; then
+  UTF8_LOCALE="$(locale -a 2>/dev/null | grep -iEm1 '^C\.utf-?8$' || true)"
+fi
+if [[ -n "$UTF8_LOCALE" ]]; then
+  assert_ok "skip record passes under UTF-8 locale ($UTF8_LOCALE)" env LC_ALL="$UTF8_LOCALE" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-ok.md"
+else
+  assert_ok "skip record passes under fallback C locale (UTF-8 locale unavailable)" env LC_ALL=C bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-ok.md"
+fi
 
 # 7. Claude planner dry-run checks
 PLANNER_OUT="$(bash "$SCRIPTS_DIR/invoke-claude-planner.sh" \

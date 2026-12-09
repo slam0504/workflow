@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# 避免 macOS BSD awk 在 UTF-8 locale 下因 strcoll() 將不同中文標題判為相等，並確保 length()/index()/substr() 位移一致
+export LC_ALL=C
+
 if [[ $# -ne 2 ]]; then
   echo "Usage: $0 <request|milestones|handover|audit|review-pack|skip> <file-path>" >&2
   exit 1
@@ -96,28 +99,28 @@ check_milestones_detail() {
       next
     }
     in_m {
-      if ($0 ~ /^[[:space:]]*-[[:space:]]*\*\*目標\*\*[：:]/) {
+      if ($0 ~ /^[[:space:]]*-[[:space:]]*\*\*目標\*\*(：|:)/) {
         in_subtask = 0
         val = $0
-        sub(/^[[:space:]]*-[[:space:]]*\*\*目標\*\*[：:][[:space:]]*/, "", val)
+        sub(/^[[:space:]]*-[[:space:]]*\*\*目標\*\*(：|:)[[:space:]]*/, "", val)
         if (length(val) > 0) has_goal = 1
         next
       }
-      if ($0 ~ /^[[:space:]]*-[[:space:]]*\*\*自動化驗收指令\*\*[：:]/) {
+      if ($0 ~ /^[[:space:]]*-[[:space:]]*\*\*自動化驗收指令\*\*(：|:)/) {
         in_subtask = 0
         val = $0
-        sub(/^[[:space:]]*-[[:space:]]*\*\*自動化驗收指令\*\*[：:][[:space:]]*/, "", val)
+        sub(/^[[:space:]]*-[[:space:]]*\*\*自動化驗收指令\*\*(：|:)[[:space:]]*/, "", val)
         if (length(val) > 0) has_verify = 1
         next
       }
-      if ($0 ~ /^[[:space:]]*-[[:space:]]*\*\*子任務\*\*[：:]/) {
+      if ($0 ~ /^[[:space:]]*-[[:space:]]*\*\*子任務\*\*(：|:)/) {
         in_subtask = 1
         val = $0
-        sub(/^[[:space:]]*-[[:space:]]*\*\*子任務\*\*[：:][[:space:]]*/, "", val)
+        sub(/^[[:space:]]*-[[:space:]]*\*\*子任務\*\*(：|:)[[:space:]]*/, "", val)
         if (length(val) > 0) has_subtasks = 1
         next
       }
-      if ($0 ~ /^[[:space:]]*-[[:space:]]*\*\*[^*]+\*\*[：:]/) {
+      if ($0 ~ /^[[:space:]]*-[[:space:]]*\*\*[^*]+\*\*(：|:)/) {
         in_subtask = 0
         next
       }
@@ -209,7 +212,7 @@ check_audit_detail() {
       while ((i1 = index(rest, "`")) > 0) {
         out_seg = substr(rest, 1, i1 - 1)
         outside = outside " " out_seg
-        if (out_seg ~ /(證據|命令|實測)(\*\*)?([：:])/) {
+        if (out_seg ~ /(證據|命令|實測)(\*\*)?(：|:)/) {
           saw_marker = 1
         }
         rest = substr(rest, i1 + 1)
@@ -285,7 +288,7 @@ check_audit_detail() {
           block = lines[i]
           for (j = i + 1; j <= n; j++) {
             if (is_fence[j]) continue
-            if (is_heading(lines[j]) || is_top_list(lines[j]) || is_blocking_list(lines[j]) || lines[j] ~ /^審計結論[：:]/) break
+            if (is_heading(lines[j]) || is_top_list(lines[j]) || is_blocking_list(lines[j]) || lines[j] ~ /^審計結論(：|:)/) break
             block = block "\n" lines[j]
           }
           check_block_evidence("heading", i, lines[i], block)
@@ -299,12 +302,12 @@ check_audit_detail() {
               j++
               continue
             }
-            if (is_heading(lines[j]) || lines[j] ~ /^審計結論[：:]/) break
+            if (is_heading(lines[j]) || lines[j] ~ /^審計結論(：|:)/) break
             if (is_blocking_heading(lines[j]) || is_blocking_list(lines[j])) break
             if (is_blank[j]) {
               k = j + 1
               while (k <= n && (is_blank[k] || (is_fence[k] && indent[k] > base_ind))) k++
-              if (k <= n && !is_fence[k] && indent[k] > base_ind && !is_heading(lines[k]) && !is_blocking_list(lines[k]) && lines[k] !~ /^審計結論[：:]/) {
+              if (k <= n && !is_fence[k] && indent[k] > base_ind && !is_heading(lines[k]) && !is_blocking_list(lines[k]) && lines[k] !~ /^審計結論(：|:)/) {
                 j++
                 continue
               }

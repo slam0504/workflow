@@ -9,15 +9,15 @@ bad() { echo "  FAIL: $1"; fail=$((fail+1)); }
 q() { "$@" >/dev/null 2>&1; }
 
 setup() {
-  rm -rf "$W"/*; cd "$W"
-  git init -q --bare remote.git
-  git clone -q remote.git int 2>/dev/null; cd int
+  rm -rf "${W:?}"/*; cd "$W" || exit 1
+  git init -q -b main --bare remote.git
+  git clone -q remote.git int 2>/dev/null; cd int || exit 1
   git config user.email t@t; git config user.name t
   git switch -qc main; echo base > app.txt; git add app.txt; git commit -qm init; git push -q -u origin main
   git switch -qc feat/T; echo contract > contract.txt; git add contract.txt; git commit -qm contract
   git tag T-base-v1; git push -q -u origin feat/T T-base-v1
   git worktree add -q -b feat/T-p1-x ../wt-p1 T-base-v1
-  ( cd ../wt-p1; echo p1 > p1.txt; git add p1.txt; git commit -qm "feat: p1" --trailer "Phase: T-p1"; git push -q -u origin feat/T-p1-x )
+  ( cd ../wt-p1 || exit 1; echo p1 > p1.txt; git add p1.txt; git commit -qm "feat: p1" --trailer "Phase: T-p1"; git push -q -u origin feat/T-p1-x )
   git clone -q "$W/remote.git" "$W/mainwt" 2>/dev/null
   ( cd "$W/mainwt" || exit 1; git config user.email t@t; git config user.name t )
 }
@@ -93,7 +93,7 @@ do45 "$H1" && ok "4.5 squash 完成" || bad "4.5 squash"
 do46 && ok "4.6 驗證紀錄已推送" || bad "4.6"
 test "$(git log -1 --format='%(trailers:key=Validated-SHA,valueonly)' HEAD)" = "$(git rev-parse HEAD~1)" && ok "Validated-SHA 指向 squash commit" || bad "Validated-SHA"
 do48check && ok "4.8 核對通過" || bad "4.8 核對"
-( cd "$W/mainwt"; echo hotfix > hotfix.txt; git add hotfix.txt; git commit -qm hotfix; q git push origin main )
+( cd "$W/mainwt" || exit 1; echo hotfix > hotfix.txt; git add hotfix.txt; git commit -qm hotfix; q git push origin main )
 do47step1 && ok "4.7 步驟 1 併入 main 並驗證" || bad "4.7 步驟 1"
 cd "$W/mainwt" || exit 1
 do47step2 && ok "4.7 步驟 2 核對通過" || bad "4.7 步驟 2"
@@ -102,12 +102,12 @@ test "$(git rev-parse origin/main^2)" = "$FINAL" && ok "main 的合併來源是�
 
 echo "S2 審查後又推送 H2"
 setup; H1=$(git rev-parse origin/feat/T-p1-x)
-( cd ../wt-p1; echo h2 >> p1.txt; git commit -qam h2; q git push origin feat/T-p1-x )
+( cd ../wt-p1 || exit 1; echo h2 >> p1.txt; git commit -qam h2; q git push origin feat/T-p1-x )
 B=$(git rev-parse HEAD)
 do45 "$H1" && bad "4.5 不應合併" || { test "$(git rev-parse HEAD)" = "$B" && test -z "$(git status --porcelain)" && ok "4.5 擋下且整合分支未變"; }
 echo "S2b squash H1 後才推送 H2，4.8 應擋下清理"
 setup; H1=$(git rev-parse origin/feat/T-p1-x); do45 "$H1"; do46
-( cd ../wt-p1; echo h2 >> p1.txt; git commit -qam h2; q git push origin feat/T-p1-x )
+( cd ../wt-p1 || exit 1; echo h2 >> p1.txt; git commit -qam h2; q git push origin feat/T-p1-x )
 do48check && bad "4.8 不應通過" || ok "4.8 擋下清理"
 
 echo "S3 squash 衝突"
@@ -136,7 +136,7 @@ do47step2 && bad "步驟 2 不應通過" || ok "步驟 2 擋下"
 echo "S7 push 被拒絕後撤回"
 setup; H1=$(git rev-parse origin/feat/T-p1-x); do45 "$H1"; do46; do47step1
 cd "$W/mainwt" || exit 1; do47step2
-( cd "$W"; git clone -q remote.git other 2>/dev/null; cd other; git config user.email t@t; git config user.name t; echo r > r.txt; git add r.txt; git commit -qm race; q git push origin main )
+( cd "$W" || exit 1; git clone -q remote.git other 2>/dev/null; cd other || exit 1; git config user.email t@t; git config user.name t; echo r > r.txt; git add r.txt; git commit -qm race; q git push origin main )
 do47step3 && bad "push 不應成功" || true
 git reset -q --hard ORIG_HEAD; test "$(git rev-parse main)" = "$MAIN_BASE" && ok "ORIG_HEAD 撤回本機合併" || bad "ORIG_HEAD"
 
