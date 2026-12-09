@@ -36,3 +36,23 @@
 
 ## 4. 環境設定（嚴禁寫入密碼或 Token）
 - 需準備 macOS `/bin/bash` 3.2 與內建 `/usr/bin/awk`（純標準工具，無額外 `.env` 或相依套件）；若需本機跑 `shellcheck`，須另行安裝 `shellcheck`。
+
+
+---
+
+## 第 2 輪修正追加（對應 review-p1-r1.md）
+
+- **最新狀態**：待第 2 輪 Codex 審查（分支：`feat/fix-audit-empty-blocking-p1-fix`，最新 SHA：`cd681e4dd3799480a0d8d92454a2460d63ba5b53`）
+- **修正項目**：
+  1. **阻塞 1（原始續行與 fenced block 繞過）**：於 `teamwork-workflow/skill/scripts/check-artifacts.sh` 新增 `is_list_item()` 與 `has_raw_body_after(kind, idx, base_ind)`，在 `is_empty_blocking_placeholder()` 檢查原始續行（`heading` 跨空行含 fence；`item` 涵蓋緊鄰未縮排續行與縮排/緊鄰 fence，同時在空行後遇到同層或更淺獨立段落時正確停止以相容獨立 `**[阻塞] 無。**` 後接段落）；證據擷取維持不從 fence 借用。
+  2. **阻塞 2（半形句點空白統一）**：將第 266 行（現位置同區段）統一為 `if (ls ~ ("^" kw "(。|\\.)(\\*\\*)?[[:space:]]*[^[:space:]].*$")) return 1`，允許半形 `.` 後緊接無空白說明文字。
+  3. **測試與文件同步**：於 `teamwork-workflow/tests/selftest.sh` 新增 6 個案例（3 反例 + 2 半形句點正例 + 1 空行後接新段落正例），並將 `README.md` 兩處測試總數更新為 175。
+- **第 2 輪驗證證據（受測 SHA：`cd681e4dd3799480a0d8d92454a2460d63ba5b53`；未再修改程式）**：
+  - 紅燈階段：`bash teamwork-workflow/tests/selftest.sh` → `PASS=170 FAIL=5`（3 反例與 2 半形句點正例全數如預期紅燈）。
+  - `/bin/bash -n` 全部 `.sh` 語法檢查 → `SYNTAX_OK`（exit 0）。
+  - `bash` / `/bin/bash`（macOS Bash 3.2） / `LC_ALL=en_US.UTF-8 /bin/bash` 三模式 `selftest.sh` → 均 `PASS=175 FAIL=0`（exit 0）。
+  - `bash git-branch-workflow/sim-v0.6.sh` → `90 過 0 敗，共 90 項`（exit 0）。
+  - `bash workflow-qa/tests/test-doc-size-gate.sh` → `PASS=19 FAIL=0 EXPECTED=19`（exit 0）。
+  - `bash workflow-qa/doc-size-gate.sh --ci` → 3 個核心規範檔全數通過（exit 0）。
+  - 真實 Codex 審計報告實測（`audit-m11-r1.md`、`audit-m12-r2.md`、`audit-m13-r3.md`、`audit-final.md`）→ 4 份全數 exit 0。
+  - `git diff --check` 通過；`git diff --name-only fix-audit-empty-blocking-base-v1` 僅 `README.md`、`teamwork-workflow/skill/scripts/check-artifacts.sh`、`teamwork-workflow/tests/selftest.sh`。
