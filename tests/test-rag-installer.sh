@@ -703,9 +703,28 @@ wf_assert_contains "T16k zh-TW shows rerun_hint" "$out2" "請重跑：.*--backup
 wf_assert_not_contains "T16l zh-TW conflict output has no fallback install.* key" "$out2" "install\\.(prompt|rag|conflict|next|usage)\\."
 
 # =============================================================================
+# 16b. Regression: partial 'y' without newline before EOF (B1) & quoted rag.py path with spaces (B2)
+# =============================================================================
+c17_dir="${WF_TEST_TMP}/c17_regress"
+mkdir -p "${c17_dir}/home_eof" "${c17_dir}/home_sp"
+printf 'keep-me-on-partial-eof\n' > "${c17_dir}/partial_eof.conf"
+rc=0
+out=$(printf 'claude\n\n\n\n\n\nn\ny' | WORKFLOW_LANG=en "$INSTALL_SH" --home "${c17_dir}/home_eof" --config "${c17_dir}/partial_eof.conf" 2>&1) || rc=$?
+wf_assert_rc "T17a partial 'y' without newline before EOF exits 1" 1 "$rc" "$out"
+wf_assert_eq "T17b partial 'y' EOF preserves existing config" "keep-me-on-partial-eof" "$(cat "${c17_dir}/partial_eof.conf")"
+wf_assert_contains "T17c partial 'y' EOF prints --backup rerun hint" "$out" "Re-run with --backup.*--backup"
+
+c17_sp_h="${c17_dir}/my harness"
+_make_fake_harness "$c17_sp_h"
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents claude --with-rag "$c17_sp_h" --home "${c17_dir}/home_sp" --config "${c17_dir}/sp.conf" 2>&1) || rc=$?
+wf_assert_rc "T17d CLI mode with space in harness root exits 0" 0 "$rc" "$out"
+wf_assert_contains "T17e CLI index hint quotes full rag.py path with spaces" "$out" "python3 '${c17_sp_h}/setup/rag-lib/rag\\.py' rebuild --db '${c17_sp_h}/\\.scratch/generic-rag/index\\.sqlite'"
+
+# =============================================================================
 # 16. Real $HOME untouched
 # =============================================================================
 REAL_HOME_AFTER=$(_snapshot_real_home_mcp "$REAL_HOME_ORIG")
 wf_assert_eq "T12a real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 184
+wf_test_summary 189

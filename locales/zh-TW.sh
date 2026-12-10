@@ -54,7 +54,7 @@ wf_locale_lookup_zh_TW() {
     install.next.header) printf '%s' '下一步：' ;;
     install.next.status) printf '%s' '  檢查狀態：./install.sh --status' ;;
     install.next.rag_cli_intro) printf '%s' '  RAG 目前為 CLI 模式（適合尚無資料庫或各專案分開建立索引的情境）。' ;;
-    install.next.rag_cli_index) printf '%s' '  建立索引範例：python3 %s/setup/rag-lib/rag.py rebuild --db %s ...' ;;
+    install.next.rag_cli_index) printf '%s' '  建立索引範例：python3 %s rebuild --db %s ...' ;;
     install.next.rag_cli_upgrade) printf '%s' '  之後升級為 MCP 模式：%s' ;;
     install.next.rag_mcp_done) printf '%s' '  已為以下 Agent 註冊唯讀 ai-harness-rag MCP Server：%s' ;;
     install.next.rag_mcp_restart) printf '%s' '  請重新啟動上述 Agent 以載入 MCP Server。' ;;

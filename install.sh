@@ -853,7 +853,7 @@ _print_next_steps() {
     if [ -z "$rag_db_path" ]; then
       wf_msgln install.next.rag_cli_intro
       suggested_db="${rag_harness_root%/}/.scratch/generic-rag/index.sqlite"
-      wf_msgln install.next.rag_cli_index "${rag_harness_root%/}" "$(_shell_quote "$suggested_db")"
+      wf_msgln install.next.rag_cli_index "$(_shell_quote "${rag_harness_root%/}/setup/rag-lib/rag.py")" "$(_shell_quote "$suggested_db")"
       upgrade_cmd=$(_build_rerun_cmd "$suggested_db")
       wf_msgln install.next.rag_cli_upgrade "$upgrade_cmd"
     else
@@ -975,7 +975,9 @@ fi
 if [ "$has_conflict" -eq 1 ] && [ "$opt_non_interactive" -eq 0 ] && [ "$opt_dry_run" -eq 0 ] && [ "$opt_backup" -eq 0 ]; then
   wf_msg install.prompt.conflict_backup
   ans_conflict_bak=""
-  IFS= read -r ans_conflict_bak || true
+  if ! IFS= read -r ans_conflict_bak; then
+    ans_conflict_bak=""
+  fi
   ans_conflict_bak=$(_trim_ws "$ans_conflict_bak")
   case "$ans_conflict_bak" in
     y|Y|yes|YES|Yes)

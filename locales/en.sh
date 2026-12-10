@@ -54,7 +54,7 @@ wf_locale_lookup_en() {
     install.next.header) printf '%s' 'Next steps:' ;;
     install.next.status) printf '%s' '  Check status: ./install.sh --status' ;;
     install.next.rag_cli_intro) printf '%s' '  RAG is in CLI mode (suitable when no DB exists yet or each project uses a separate DB).' ;;
-    install.next.rag_cli_index) printf '%s' '  Build an index: python3 %s/setup/rag-lib/rag.py rebuild --db %s ...' ;;
+    install.next.rag_cli_index) printf '%s' '  Build an index: python3 %s rebuild --db %s ...' ;;
     install.next.rag_cli_upgrade) printf '%s' '  Upgrade to MCP mode later: %s' ;;
     install.next.rag_mcp_done) printf '%s' '  Registered read-only ai-harness-rag MCP server for: %s' ;;
     install.next.rag_mcp_restart) printf '%s' '  Restart those agents to load the MCP server.' ;;
