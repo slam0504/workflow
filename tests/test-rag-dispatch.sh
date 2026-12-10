@@ -444,19 +444,39 @@ wf_assert_not_contains "T6.8 missing harness dry-run omits [DRY-RUN] rag:" "$out
 # ============================================================
 # Section 7: host-subtask (agy) & external-cli dry-run/exit 5 with RAG enabled
 # ============================================================
+HOST_PROMPT_DRY="${WF_TEST_TMP}/host-prompt-dry.txt"
+cp "$PROMPT_FILE" "$HOST_PROMPT_DRY"
 rc=0
 out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --agent agy --workdir "$GIT_WORK" \
-  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t7-agy-dry.md" \
+  --prompt-file "$HOST_PROMPT_DRY" --output "${OUT_DIR}/t7-agy-dry.md" \
   --rag-harness-root "$HARNESS_CLI" --rag-db "$DB_CLI" --dry-run 2>&1) || rc=$?
 wf_assert_rc "T7.1 agy host-subtask dry-run with RAG exits 0" 0 "$rc" "$out"
 wf_assert_contains "T7.2 agy dry-run displays [DRY-RUN] rag: root & db" "$out" "\\[DRY-RUN\\] rag: root=${HARNESS_CLI} db=${DB_CLI}"
+wf_assert_eq "T7.2b agy host-subtask dry-run does not modify prompt file" "$expected_prompt" "$(cat "$HOST_PROMPT_DRY")"
 
+HOST_PROMPT_EXEC="${WF_TEST_TMP}/host-prompt-exec.txt"
+cp "$PROMPT_FILE" "$HOST_PROMPT_EXEC"
 rc=0
 out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --agent agy --workdir "$GIT_WORK" \
-  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t7-agy-exec.md" \
+  --prompt-file "$HOST_PROMPT_EXEC" --output "${OUT_DIR}/t7-agy-exec.md" \
   --rag-harness-root "$HARNESS_CLI" --rag-db "$DB_CLI" 2>&1) || rc=$?
 wf_assert_rc "T7.3 agy host-subtask with RAG exits 5" 5 "$rc" "$out"
 wf_assert_contains "T7.4 agy exit 5 displays [HOST-SUBTASK] rag: root & db" "$out" "\\[HOST-SUBTASK\\] rag: root=${HARNESS_CLI} db=${DB_CLI}"
+host_exec_prompt=$(cat "$HOST_PROMPT_EXEC")
+wf_assert_contains "T7.4a agy exit 5 prompt includes Read-Only RAG Context Guidance" "$host_exec_prompt" 'Read-Only RAG Context Guidance:'
+wf_assert_contains "T7.4b agy exit 5 prompt includes WORKFLOW_RAG_HARNESS_ROOT" "$host_exec_prompt" "WORKFLOW_RAG_HARNESS_ROOT: ${HARNESS_CLI}"
+wf_assert_contains "T7.4c agy exit 5 prompt includes WORKFLOW_RAG_DB" "$host_exec_prompt" "WORKFLOW_RAG_DB: ${DB_CLI}"
+wf_assert_contains "T7.4d agy exit 5 prompt includes rag_query" "$host_exec_prompt" 'rag_query'
+wf_assert_contains "T7.4e agy exit 5 prompt includes rag_verify" "$host_exec_prompt" 'rag_verify'
+wf_assert_contains "T7.4f agy exit 5 prompt includes tw_adapter.py planner --db" "$host_exec_prompt" "tw_adapter\\.py planner --db ${DB_CLI}"
+wf_assert_contains "T7.4g agy exit 5 prompt includes strictly read-only restriction" "$host_exec_prompt" 'Strictly read-only:.*forbidden'
+
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --agent agy --workdir "$GIT_WORK" \
+  --prompt-file "$HOST_PROMPT_EXEC" --output "${OUT_DIR}/t7-agy-exec-rerun.md" \
+  --rag-harness-root "$HARNESS_CLI" --rag-db "$DB_CLI" 2>&1) || rc=$?
+wf_assert_rc "T7.4h agy host-subtask rerun exits 5" 5 "$rc" "$out"
+wf_assert_eq "T7.4i agy host-subtask rerun does not duplicate RAG guidance" "1" "$(grep -cF 'Read-Only RAG Context Guidance:' "$HOST_PROMPT_EXEC")"
 
 rc=0
 out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --agent agy --workdir "$GIT_WORK" \
@@ -471,5 +491,63 @@ out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
   --config "$CFG_RAG" --dry-run 2>&1) || rc=$?
 wf_assert_rc "T7.7 external-cli dry-run with RAG exits 0" 0 "$rc" "$out"
 wf_assert_contains "T7.8 external-cli dry-run displays [DRY-RUN] rag:" "$out" "\\[DRY-RUN\\] rag: root=${HARNESS_CFG} db=${DB_CFG}"
+wf_assert_eq "T7.9 external-cli runs do not modify original prompt file" "$expected_prompt" "$(cat "$PROMPT_FILE")"
 
-wf_test_summary 89
+HOST_PROMPT_NORAG="${WF_TEST_TMP}/host-prompt-norag.txt"
+cp "$PROMPT_FILE" "$HOST_PROMPT_NORAG"
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --agent agy --workdir "$GIT_WORK" \
+  --prompt-file "$HOST_PROMPT_NORAG" --output "${OUT_DIR}/t7-agy-norag.md" 2>&1) || rc=$?
+wf_assert_rc "T7.10 unset RAG host-subtask exits 5" 5 "$rc" "$out"
+wf_assert_eq "T7.11 unset RAG host-subtask does not modify prompt file" "$expected_prompt" "$(cat "$HOST_PROMPT_NORAG")"
+
+HOST_PROMPT_BAD="${WF_TEST_TMP}/host-prompt-bad.txt"
+cp "$PROMPT_FILE" "$HOST_PROMPT_BAD"
+rc=0
+out=$(PATH="$CLEAN_BIN" WORKFLOW_LANG=en "$DISPATCH" --role planner --agent agy --workdir "$GIT_WORK" \
+  --prompt-file "$HOST_PROMPT_BAD" --output "${OUT_DIR}/t7-agy-bad.md" \
+  --rag-harness-root "$HARNESS_BAD" --rag-db "$DB_CLI" 2>&1) || rc=$?
+wf_assert_rc "T7.12 degraded RAG host-subtask exits 5" 5 "$rc" "$out"
+wf_assert_eq "T7.13 degraded RAG host-subtask does not modify prompt file" "$expected_prompt" "$(cat "$HOST_PROMPT_BAD")"
+
+HOST_PROMPT_RO="${WF_TEST_TMP}/host-prompt-ro.txt"
+cp "$PROMPT_FILE" "$HOST_PROMPT_RO"
+chmod 444 "$HOST_PROMPT_RO"
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --agent agy --workdir "$GIT_WORK" \
+  --prompt-file "$HOST_PROMPT_RO" --output "${OUT_DIR}/t7-agy-ro.md" \
+  --rag-harness-root "$HARNESS_CLI" --rag-db "$DB_CLI" 2>&1) || rc=$?
+wf_assert_rc "T7.14 read-only prompt file host-subtask exits 5 cleanly" 5 "$rc" "$out"
+wf_assert_eq "T7.15 read-only prompt file remains unmodified" "$expected_prompt" "$(cat "$HOST_PROMPT_RO")"
+chmod 644 "$HOST_PROMPT_RO"
+
+# ============================================================
+# Section 8: Safe shell quoting for RAG paths containing spaces
+# ============================================================
+HARNESS_SPACE="${WF_TEST_TMP}/harness with spaces"
+DB_SPACE="${WF_TEST_TMP}/db with spaces.sqlite"
+make_fake_harness "$HARNESS_SPACE"
+
+rm -f "$CLAUDE_LOG" "${OUT_DIR}/t8-space-ext.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_LOG="$CLAUDE_LOG" \
+  "$DISPATCH" --role planner --agent claude --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t8-space-ext.md" \
+  --rag-harness-root "$HARNESS_SPACE" --rag-db "$DB_SPACE" 2>&1) || rc=$?
+wf_assert_rc "T8.1 external-cli with spaces in RAG paths exits 0" 0 "$rc" "$out"
+claude_space_log=$(cat "$CLAUDE_LOG")
+wf_assert_contains "T8.2 external-cli quotes adapter path with spaces" "$claude_space_log" "python3 '${HARNESS_SPACE}/setup/rag-lib/teamwork/tw_adapter\\.py' planner --db '${DB_SPACE}'"
+
+HOST_PROMPT_SPACE="${WF_TEST_TMP}/host-prompt-space.txt"
+cp "$PROMPT_FILE" "$HOST_PROMPT_SPACE"
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role reviewer --agent agy --workdir "$GIT_WORK" \
+  --prompt-file "$HOST_PROMPT_SPACE" --output "${OUT_DIR}/t8-space-host.md" \
+  --rag-harness-root "$HARNESS_SPACE" --rag-db "$DB_SPACE" 2>&1) || rc=$?
+wf_assert_rc "T8.3 host-subtask with spaces in RAG paths exits 5" 5 "$rc" "$out"
+host_space_prompt=$(cat "$HOST_PROMPT_SPACE")
+wf_assert_contains "T8.4 host-subtask prompt includes space-containing root" "$host_space_prompt" "WORKFLOW_RAG_HARNESS_ROOT: ${HARNESS_SPACE}"
+wf_assert_contains "T8.5 host-subtask prompt includes space-containing db" "$host_space_prompt" "WORKFLOW_RAG_DB: ${DB_SPACE}"
+wf_assert_contains "T8.6 host-subtask prompt quotes CLI paths with spaces (reviewer->auditor)" "$host_space_prompt" "python3 '${HARNESS_SPACE}/setup/rag-lib/teamwork/tw_adapter\\.py' auditor --db '${DB_SPACE}'"
+
+wf_test_summary 112

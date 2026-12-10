@@ -301,6 +301,133 @@ rc=0
 out=$(python3 -B -I "$PY_TOOL" toml "$toml_multi" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_eq "T5g toml multiline string second check unchanged" "unchanged" "$out"
 
+# Top-level inline parent table without target server
+toml_inline1="${WF_TEST_TMP}/toml_cases/inline_add.toml"
+printf '# Top inline comment\nmcp_servers = { other = { command = "node" } } # inline end\n\n[tui]\ncolor = true\n' > "$toml_inline1"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_rc "T6a toml inline-parent missing target check exit 0" 0 "$rc" "$out"
+wf_assert_eq "T6b toml inline-parent missing target check outputs mismatch" "mismatch" "$out"
+
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T6c toml inline-parent apply exit 0" 0 "$rc" "$out"
+wf_assert_eq "T6d toml inline-parent apply outputs updated" "updated" "$out"
+
+inline1_content=$(cat "$toml_inline1")
+wf_assert_contains "T6e toml inline-parent preserves comments and sections" "$inline1_content" '# inline end'
+wf_assert_contains "T6f toml inline-parent preserves other server" "$inline1_content" 'other = \{ command = "node" \}'
+wf_assert_not_contains "T6g toml inline-parent does not append duplicate table header" "$inline1_content" '^\[mcp_servers\.ai-harness-rag\]'
+
+if [ "$has_tomllib" = "1" ]; then
+  rc=0
+  out=$(_py_eval 'import tomllib, sys; d = tomllib.load(open(sys.argv[1], "rb")); assert d["mcp_servers"]["other"] == {"command": "node"}; assert d["mcp_servers"]["ai-harness-rag"] == {"command": "python3", "args": [sys.argv[2], "--db", sys.argv[3]]}; assert d["tui"] == {"color": True}; print("ok")' "$toml_inline1" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+  wf_assert_rc "T6h tomllib verified inline-parent add" 0 "$rc" "$out"
+else
+  rc=0
+  out=$(_py_eval 'import importlib.util, sys; spec = importlib.util.spec_from_file_location("rmc", sys.argv[1]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); p = mod._TomlParser(open(sys.argv[2], encoding="utf-8").read()); p.parse(); assert p.root["mcp_servers"]["other"] == {"command": "node"}; assert p.root["mcp_servers"]["ai-harness-rag"] == {"command": "python3", "args": [sys.argv[3], "--db", sys.argv[4]]}; assert p.root["tui"] == {"color": True}; print("ok")' "$PY_TOOL" "$toml_inline1" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+  wf_assert_rc "T6h parser verified inline-parent add (Python 3.9 without tomllib)" 0 "$rc" "$out"
+fi
+
+inline1_sum=$(_file_cksum "$toml_inline1")
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_rc "T6i toml inline-parent post-update check exit 0" 0 "$rc" "$out"
+wf_assert_eq "T6j toml inline-parent post-update check outputs unchanged" "unchanged" "$out"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T6k toml inline-parent second apply exit 0" 0 "$rc" "$out"
+wf_assert_eq "T6l toml inline-parent second apply outputs unchanged" "unchanged" "$out"
+wf_assert_eq "T6m toml inline-parent second apply preserves exact bytes" "$inline1_sum" "$(_file_cksum "$toml_inline1")"
+
+# Top-level inline parent table WITH outdated target server
+toml_inline2="${WF_TEST_TMP}/toml_cases/inline_update.toml"
+printf 'mcp_servers = { other = { command = "node" }, "ai-harness-rag" = { command = "python3", args = ["/old/rag_mcp.py", "--db", "/old.db"] } }\n' > "$toml_inline2"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_rc "T7a toml inline-parent mismatch check exit 0" 0 "$rc" "$out"
+wf_assert_eq "T7b toml inline-parent mismatch check outputs mismatch" "mismatch" "$out"
+
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T7c toml inline-parent update apply exit 0" 0 "$rc" "$out"
+wf_assert_eq "T7d toml inline-parent update apply outputs updated" "updated" "$out"
+
+inline2_content=$(cat "$toml_inline2")
+wf_assert_contains "T7e toml inline-parent update preserves other" "$inline2_content" 'other = \{ command = "node" \}'
+wf_assert_not_contains "T7f toml inline-parent update removes old path" "$inline2_content" '/old/rag_mcp\.py'
+wf_assert_not_contains "T7g toml inline-parent update does not append table header" "$inline2_content" '^\[mcp_servers\.ai-harness-rag\]'
+
+if [ "$has_tomllib" = "1" ]; then
+  rc=0
+  out=$(_py_eval 'import tomllib, sys; d = tomllib.load(open(sys.argv[1], "rb")); assert d["mcp_servers"]["other"] == {"command": "node"}; assert d["mcp_servers"]["ai-harness-rag"] == {"command": "python3", "args": [sys.argv[2], "--db", sys.argv[3]]}; print("ok")' "$toml_inline2" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+  wf_assert_rc "T7h tomllib verified inline-parent update" 0 "$rc" "$out"
+else
+  rc=0
+  out=$(_py_eval 'import importlib.util, sys; spec = importlib.util.spec_from_file_location("rmc", sys.argv[1]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); p = mod._TomlParser(open(sys.argv[2], encoding="utf-8").read()); p.parse(); assert p.root["mcp_servers"]["other"] == {"command": "node"}; assert p.root["mcp_servers"]["ai-harness-rag"] == {"command": "python3", "args": [sys.argv[3], "--db", sys.argv[4]]}; print("ok")' "$PY_TOOL" "$toml_inline2" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+  wf_assert_rc "T7h parser verified inline-parent update (Python 3.9 without tomllib)" 0 "$rc" "$out"
+fi
+
+inline2_sum=$(_file_cksum "$toml_inline2")
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T7i toml inline-parent update post-check unchanged" "unchanged" "$out"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_eq "T7j toml inline-parent update second apply unchanged" "unchanged" "$out"
+wf_assert_eq "T7k toml inline-parent update second apply preserves exact bytes" "$inline2_sum" "$(_file_cksum "$toml_inline2")"
+
+# Multiline inline table (valid TOML 1.0 via multiline array inside inline table)
+toml_inline_multi="${WF_TEST_TMP}/toml_cases/inline_multiline.toml"
+printf 'mcp_servers = { other = { command = "node", args = [\n  "other.js"\n] } }\n' > "$toml_inline_multi"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline_multi" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T8a toml multiline-array inline-parent apply exit 0" 0 "$rc" "$out"
+wf_assert_eq "T8b toml multiline-array inline-parent outputs updated" "updated" "$out"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline_multi" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T8c toml multiline-array inline-parent post-check unchanged" "unchanged" "$out"
+wf_assert_contains "T8d toml multiline-array inline-parent preserves other" "$(cat "$toml_inline_multi")" '"other\.js"'
+
+# Comment / multiline string / subtable mcp_servers = { ... } must not trigger top-level inline edit
+toml_inline_decoy="${WF_TEST_TMP}/toml_cases/inline_decoy.toml"
+printf '# mcp_servers = { fake = 1 }\nnote = """\nmcp_servers = { fake = 2 }\n"""\n[nested]\nmcp_servers = { other = { command = "node" } }\n' > "$toml_inline_decoy"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline_decoy" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T8e toml decoy inline mcp_servers apply exit 0" 0 "$rc" "$out"
+wf_assert_contains "T8f toml decoy inline appends top-level section" "$(cat "$toml_inline_decoy")" '^\[mcp_servers\.ai-harness-rag\]$'
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline_decoy" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T8g toml decoy inline post-check unchanged" "unchanged" "$out"
+
+# Pre-flight consistency: if output validation fails, check mode must exit 2 (same as apply)
+toml_preflight="${WF_TEST_TMP}/toml_cases/preflight.toml"
+printf 'mcp_servers = { other = { command = "node" } }\n' > "$toml_preflight"
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+def broken_edit(*args, **kwargs):
+    return "mcp_servers = { other = { command = \"node\" } }\n[mcp_servers.ai-harness-rag]\ncommand = \"python3\"\n"
+mod._edit_inline_mcp_servers = broken_edit
+sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "check"]))
+' "$PY_TOOL" "$toml_preflight" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T8h check mode exits 2 if generated TOML would be invalid" 2 "$rc" "$out"
+
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+def broken_format(*args, **kwargs):
+    return "[mcp_servers.broken\n"
+mod._format_toml_section = broken_format
+sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "check"]))
+' "$PY_TOOL" "${WF_TEST_TMP}/toml_cases/preflight_missing.toml" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T8i check mode exits 2 on missing target if generated TOML invalid" 2 "$rc" "$out"
+wf_assert_eq "T8j preflight check does not create missing file on error" "0" "$([ -e "${WF_TEST_TMP}/toml_cases/preflight_missing.toml" ] && echo 1 || echo 0)"
+
 # =============================================================================
 # 3. Security guardrails (exit 3)
 # =============================================================================
@@ -477,4 +604,4 @@ export HOME="$OLD_HOME"
 REAL_HOME_AFTER=$(_real_home_snapshot "$REAL_HOME_ORIG")
 wf_assert_eq "B8b real HOME completely untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 117
+wf_test_summary 151

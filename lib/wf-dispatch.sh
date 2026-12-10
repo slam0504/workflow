@@ -218,6 +218,67 @@ wf_validate_readonly_cmd() {
   return 0
 }
 
+_wf_shell_quote() {
+  local val="$1"
+  local sq="'"
+  local out="" part=""
+  if [ -z "$val" ]; then
+    printf "''\n"
+    return 0
+  fi
+  case "$val" in
+    *[!A-Za-z0-9_@%+=:,./-]*)
+      while :; do
+        case "$val" in
+          *"$sq"*)
+            part="${val%%"$sq"*}"
+            out="${out}${part}'\\''"
+            val="${val#*"$sq"}"
+            ;;
+          *)
+            out="${out}${val}"
+            break
+            ;;
+        esac
+      done
+      printf "'%s'\n" "$out"
+      ;;
+    *)
+      printf '%s\n' "$val"
+      ;;
+  esac
+}
+
+_wf_build_rag_guidance() {
+  local role="$1"
+  local rag_root="$2"
+  local rag_db="${3:-}"
+  local rag_role="$role"
+  local adapter_path="" quoted_adapter="" quoted_db="" rag_cli_cmd=""
+
+  if [ "$rag_role" = "reviewer" ]; then
+    rag_role="auditor"
+  fi
+
+  adapter_path="${rag_root}/setup/rag-lib/teamwork/tw_adapter.py"
+  quoted_adapter=$(_wf_shell_quote "$adapter_path")
+  if [ -n "$rag_db" ]; then
+    quoted_db=$(_wf_shell_quote "$rag_db")
+    rag_cli_cmd="python3 ${quoted_adapter} ${rag_role} --db ${quoted_db}"
+  else
+    rag_cli_cmd="python3 ${quoted_adapter} ${rag_role}"
+  fi
+
+  printf '%s\n' 'Read-Only RAG Context Guidance:'
+  printf '%s\n' "- WORKFLOW_RAG_HARNESS_ROOT: ${rag_root}"
+  if [ -n "$rag_db" ]; then
+    printf '%s\n' "- WORKFLOW_RAG_DB: ${rag_db}"
+  fi
+  printf '%s\n' '- Allowed read-only MCP tools: rag_query, rag_verify'
+  printf '%s\n' "- Allowed read-only CLI: ${rag_cli_cmd}"
+  printf '%s\n' '- Strictly read-only: any write, draft, or index-modification operations are forbidden.'
+}
+
 _wf_validate_rag_value() {
   local label="$1"
   local val="$2"
@@ -513,6 +574,12 @@ if [ "$READONLY_CLI" = "unverified" ]; then
     fi
     exit 0
   fi
+  if [ "$RAG_ACTIVE" -eq 1 ] && [ -w "$PROMPT_FILE" ]; then
+    if ! grep -qF 'Read-Only RAG Context Guidance:' "$PROMPT_FILE" 2>/dev/null; then
+      RAG_GUIDANCE=$(_wf_build_rag_guidance "$ROLE" "$RESOLVED_RAG_ROOT" "$RESOLVED_RAG_DB")
+      printf '\n\n%s\n' "$RAG_GUIDANCE" >> "$PROMPT_FILE"
+    fi
+  fi
   printf '[HOST-SUBTASK] agent: %s\n' "$AGENT" >&2
   printf '[HOST-SUBTASK] isolation: host-subtask\n' >&2
   printf '[HOST-SUBTASK] workdir: %s\n' "$WORKDIR" >&2
@@ -623,20 +690,7 @@ fi
 OUTPUT_MODE=$(wf_agent_output_mode "$AGENT" || true)
 PROMPT_TEXT=$(cat "$PROMPT_FILE")
 if [ "$RAG_ACTIVE" -eq 1 ]; then
-  RAG_ADAPTER_ROLE="$ROLE"
-  if [ "$RAG_ADAPTER_ROLE" = "reviewer" ]; then
-    RAG_ADAPTER_ROLE="auditor"
-  fi
-  if [ -n "$RESOLVED_RAG_DB" ]; then
-    RAG_CLI_CMD="python3 ${RESOLVED_RAG_ROOT}/setup/rag-lib/teamwork/tw_adapter.py ${RAG_ADAPTER_ROLE} --db ${RESOLVED_RAG_DB}"
-  else
-    RAG_CLI_CMD="python3 ${RESOLVED_RAG_ROOT}/setup/rag-lib/teamwork/tw_adapter.py ${RAG_ADAPTER_ROLE}"
-  fi
-  RAG_GUIDANCE=$(printf '%s\n%s\n%s\n%s' \
-    'Read-Only RAG Context Guidance:' \
-    '- Allowed read-only MCP tools: rag_query, rag_verify' \
-    "- Allowed read-only CLI: ${RAG_CLI_CMD}" \
-    '- Strictly read-only: any write, draft, or index-modification operations are forbidden.')
+  RAG_GUIDANCE=$(_wf_build_rag_guidance "$ROLE" "$RESOLVED_RAG_ROOT" "$RESOLVED_RAG_DB")
   PROMPT_TEXT="${PROMPT_TEXT}${NL}${NL}${RAG_GUIDANCE}"
 fi
 OUT_PARENT=$(dirname "$OUTPUT")

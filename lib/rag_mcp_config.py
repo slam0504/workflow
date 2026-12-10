@@ -213,6 +213,23 @@ class _TomlKVStatement:
         self.end_line = end_line
 
 
+class _InlineTableEntry:
+    def __init__(self, key_path: tuple, start_pos: int, val_start_pos: int, val_end_pos: int, comma_pos):
+        self.key_path = key_path
+        self.start_pos = start_pos
+        self.val_start_pos = val_start_pos
+        self.val_end_pos = val_end_pos
+        self.comma_pos = comma_pos
+
+
+class _InlineTableSpan:
+    def __init__(self, path: tuple, open_pos: int, close_pos: int, entries: list):
+        self.path = path
+        self.open_pos = open_pos
+        self.close_pos = close_pos
+        self.entries = entries
+
+
 class _TomlParser:
     """Minimal strict TOML 1.0 scanner/parser with line-span tracking."""
 
@@ -227,6 +244,7 @@ class _TomlParser:
         self._explicit_tables = set()
         self._array_tables = set()
         self._sealed_inline = set()
+        self.mcp_servers_inline = None
 
     def _eof(self) -> bool:
         return self.pos >= self.n
@@ -509,7 +527,7 @@ class _TomlParser:
             if self._peek() == "]":
                 self._advance(1)
                 return items
-            items.append(self._parse_value())
+            items.append(self._parse_value(None))
             self._skip_ws_nl_comments()
             if self._peek() == ",":
                 self._advance(1)
@@ -519,36 +537,58 @@ class _TomlParser:
                 return items
             raise ConfigParseError(f"expected ',' or ']' in array at line {self.line + 1}")
 
-    def _parse_inline_table(self) -> dict:
+    def _parse_inline_table(self, inline_path=None) -> dict:
         start_line = self.line + 1
+        open_pos = self.pos
         self._advance(1)  # '{'
         tbl = {}
-        self._skip_hws()
+        entries = []
+        local_sealed = set()
+        self._skip_ws_nl_comments()
         if self._peek() == "}":
+            close_pos = self.pos
             self._advance(1)
+            if inline_path == ("mcp_servers",):
+                self.mcp_servers_inline = _InlineTableSpan(inline_path, open_pos, close_pos, entries)
             return tbl
         while True:
-            self._skip_hws()
-            if self._eof() or self._peek() in ("\r", "\n"):
-                raise ConfigParseError(f"unterminated inline table at line {start_line}")
+            self._skip_ws_nl_comments()
+            if self._eof():
+                raise ConfigParseError(f"unterminated inline table starting at line {start_line}")
+            if self._peek() == "}":
+                close_pos = self.pos
+                self._advance(1)
+                if inline_path == ("mcp_servers",):
+                    self.mcp_servers_inline = _InlineTableSpan(inline_path, open_pos, close_pos, entries)
+                return tbl
+            entry_start = self.pos
             key_path = self._parse_key_path()
             self._skip_hws()
             if self._peek() != "=":
                 raise ConfigParseError(f"expected '=' in inline table at line {self.line + 1}")
             self._advance(1)
             self._skip_hws()
-            val = self._parse_value()
-            self._insert_dotted(tbl, key_path, val, ())
-            self._skip_hws()
+            val_start = self.pos
+            sub_path = (inline_path + key_path) if inline_path is not None else None
+            val = self._parse_value(sub_path)
+            val_end = self.pos
+            self._insert_dotted(tbl, key_path, val, inline_path, local_sealed=local_sealed)
+            self._skip_ws_nl_comments()
             if self._peek() == ",":
+                comma_pos = self.pos
                 self._advance(1)
+                entries.append(_InlineTableEntry(key_path, entry_start, val_start, val_end, comma_pos))
                 continue
             if self._peek() == "}":
+                close_pos = self.pos
                 self._advance(1)
+                entries.append(_InlineTableEntry(key_path, entry_start, val_start, val_end, None))
+                if inline_path == ("mcp_servers",):
+                    self.mcp_servers_inline = _InlineTableSpan(inline_path, open_pos, close_pos, entries)
                 return tbl
             raise ConfigParseError(f"expected ',' or '}}' in inline table at line {self.line + 1}")
 
-    def _parse_value(self):
+    def _parse_value(self, value_path=None):
         if self._eof():
             raise ConfigParseError(f"unexpected EOF expecting value at line {self.line + 1}")
         ch = self._peek()
@@ -563,7 +603,7 @@ class _TomlParser:
         if ch == "[":
             return self._parse_array()
         if ch == "{":
-            return self._parse_inline_table()
+            return self._parse_inline_table(value_path)
         return self._parse_scalar()
 
     def _resolve_table_container(self, path: tuple, for_header: bool, is_array_table: bool = False):
@@ -604,11 +644,14 @@ class _TomlParser:
                     raise ConfigParseError(f"key '{'.'.join(prefix)}' is not a table")
         return cur
 
-    def _insert_dotted(self, target: dict, key_path: tuple, val, base_path: tuple) -> None:
+    def _insert_dotted(self, target: dict, key_path: tuple, val, base_path, local_sealed=None) -> None:
         cur = target
         for i, part in enumerate(key_path[:-1]):
-            full = base_path + key_path[: i + 1]
-            if full in self._sealed_inline:
+            prefix = key_path[: i + 1]
+            full = (base_path + prefix) if base_path is not None else prefix
+            if (base_path is not None and full in self._sealed_inline) or (
+                local_sealed is not None and prefix in local_sealed
+            ):
                 raise ConfigParseError(f"cannot extend inline table '{'.'.join(full)}'")
             if part not in cur:
                 cur[part] = {}
@@ -616,11 +659,14 @@ class _TomlParser:
                 raise ConfigParseError(f"key '{'.'.join(full)}' is not a table")
             cur = cur[part]
         leaf = key_path[-1]
-        full_leaf = base_path + key_path
+        full_leaf = (base_path + key_path) if base_path is not None else key_path
         if leaf in cur:
             raise ConfigParseError(f"duplicate key '{'.'.join(full_leaf)}'")
         if isinstance(val, dict):
-            self._sealed_inline.add(full_leaf)
+            if base_path is not None:
+                self._sealed_inline.add(full_leaf)
+            if local_sealed is not None:
+                local_sealed.add(key_path)
         cur[leaf] = val
 
     def parse(self) -> None:
@@ -661,7 +707,7 @@ class _TomlParser:
                     raise ConfigParseError(f"expected '=' after key at line {stmt_line + 1}")
                 self._advance(1)
                 self._skip_hws()
-                val = self._parse_value()
+                val = self._parse_value(current_path + key_path)
                 self._skip_hws()
                 self._skip_comment_to_eol()
                 if not self._consume_eol_or_eof():
@@ -690,12 +736,136 @@ def _format_toml_section(server_name: str, rag_mcp_py: str, db_path: str, eol: s
     )
 
 
+def _format_toml_inline_value(rag_mcp_py: str, db_path: str) -> str:
+    return f'{{ command = "python3", args = ["{rag_mcp_py}", "--db", "{db_path}"] }}'
+
+
+def _format_toml_inline_entry(server_name: str, rag_mcp_py: str, db_path: str) -> str:
+    return f'"{server_name}" = {_format_toml_inline_value(rag_mcp_py, db_path)}'
+
+
+def _apply_pos_edits(text: str, edits: list) -> str:
+    # Each edit is (start, end, replacement); apply in reverse order without overlaps.
+    for start, end, repl in sorted(edits, key=lambda e: (e[0], e[1]), reverse=True):
+        text = text[:start] + repl + text[end:]
+    return text
+
+
+def _edit_inline_mcp_servers(
+    raw: str,
+    span: _InlineTableSpan,
+    server_name: str,
+    rag_mcp_py: str,
+    db_path: str,
+    eol: str,
+) -> str:
+    entries = span.entries
+    matching_indices = [i for i, e in enumerate(entries) if e.key_path[0] == server_name]
+    formatted_val = _format_toml_inline_value(rag_mcp_py, db_path)
+    formatted_entry = _format_toml_inline_entry(server_name, rag_mcp_py, db_path)
+
+    if len(matching_indices) == 1 and len(entries[matching_indices[0]].key_path) == 1:
+        entry = entries[matching_indices[0]]
+        return _apply_pos_edits(raw, [(entry.val_start_pos, entry.val_end_pos, formatted_val)])
+
+    if len(matching_indices) == 0:
+        if not entries:
+            between = raw[span.open_pos + 1 : span.close_pos]
+            if "\n" not in between:
+                return _apply_pos_edits(raw, [(span.open_pos + 1, span.close_pos, f" {formatted_entry} ")])
+            last_nl = raw.rfind("\n", 0, span.close_pos)
+            close_indent = raw[last_nl + 1 : span.close_pos]
+            entry_indent = close_indent + "  " if close_indent.strip() == "" else "  "
+            return _apply_pos_edits(raw, [(last_nl + 1, last_nl + 1, f"{entry_indent}{formatted_entry}{eol}")])
+
+        last = entries[-1]
+        is_multiline_entries = (
+            "\n" in raw[span.open_pos : last.start_pos]
+            or "\n" in raw[last.val_end_pos : span.close_pos]
+        )
+        if is_multiline_entries:
+            prev_nl = raw.rfind("\n", 0, last.start_pos)
+            if prev_nl != -1 and raw[prev_nl + 1 : last.start_pos].strip() == "":
+                indent = raw[prev_nl + 1 : last.start_pos]
+            else:
+                indent = "  "
+            anchor = (last.comma_pos + 1) if last.comma_pos is not None else last.val_end_pos
+            next_nl = raw.find("\n", anchor, span.close_pos)
+            if next_nl != -1:
+                edits = [(next_nl + 1, next_nl + 1, f"{indent}{formatted_entry}{eol}")]
+                if last.comma_pos is None:
+                    edits.append((last.val_end_pos, last.val_end_pos, ","))
+                return _apply_pos_edits(raw, edits)
+            if last.comma_pos is not None:
+                return _apply_pos_edits(raw, [(last.comma_pos + 1, last.comma_pos + 1, f" {formatted_entry}")])
+            return _apply_pos_edits(raw, [(last.val_end_pos, span.close_pos, f", {formatted_entry} ")])
+
+        if last.comma_pos is not None:
+            return _apply_pos_edits(raw, [(last.val_end_pos, last.val_end_pos, f", {formatted_entry}")])
+        return _apply_pos_edits(raw, [(last.val_end_pos, span.close_pos, f", {formatted_entry} ")])
+
+    # Multiple dotted entries for server_name inside mcp_servers = { ... }:
+    # Replace first with formatted_entry and remove remaining matching entries.
+    first_idx = matching_indices[0]
+    first_entry = entries[first_idx]
+    edits = [(first_entry.start_pos, first_entry.val_end_pos, formatted_entry)]
+    remove_set = set(matching_indices[1:])
+    surviving_indices = [i for i in range(len(entries)) if i not in remove_set]
+    last_surviving_idx = surviving_indices[-1]
+
+    for idx in sorted(remove_set, reverse=True):
+        m = entries[idx]
+        if idx > last_surviving_idx:
+            # Removing trailing entry after last surviving entry; drop last surviving comma if no comment separates
+            prev_e = entries[last_surviving_idx]
+            if prev_e.comma_pos is not None and "#" not in raw[prev_e.comma_pos : m.start_pos]:
+                edits.append((prev_e.comma_pos, prev_e.comma_pos + 1, ""))
+            end_del = (m.comma_pos + 1) if m.comma_pos is not None else m.val_end_pos
+            prev_nl = raw.rfind("\n", 0, m.start_pos)
+            next_nl = raw.find("\n", end_del, span.close_pos)
+            if prev_nl != -1 and raw[prev_nl + 1 : m.start_pos].strip() == "" and next_nl != -1 and raw[end_del:next_nl].strip() == "":
+                edits.append((prev_nl + 1, next_nl + 1, ""))
+            else:
+                del_start = m.start_pos
+                while del_start > 0 and raw[del_start - 1] in (" ", "\t"):
+                    del_start -= 1
+                edits.append((del_start, end_del, ""))
+        else:
+            # Entry is followed by a surviving entry; remove through its comma and trailing horizontal whitespace
+            end_del = (m.comma_pos + 1) if m.comma_pos is not None else m.val_end_pos
+            prev_nl = raw.rfind("\n", 0, m.start_pos)
+            next_nl = raw.find("\n", end_del, span.close_pos)
+            if prev_nl != -1 and raw[prev_nl + 1 : m.start_pos].strip() == "" and next_nl != -1 and raw[end_del:next_nl].strip() == "":
+                edits.append((prev_nl + 1, next_nl + 1, ""))
+            else:
+                while end_del < span.close_pos and raw[end_del] in (" ", "\t"):
+                    end_del += 1
+                edits.append((m.start_pos, end_del, ""))
+
+    return _apply_pos_edits(raw, edits)
+
+
 def _validate_toml_with_tomllib(text: str, label: str) -> None:
     if tomllib is not None:
         try:
             tomllib.loads(text)
         except Exception as exc:
             raise ConfigParseError(f"invalid TOML in {label}: {exc}") from exc
+
+
+def _validate_generated_toml(text: str, server_name: str, expected_entry: dict) -> None:
+    _validate_toml_with_tomllib(text, "generated output")
+    out_parser = _TomlParser(text)
+    out_parser.parse()
+    mcp_servers = out_parser.root.get("mcp_servers")
+    if not isinstance(mcp_servers, dict) or mcp_servers.get(server_name) != expected_entry:
+        raise ConfigParseError("generated TOML did not produce expected mcp_servers entry")
+    has_subtables = any(
+        len(sec.path) > 2 and sec.path[:2] == ("mcp_servers", server_name)
+        for sec in out_parser.sections
+    )
+    if has_subtables:
+        raise ConfigParseError("generated TOML left unexpected subtables")
 
 
 def handle_toml(
@@ -708,10 +878,10 @@ def handle_toml(
 ) -> str:
     raw = read_target_text(real_path)
     if raw is None or raw.strip() == "":
+        new_text = _format_toml_section(server_name, rag_mcp_py, db_path, "\n")
+        _validate_generated_toml(new_text, server_name, expected_entry)
         if action == "check":
             return "missing"
-        new_text = _format_toml_section(server_name, rag_mcp_py, db_path, "\n")
-        _validate_toml_with_tomllib(new_text, "generated output")
         atomic_write_text(real_path, new_text)
         return "created"
 
@@ -733,60 +903,64 @@ def handle_toml(
     if current_val == expected_entry and not has_subtables:
         return "unchanged"
 
+    eol = "\r\n" if "\r\n" in raw else "\n"
+    if parser.mcp_servers_inline is not None:
+        new_text = _edit_inline_mcp_servers(
+            raw, parser.mcp_servers_inline, server_name, rag_mcp_py, db_path, eol
+        )
+    else:
+        block = _format_toml_section(server_name, rag_mcp_py, db_path, eol)
+        lines = raw.splitlines(keepends=True)
+
+        # Identify matching main section, subtables, and any inline/dotted KV lines defining target_path
+        main_sections = [
+            sec for sec in parser.sections if sec.kind == "table" and sec.path == target_path
+        ]
+        remove_spans = []
+        for sec in parser.sections:
+            if sec.path[:2] == target_path and sec not in main_sections:
+                remove_spans.append((sec.header_line, sec.end_line))
+        for kv in parser.kv_statements:
+            if kv.path[:2] == target_path:
+                # Remove only if outside an already-targeted section
+                in_targeted_sec = any(
+                    sec.path[:2] == target_path and sec.header_line <= kv.start_line < sec.end_line
+                    for sec in parser.sections
+                )
+                if not in_targeted_sec:
+                    remove_spans.append((kv.start_line, kv.end_line))
+
+        if main_sections:
+            main_sec = main_sections[0]
+            # Replace main section and remove any subtables/orphan kv lines in reverse order
+            ops = [(main_sec.header_line, main_sec.end_line, True)] + [
+                (s, e, False) for (s, e) in remove_spans
+            ]
+            ops.sort(key=lambda item: item[0], reverse=True)
+            for start, end, is_replace in ops:
+                if is_replace:
+                    has_after = end < len(lines)
+                    replacement = [block]
+                    if has_after:
+                        replacement.append(eol)
+                    lines[start:end] = replacement
+                else:
+                    lines[start:end] = []
+            new_text = "".join(lines)
+        else:
+            for start, end in sorted(remove_spans, key=lambda item: item[0], reverse=True):
+                lines[start:end] = []
+            prefix = "".join(lines)
+            if prefix and not prefix.endswith("\n"):
+                prefix += eol
+            if prefix and not (prefix.endswith("\n\n") or prefix.endswith("\r\n\r\n")):
+                prefix += eol
+            new_text = prefix + block
+
+    _validate_generated_toml(new_text, server_name, expected_entry)
     if action == "check":
         return "mismatch"
 
-    eol = "\r\n" if "\r\n" in raw else "\n"
-    lines = raw.splitlines(keepends=True)
-    block = _format_toml_section(server_name, rag_mcp_py, db_path, eol)
-
-    # Identify matching main section, subtables, and any inline/dotted KV lines defining target_path
-    main_sections = [
-        sec for sec in parser.sections if sec.kind == "table" and sec.path == target_path
-    ]
-    remove_spans = []
-    for sec in parser.sections:
-        if sec.path[:2] == target_path and sec not in main_sections:
-            remove_spans.append((sec.header_line, sec.end_line))
-    for kv in parser.kv_statements:
-        if kv.path[:2] == target_path:
-            # Remove only if outside an already-targeted section
-            in_targeted_sec = any(
-                sec.path[:2] == target_path and sec.header_line <= kv.start_line < sec.end_line
-                for sec in parser.sections
-            )
-            if not in_targeted_sec:
-                remove_spans.append((kv.start_line, kv.end_line))
-
-    if main_sections:
-        main_sec = main_sections[0]
-        # Replace main section and remove any subtables/orphan kv lines in reverse order
-        ops = [(main_sec.header_line, main_sec.end_line, True)] + [
-            (s, e, False) for (s, e) in remove_spans
-        ]
-        ops.sort(key=lambda item: item[0], reverse=True)
-        for start, end, is_replace in ops:
-            if is_replace:
-                has_after = end < len(lines)
-                replacement = [block]
-                if has_after:
-                    replacement.append(eol)
-                lines[start:end] = replacement
-            else:
-                lines[start:end] = []
-        new_text = "".join(lines)
-    else:
-        for start, end in sorted(remove_spans, key=lambda item: item[0], reverse=True):
-            lines[start:end] = []
-        prefix = "".join(lines)
-        if prefix and not prefix.endswith("\n"):
-            prefix += eol
-        if prefix and not (prefix.endswith("\n\n") or prefix.endswith("\r\n\r\n")):
-            prefix += eol
-        new_text = prefix + block
-
-    _validate_toml_with_tomllib(new_text, "generated output")
-    _TomlParser(new_text).parse()
     atomic_write_text(real_path, new_text)
     return "updated"
 
