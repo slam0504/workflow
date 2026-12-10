@@ -599,13 +599,37 @@ else
     printf 'Error: config file not found: %s (run install.sh to create roles.conf, or pass --agent <id>)\n' "$CFG_FILE" >&2
     exit 2
   fi
-  CFG_AC_ROOT=$(wf_cfg_get "$CFG_FILE" "ac_root" 2>/dev/null || true)
-  CFG_AC_PYTHON=$(wf_cfg_get "$CFG_FILE" "ac_python" 2>/dev/null || true)
-  CFG_AC_CONFIG_DIR=$(wf_cfg_get "$CFG_FILE" "ac_config_dir" 2>/dev/null || true)
-  CFG_AC_LOCAL_CONFIG=$(wf_cfg_get "$CFG_FILE" "ac_local_config" 2>/dev/null || true)
-  if ! _wf_validate_ac_bundle "$CFG_AC_ROOT" "$CFG_AC_PYTHON" "$CFG_AC_CONFIG_DIR" "$CFG_AC_LOCAL_CONFIG"; then
+  _raw_ac_root=""
+  _raw_ac_python=""
+  _raw_ac_config_dir=""
+  _raw_ac_local_config=""
+  while IFS= read -r _cfg_line || [ -n "$_cfg_line" ]; do
+    case "$_cfg_line" in
+      ac_root=*)
+        _raw_ac_root="${_cfg_line#ac_root=}"
+        _wf_validate_ac_value "ac_root" "$_raw_ac_root" || exit 4
+        ;;
+      ac_python=*)
+        _raw_ac_python="${_cfg_line#ac_python=}"
+        _wf_validate_ac_value "ac_python" "$_raw_ac_python" || exit 4
+        ;;
+      ac_config_dir=*)
+        _raw_ac_config_dir="${_cfg_line#ac_config_dir=}"
+        _wf_validate_ac_value "ac_config_dir" "$_raw_ac_config_dir" || exit 4
+        ;;
+      ac_local_config=*)
+        _raw_ac_local_config="${_cfg_line#ac_local_config=}"
+        _wf_validate_ac_value "ac_local_config" "$_raw_ac_local_config" || exit 4
+        ;;
+    esac
+  done < "$CFG_FILE"
+  if ! _wf_validate_ac_bundle "$_raw_ac_root" "$_raw_ac_python" "$_raw_ac_config_dir" "$_raw_ac_local_config"; then
     exit 4
   fi
+  CFG_AC_ROOT="$_raw_ac_root"
+  CFG_AC_PYTHON="$_raw_ac_python"
+  CFG_AC_CONFIG_DIR="$_raw_ac_config_dir"
+  CFG_AC_LOCAL_CONFIG="$_raw_ac_local_config"
   if ! wf_cfg_validate "$CFG_FILE"; then
     exit 2
   fi

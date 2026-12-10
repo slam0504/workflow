@@ -473,6 +473,14 @@ out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
   --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t6-cfg-ver.md" --config "$CFG_BAD_VER" --dry-run 2>&1) || rc=$?
 wf_assert_rc "T6.10 preserves exit 2 for non-AC config error (missing version)" 2 "$rc" "$out"
 
+CFG_BAD_AC_CR="${WF_TEST_TMP}/roles-bad-ac-cr.conf"
+printf 'version=1\nrepo_root=%s\nagents=agy,claude,codex\nrole.host=agy\nrole.planner=claude\nrole.auditor=codex\nac_root=%s\r\n' \
+  "$REPO_ROOT" "$AC_ROOT_CFG" > "$CFG_BAD_AC_CR"
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t6-cfg-cr.md" --config "$CFG_BAD_AC_CR" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T6.11 rejects trailing CR in roles.conf ac_root with exit 4" 4 "$rc" "$out"
+
 # ============================================================
 # T7: Negative test — prompt content mentioning rebuild/reconcile/index/worker is NOT rejected
 # ============================================================
@@ -759,4 +767,4 @@ out=$(PATH="$CLEAN_BIN" AC_SENTINEL_LOG="$SENTINEL_LOG" \
 wf_assert_rc "T11.7 host-subtask dry-run with sentinel ac_python exits 0" 0 "$rc" "$out"
 wf_assert_eq "T11.8 host-subtask dry-run never executed ac_python" "0" "$([ -e "$SENTINEL_LOG" ] && echo 1 || echo 0)"
 
-wf_test_summary 170
+wf_test_summary 171
