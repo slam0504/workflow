@@ -1124,6 +1124,36 @@ assert_ok "audit-checklist.md includes approved ruling check" \
 assert_ok "audit-checklist.md includes SOURCE_HASH_MISMATCH check" \
   grep -Fq 'SOURCE_HASH_MISMATCH' "$SKILL_DIR/references/audit-checklist.md"
 
+# 11. Local memory (agent-context) reference integration checks
+assert_ok "roles.md includes local memory section for WORKFLOW_AC_ROOT" \
+  grep -Fq 'WORKFLOW_AC_ROOT' "$SKILL_DIR/references/roles.md"
+assert_ok "roles.md documents WORKFLOW_AC_PYTHON" \
+  grep -Fq 'WORKFLOW_AC_PYTHON' "$SKILL_DIR/references/roles.md"
+assert_ok "roles.md documents agent_context.cli workflow <role>" \
+  grep -Fq 'agent_context.cli workflow' "$SKILL_DIR/references/roles.md"
+for ac_role in explorer planner builder auditor sentinel; do
+  assert_ok "roles.md documents $ac_role local memory rule" \
+    grep -Eq "workflow ${ac_role}|${ac_role}.*64" "$SKILL_DIR/references/roles.md"
+done
+assert_ok "roles.md documents read-only MCP search_context and get_context" \
+  grep -Eq 'search_context.*get_context|get_context.*search_context' "$SKILL_DIR/references/roles.md"
+assert_ok "roles.md documents [ac:SRC_ID/REL_PATH] citation format" \
+  grep -Fq '[ac:SRC_ID/REL_PATH]' "$SKILL_DIR/references/roles.md"
+assert_ok "roles.md documents sentinel fixed exit 64" \
+  grep -Eq 'sentinel.*64|64.*sentinel' "$SKILL_DIR/references/roles.md"
+
+assert_ok "audit-checklist.md includes WORKFLOW_AC_ROOT check" \
+  grep -Fq 'WORKFLOW_AC_ROOT' "$SKILL_DIR/references/audit-checklist.md"
+assert_ok "audit-checklist.md includes [ac:SRC_ID/REL_PATH] and context-map.md check" \
+  grep -Eq '\[ac:SRC_ID/REL_PATH\].*context-map\.md|context-map\.md.*\[ac:SRC_ID/REL_PATH\]' "$SKILL_DIR/references/audit-checklist.md"
+assert_ok "audit-checklist.md includes read-only MCP and auditor CLI check" \
+  grep -Eq 'search_context.*get_context.*agent_context\.cli workflow auditor' "$SKILL_DIR/references/audit-checklist.md"
+
+assert_ok "artifacts.md context-map template includes ## 本機記憶脈絡" \
+  grep -Fxq '## 本機記憶脈絡' "$SKILL_DIR/references/artifacts.md"
+assert_ok "artifacts.md documents WORKFLOW_AC_ROOT and [ac:SRC_ID/REL_PATH]" \
+  grep -Eq 'WORKFLOW_AC_ROOT.*\[ac:SRC_ID/REL_PATH\]' "$SKILL_DIR/references/artifacts.md"
+
 echo "========================================"
 echo "Selftest summary: PASS=$PASS FAIL=$FAIL"
 [[ "$FAIL" -eq 0 ]]
