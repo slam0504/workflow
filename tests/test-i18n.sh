@@ -170,7 +170,7 @@ wf_assert_contains "T3.4b symlinked install.sh resolves locales zh-TW" "$out" "ç
 
 # --- T4: All 8 CLI scripts --help in zh-TW and en ---
 cli_list=(
-  "install.sh|--agents|--non-interactive|--dry-run|--status"
+  "install.sh|--agents|--non-interactive|--dry-run|--status|--ac-root|--ac-python|--ac-config-dir|--ac-local-config"
   "uninstall.sh|--yes|--purge-config|--dry-run"
   "lib/wf-dispatch.sh|--role|--workdir|--prompt-file|--output"
   "git-branch-workflow/skill/scripts/invoke-reviewer.sh|--workdir|--topic|--phase|--output"
