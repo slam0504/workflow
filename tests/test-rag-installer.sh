@@ -420,9 +420,311 @@ wf_assert_eq "T11e D3 preserved agy mcp_config.json" "$sum_agy_before" "$(cksum 
 wf_assert_eq "T11f D3 preserved codex config.toml" "$sum_codex_before" "$(cksum "${c1_home}/.codex/config.toml" | awk '{print $1 ":" $2}')"
 
 # =============================================================================
-# 12. Real $HOME untouched
+# 12. Interactive DB auto-detection, plain-language hint, and spaces in path
+# =============================================================================
+_extract_and_run_rerun() {
+  local err_text="$1"
+  _py_eval 'import re, shlex, subprocess, sys
+err_text = sys.argv[1]
+install_sh = sys.argv[2]
+m = re.search(r"(\./install\.sh\s+[^\r\n]+--backup[^\r\n]*)", err_text)
+assert m, "missing rerun command in stderr: " + err_text
+cmd = m.group(1)
+bash_cmd = shlex.quote(install_sh) + cmd[len("./install.sh"):]
+res = subprocess.run(["/bin/bash", "-c", bash_cmd], capture_output=True, text=True)
+if res.returncode != 0:
+    sys.stderr.write(res.stdout + res.stderr)
+    sys.exit(res.returncode)
+print(cmd)' "$err_text" "$INSTALL_SH"
+}
+
+c13_dir="${WF_TEST_TMP}/t13-db-detect"
+c13_harness="${c13_dir}/harness"
+c13_db="${c13_harness}/.scratch/generic-rag/index.sqlite"
+_make_fake_harness "$c13_harness"
+mkdir -p "${c13_harness}/.scratch/generic-rag" "${c13_dir}/enter-home" "${c13_dir}/none-home" "${c13_dir}/dash-home"
+printf 'fake-sqlite\n' > "$c13_db"
+
+rc=0
+out=$(printf 'claude\n\n\n\n\n\ny\n%s\n\n' "$c13_harness" | WORKFLOW_LANG=en "$INSTALL_SH" --home "${c13_dir}/enter-home" --config "${c13_dir}/enter.conf" 2>&1) || rc=$?
+wf_assert_rc "T13a detected DB + Enter exit 0" 0 "$rc" "$out"
+wf_assert_contains "T13b detected DB prompt shown" "$out" "Detected RAG SQLite database"
+wf_assert_eq "T13c detected DB + Enter writes rag_db_path" "$c13_db" "$(wf_cfg_get "${c13_dir}/enter.conf" rag_db_path)"
+wf_assert_eq "T13d detected DB + Enter creates .claude.json" "1" "$([ -f "${c13_dir}/enter-home/.claude.json" ] && echo 1 || echo 0)"
+
+rc=0
+out=$(printf 'claude\n\n\n\n\n\ny\n%s\nnone\n' "$c13_harness" | WORKFLOW_LANG=en "$INSTALL_SH" --home "${c13_dir}/none-home" --config "${c13_dir}/none.conf" 2>&1) || rc=$?
+wf_assert_rc "T13e detected DB + none exit 0" 0 "$rc" "$out"
+wf_assert_eq "T13f detected DB + none leaves rag_db_path unset" "unset" "$(wf_cfg_get "${c13_dir}/none.conf" rag_db_path 2>/dev/null || echo unset)"
+wf_assert_eq "T13g detected DB + none creates no .claude.json" "absent" "$([ -e "${c13_dir}/none-home/.claude.json" ] && echo present || echo absent)"
+
+rc=0
+out=$(printf 'claude\n\n\n\n\n\ny\n%s\n-\n' "$c13_harness" | WORKFLOW_LANG=en "$INSTALL_SH" --home "${c13_dir}/dash-home" --config "${c13_dir}/dash.conf" 2>&1) || rc=$?
+wf_assert_rc "T13h detected DB + dash exit 0" 0 "$rc" "$out"
+wf_assert_eq "T13i detected DB + dash leaves rag_db_path unset" "unset" "$(wf_cfg_get "${c13_dir}/dash.conf" rag_db_path 2>/dev/null || echo unset)"
+wf_assert_eq "T13j detected DB + dash creates no .claude.json" "absent" "$([ -e "${c13_dir}/dash-home/.claude.json" ] && echo present || echo absent)"
+
+c13_nodbh="${c13_dir}/no-db-harness"
+_make_fake_harness "$c13_nodbh"
+mkdir -p "${c13_dir}/nodb-home"
+rc=0
+out=$(printf 'claude\n\n\n\n\n\ny\n%s\n\n' "$c13_nodbh" | WORKFLOW_LANG=en "$INSTALL_SH" --home "${c13_dir}/nodb-home" --config "${c13_dir}/nodb.conf" 2>&1) || rc=$?
+wf_assert_rc "T13k no DB + Enter exit 0" 0 "$rc" "$out"
+wf_assert_contains "T13l no DB shows plain-language rag_db_hint" "$out" "auto-register read-only MCP"
+wf_assert_eq "T13m no DB + Enter leaves rag_db_path unset" "unset" "$(wf_cfg_get "${c13_dir}/nodb.conf" rag_db_path 2>/dev/null || echo unset)"
+wf_assert_eq "T13n no DB + Enter creates no .claude.json" "absent" "$([ -e "${c13_dir}/nodb-home/.claude.json" ] && echo present || echo absent)"
+wf_assert_contains "T13o no DB + Enter enters CLI mode" "$out" "CLI mode"
+
+# Space in fake_root ("my harness"): DB auto-detection & --backup rerun command
+c13_sp_harness="${c13_dir}/my harness"
+c13_sp_db="${c13_sp_harness}/.scratch/generic-rag/index.sqlite"
+c13_sp_home="${c13_dir}/space-home"
+c13_sp_cfg="${c13_dir}/space.conf"
+_make_fake_harness "$c13_sp_harness"
+mkdir -p "${c13_sp_harness}/.scratch/generic-rag" "$c13_sp_home"
+printf 'fake-sqlite\n' > "$c13_sp_db"
+
+rc=0
+out=$(printf 'claude\n\n\n\n\n\ny\n%s\n\n' "$c13_sp_harness" | WORKFLOW_LANG=en "$INSTALL_SH" --home "$c13_sp_home" --config "$c13_sp_cfg" 2>&1) || rc=$?
+wf_assert_rc "T13p space in root DB detect + Enter exit 0" 0 "$rc" "$out"
+wf_assert_eq "T13q space in root writes rag_harness_root" "$c13_sp_harness" "$(wf_cfg_get "$c13_sp_cfg" rag_harness_root)"
+wf_assert_eq "T13r space in root writes rag_db_path" "$c13_sp_db" "$(wf_cfg_get "$c13_sp_cfg" rag_db_path)"
+rc=0
+py_ok=$(_py_eval 'import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["mcpServers"]["ai-harness-rag"] == {"command": "python3", "args": [sys.argv[2], "--db", sys.argv[3]]}, d
+print("ok")' "${c13_sp_home}/.claude.json" "${c13_sp_harness}/setup/rag-lib/rag_mcp.py" "$c13_sp_db" 2>&1) || rc=$?
+wf_assert_rc "T13s space in root .claude.json valid" 0 "$rc" "$py_ok"
+
+c13_sp_home2="${c13_dir}/space-rerun-home"
+c13_sp_cfg2="${c13_dir}/space-rerun.conf"
+c13_sp_out="${c13_dir}/space-rerun.out"
+c13_sp_err="${c13_dir}/space-rerun.err"
+mkdir -p "$c13_sp_home2"
+printf 'old-space-cfg\n' > "$c13_sp_cfg2"
+rc=0
+printf 'claude\n\n\n\n\n\ny\n%s\n\nN\n' "$c13_sp_harness" | WORKFLOW_LANG=en "$INSTALL_SH" --home "$c13_sp_home2" --config "$c13_sp_cfg2" > "$c13_sp_out" 2> "$c13_sp_err" || rc=$?
+c13_sp_err_txt=$(cat "$c13_sp_err")
+wf_assert_rc "T13t space in root conflict N exit 1" 1 "$rc" "$c13_sp_err_txt"
+wf_assert_contains "T13u space in root stderr has quoted --backup rerun cmd" "$c13_sp_err_txt" "my harness.*--backup"
+rc=0
+rerun_out=$(_extract_and_run_rerun "$c13_sp_err_txt" 2>&1) || rc=$?
+wf_assert_rc "T13v space in root rerun cmd executes exit 0" 0 "$rc" "$rerun_out"
+wf_assert_eq "T13w space in root rerun cmd sets rag_db_path" "$c13_sp_db" "$(wf_cfg_get "$c13_sp_cfg2" rag_db_path)"
+
+# =============================================================================
+# 13. Interactive conflict backup prompt, abort hints, and --backup rerun
+# =============================================================================
+c14_dir="${WF_TEST_TMP}/t14-conflicts"
+c14_home="${c14_dir}/cfg-yes-home"
+c14_cfg="${c14_dir}/cfg-yes.conf"
+mkdir -p "$c14_home"
+printf 'old-roles-conf\n' > "$c14_cfg"
+
+rc=0
+out=$(printf 'claude\n\n\n\n\n\nN\ny\n' | WORKFLOW_LANG=en "$INSTALL_SH" --home "$c14_home" --config "$c14_cfg" 2>&1) || rc=$?
+wf_assert_rc "T14a roles.conf conflict interactive y exit 0" 0 "$rc" "$out"
+wf_assert_contains "T14b conflict backup prompt shown" "$out" "Automatically back up old files"
+bak_cfg=$(find "$c14_dir" -maxdepth 1 -name 'cfg-yes.conf.bak.*' | head -n 1)
+wf_assert_ne "T14c roles.conf .bak.* created" "" "$bak_cfg"
+wf_assert_eq "T14d roles.conf backup preserves old content" "old-roles-conf" "$(cat "$bak_cfg")"
+wf_assert_eq "T14e roles.conf updated with new agents" "claude" "$(wf_cfg_get "$c14_cfg" agents)"
+
+# Symlink conflict (regular file in skills dir) + interactive y
+c14_sym_home="${c14_dir}/sym-yes-home"
+c14_sym_cfg="${c14_dir}/sym-yes.conf"
+mkdir -p "${c14_sym_home}/.claude/skills"
+printf 'old-skill-file\n' > "${c14_sym_home}/.claude/skills/teamwork-workflow"
+
+rc=0
+out=$(printf 'claude\n\n\n\n\n\nN\ny\n' | WORKFLOW_LANG=en "$INSTALL_SH" --home "$c14_sym_home" --config "$c14_sym_cfg" 2>&1) || rc=$?
+wf_assert_rc "T14f symlink conflict interactive y exit 0" 0 "$rc" "$out"
+bak_sym=$(find "${c14_sym_home}/.claude/skills" -maxdepth 1 -name 'teamwork-workflow.bak.*' | head -n 1)
+wf_assert_ne "T14g symlink conflict .bak.* created" "" "$bak_sym"
+wf_assert_eq "T14h symlink conflict backup preserves old file" "old-skill-file" "$(cat "$bak_sym")"
+wf_assert_eq "T14i symlink conflict replaced with symlink" "1" "$([ -L "${c14_sym_home}/.claude/skills/teamwork-workflow" ] && echo 1 || echo 0)"
+wf_assert_eq "T14j symlink conflict points to skill dir" "${REPO_ROOT}/teamwork-workflow/skill" "$(readlink "${c14_sym_home}/.claude/skills/teamwork-workflow")"
+
+# Conflict aborts: N, other string ("maybe"), and EOF -> exit 1, file untouched, stderr --backup hint + R4 rerun
+for abort_tag in N maybe eof; do
+  sub_dir="${c14_dir}/abort-${abort_tag}"
+  sub_home="${sub_dir}/home"
+  sub_cfg="${sub_dir}/roles.conf"
+  sub_out="${sub_dir}/stdout.log"
+  sub_err="${sub_dir}/stderr.log"
+  mkdir -p "$sub_home"
+  printf 'keep-untouched-%s\n' "$abort_tag" > "$sub_cfg"
+
+  rc=0
+  if [ "$abort_tag" = "eof" ]; then
+    printf 'claude\n\n\n\n\n\nN\n' | WORKFLOW_LANG=en "$INSTALL_SH" --home "$sub_home" --config "$sub_cfg" > "$sub_out" 2> "$sub_err" || rc=$?
+  else
+    printf 'claude\n\n\n\n\n\nN\n%s\n' "$abort_tag" | WORKFLOW_LANG=en "$INSTALL_SH" --home "$sub_home" --config "$sub_cfg" > "$sub_out" 2> "$sub_err" || rc=$?
+  fi
+  sub_err_txt=$(cat "$sub_err")
+  wf_assert_rc "T14k conflict abort (${abort_tag}) exit 1" 1 "$rc" "$sub_err_txt"
+  wf_assert_eq "T14l conflict abort (${abort_tag}) old file unchanged" "keep-untouched-${abort_tag}" "$(cat "$sub_cfg")"
+  wf_assert_eq "T14m conflict abort (${abort_tag}) creates no .bak" "" "$(find "$sub_dir" -maxdepth 1 -name 'roles.conf.bak.*' | head -n 1)"
+  wf_assert_contains "T14n conflict abort (${abort_tag}) stderr has --backup hint" "$sub_err_txt" "Hint: Re-run with --backup.*--backup"
+
+  if [ "$abort_tag" = "N" ]; then
+    rc=0
+    rerun_out=$(_extract_and_run_rerun "$sub_err_txt" 2>&1) || rc=$?
+    wf_assert_rc "T14o R4 rerun command from stderr executes exit 0" 0 "$rc" "$rerun_out"
+    wf_assert_ne "T14p R4 rerun created .bak.*" "" "$(find "$sub_dir" -maxdepth 1 -name 'roles.conf.bak.*' | head -n 1)"
+    wf_assert_eq "T14q R4 rerun wrote new roles.conf" "claude" "$(wf_cfg_get "$sub_cfg" agents)"
+    wf_assert_eq "T14r R4 rerun installed skill symlink" "${REPO_ROOT}/teamwork-workflow/skill" "$(readlink "${sub_home}/.claude/skills/teamwork-workflow")"
+  fi
+done
+
+# Non-interactive conflict -> exit 1 + stderr --backup rerun hint
+c14_ni_home="${c14_dir}/ni-home"
+c14_ni_cfg="${c14_dir}/ni.conf"
+c14_ni_out="${c14_dir}/ni.out"
+c14_ni_err="${c14_dir}/ni.err"
+mkdir -p "$c14_ni_home"
+printf 'ni-old\n' > "$c14_ni_cfg"
+rc=0
+WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents claude --home "$c14_ni_home" --config "$c14_ni_cfg" > "$c14_ni_out" 2> "$c14_ni_err" || rc=$?
+c14_ni_err_txt=$(cat "$c14_ni_err")
+wf_assert_rc "T14s non-interactive conflict exit 1" 1 "$rc" "$c14_ni_err_txt"
+wf_assert_eq "T14t non-interactive conflict old file unchanged" "ni-old" "$(cat "$c14_ni_cfg")"
+wf_assert_contains "T14u non-interactive conflict stderr has --backup hint" "$c14_ni_err_txt" "Hint: Re-run with --backup.*--backup"
+
+# Interactive --dry-run with conflict: does not prompt, writes nothing, preserves existing behavior
+c14_dry_work="${c14_dir}/dry-work"
+c14_dry_home="${c14_dry_work}/home"
+c14_dry_cfg="${c14_dry_work}/dry.conf"
+mkdir -p "$c14_dry_home"
+printf 'dry-old\n' > "$c14_dry_cfg"
+snap_dry_before=$(_snapshot_tree "$c14_dry_work")
+
+rc=0
+out=$(printf 'claude\n\n\n\n\n\nN\n' | WORKFLOW_LANG=en "$INSTALL_SH" --dry-run --home "$c14_dry_home" --config "$c14_dry_cfg" 2>&1) || rc=$?
+snap_dry_after=$(_snapshot_tree "$c14_dry_work")
+wf_assert_rc "T14v interactive --dry-run conflict (no --backup) exit 1" 1 "$rc" "$out"
+wf_assert_not_contains "T14w interactive --dry-run conflict does not prompt backup" "$out" "Automatically back up old files"
+wf_assert_eq "T14x interactive --dry-run conflict writes nothing" "$snap_dry_before" "$snap_dry_after"
+
+rc=0
+out=$(printf 'claude\n\n\n\n\n\nN\n' | WORKFLOW_LANG=en "$INSTALL_SH" --dry-run --backup --home "$c14_dry_home" --config "$c14_dry_cfg" 2>&1) || rc=$?
+snap_dry_after2=$(_snapshot_tree "$c14_dry_work")
+wf_assert_rc "T14y interactive --dry-run --backup conflict exit 0" 0 "$rc" "$out"
+wf_assert_not_contains "T14z interactive --dry-run --backup does not prompt" "$out" "Automatically back up old files"
+wf_assert_contains "T14za interactive --dry-run --backup previews backup" "$out" "\\[DRY-RUN\\] backup"
+wf_assert_eq "T14zb interactive --dry-run --backup writes nothing" "$snap_dry_before" "$snap_dry_after2"
+
+# =============================================================================
+# 14. Next-steps guidance (CLI mode, MCP mode + 6-fn CLI agent, non-RAG, dry-run)
+# =============================================================================
+c15_dir="${WF_TEST_TMP}/t15-next-steps"
+c15_harness="${c15_dir}/harness"
+_make_fake_harness "$c15_harness"
+mkdir -p "${c15_dir}/cli-home" "${c15_dir}/mcp-home" "${c15_dir}/nonrag-home"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents claude --with-rag "$c15_harness" --home "${c15_dir}/cli-home" --config "${c15_dir}/cli.conf" 2>&1) || rc=$?
+wf_assert_rc "T15a CLI next-steps exit 0" 0 "$rc" "$out"
+wf_assert_contains "T15b CLI next-steps has Next steps header" "$out" "Next steps:"
+wf_assert_contains "T15c CLI next-steps has --status" "$out" "\\./install\\.sh --status"
+wf_assert_contains "T15d CLI next-steps has rag.py rebuild" "$out" "rag\\.py rebuild --db"
+wf_assert_contains "T15e CLI next-steps has full upgrade command" "$out" "Upgrade to MCP mode later:.*--with-rag .*--rag-db .*--backup"
+
+# MCP mode with custom 6-function CLI-only agent (must NOT appear in MCP registered list)
+c15_agents_dir="${c15_dir}/agents.d"
+mkdir -p "$c15_agents_dir"
+cp "${REPO_ROOT}/agents.d/agy.sh" "${REPO_ROOT}/agents.d/claude.sh" "${REPO_ROOT}/agents.d/codex.sh" "$c15_agents_dir/"
+printf '%s\n' \
+  '#!/usr/bin/env bash' \
+  'agent_clihelper_label() { printf "%s\n" "CLI Helper"; }' \
+  'agent_clihelper_skills_subdir() { printf "%s\n" ".clihelper/skills"; }' \
+  'agent_clihelper_cli_bin() { printf "%s\n" "clihelper"; }' \
+  'agent_clihelper_readonly_cli() { printf "%s\n" "yes"; }' \
+  'agent_clihelper_readonly_argv() { printf "%s\n" "clihelper" "--readonly"; }' \
+  'agent_clihelper_tier_model() { return 0; }' \
+  > "${c15_agents_dir}/clihelper.sh"
+
+c15_db="${c15_dir}/mcp.sqlite"
+rc=0
+out=$(WORKFLOW_LANG=en WORKFLOW_AGENTS_DIR="$c15_agents_dir" "$INSTALL_SH" --non-interactive --agents claude,codex,clihelper --with-rag "$c15_harness" --rag-db "$c15_db" --home "${c15_dir}/mcp-home" --config "${c15_dir}/mcp.conf" 2>&1) || rc=$?
+wf_assert_rc "T15f MCP next-steps with custom 6-fn CLI agent exit 0" 0 "$rc" "$out"
+wf_assert_contains "T15g MCP next-steps lists claude,codex" "$out" "Registered read-only ai-harness-rag MCP server for: claude,codex$"
+wf_assert_not_contains "T15h MCP next-steps omits 6-fn CLI agent" "$out" "Registered read-only ai-harness-rag MCP server for:.*clihelper"
+wf_assert_contains "T15i MCP next-steps has restart reminder" "$out" "Restart those agents to load the MCP server\\."
+wf_assert_contains "T15j 6-fn CLI agent uses CLI mode" "$out" "RAG for clihelper uses CLI mode"
+
+# Non-RAG install next steps
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents claude --home "${c15_dir}/nonrag-home" --config "${c15_dir}/nonrag.conf" 2>&1) || rc=$?
+wf_assert_rc "T15k non-RAG next-steps exit 0" 0 "$rc" "$out"
+wf_assert_contains "T15l non-RAG next-steps has --status" "$out" "\\./install\\.sh --status"
+wf_assert_not_contains "T15m non-RAG next-steps omits RAG sections" "$out" "RAG is in CLI mode|rag\\.py rebuild|Upgrade to MCP mode|Registered read-only ai-harness-rag MCP server|Restart those agents"
+
+# --dry-run omits Next steps header (RAG & non-RAG)
+mkdir -p "${c15_dir}/dry-rag-home"
+rc=0
+dry_rag_out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --dry-run --agents claude --with-rag "$c15_harness" --rag-db "$c15_db" --home "${c15_dir}/dry-rag-home" --config "${c15_dir}/dry-rag.conf" 2>&1) || rc=$?
+wf_assert_rc "T15n RAG --dry-run exit 0" 0 "$rc" "$dry_rag_out"
+wf_assert_not_contains "T15o RAG --dry-run omits Next steps header" "$dry_rag_out" "Next steps:"
+wf_assert_not_contains "T15p non-RAG --dry-run omits Next steps header" "$nonrag_dry" "Next steps:"
+
+# =============================================================================
+# 15. zh-TW locale prompts and next-steps guidance
+# =============================================================================
+c16_dir="${WF_TEST_TMP}/t16-zh-tw"
+c16_home="${c16_dir}/home"
+c16_cfg="${c16_dir}/roles.conf"
+c16_harness="${c16_dir}/harness"
+c16_db="${c16_harness}/.scratch/generic-rag/index.sqlite"
+_make_fake_harness "$c16_harness"
+mkdir -p "${c16_harness}/.scratch/generic-rag" "$c16_home"
+printf 'fake-sqlite\n' > "$c16_db"
+
+rc=0
+out=$(printf 'claude\n\n\n\n\n\ny\n%s\n\n' "$c16_harness" | WORKFLOW_LANG=zh-TW "$INSTALL_SH" --home "$c16_home" --config "$c16_cfg" 2>&1) || rc=$?
+wf_assert_rc "T16a zh-TW interactive DB detect + MCP exit 0" 0 "$rc" "$out"
+wf_assert_contains "T16b zh-TW shows enable_rag prompt" "$out" "是否啟用 ai-harness RAG 整合"
+wf_assert_contains "T16c zh-TW shows rag_db_detected prompt" "$out" "偵測到 RAG SQLite 資料庫"
+wf_assert_contains "T16d zh-TW shows next steps header and status" "$out" "下一步："
+wf_assert_contains "T16e zh-TW shows MCP done and restart" "$out" "已為以下 Agent 註冊唯讀 ai-harness-rag MCP Server：claude"
+wf_assert_contains "T16f zh-TW shows restart reminder" "$out" "請重新啟動上述 Agent 以載入 MCP Server"
+wf_assert_not_contains "T16g zh-TW has no fallback install.* key" "$out" "install\\.(prompt|rag|conflict|next|usage)\\."
+
+c16_nodbh="${c16_dir}/no-db-harness"
+_make_fake_harness "$c16_nodbh"
+mkdir -p "${c16_dir}/zh-conflict-home"
+printf 'old-zh-cfg\n' > "${c16_dir}/zh-conflict.conf"
+rc=0
+out2=$(printf 'claude\n\n\n\n\n\ny\n%s\n\nN\n' "$c16_nodbh" | WORKFLOW_LANG=zh-TW "$INSTALL_SH" --home "${c16_dir}/zh-conflict-home" --config "${c16_dir}/zh-conflict.conf" 2>&1) || rc=$?
+wf_assert_rc "T16h zh-TW no-DB + conflict N exit 1" 1 "$rc" "$out2"
+wf_assert_contains "T16i zh-TW shows rag_db_hint" "$out2" "自動註冊唯讀 MCP"
+wf_assert_contains "T16j zh-TW shows conflict_backup prompt" "$out2" "是否自動備份舊檔並繼續安裝"
+wf_assert_contains "T16k zh-TW shows rerun_hint" "$out2" "請重跑：.*--backup"
+wf_assert_not_contains "T16l zh-TW conflict output has no fallback install.* key" "$out2" "install\\.(prompt|rag|conflict|next|usage)\\."
+
+# =============================================================================
+# 16b. Regression: partial 'y' without newline before EOF (B1) & quoted rag.py path with spaces (B2)
+# =============================================================================
+c17_dir="${WF_TEST_TMP}/c17_regress"
+mkdir -p "${c17_dir}/home_eof" "${c17_dir}/home_sp"
+printf 'keep-me-on-partial-eof\n' > "${c17_dir}/partial_eof.conf"
+rc=0
+out=$(printf 'claude\n\n\n\n\n\nn\ny' | WORKFLOW_LANG=en "$INSTALL_SH" --home "${c17_dir}/home_eof" --config "${c17_dir}/partial_eof.conf" 2>&1) || rc=$?
+wf_assert_rc "T17a partial 'y' without newline before EOF exits 1" 1 "$rc" "$out"
+wf_assert_eq "T17b partial 'y' EOF preserves existing config" "keep-me-on-partial-eof" "$(cat "${c17_dir}/partial_eof.conf")"
+wf_assert_contains "T17c partial 'y' EOF prints --backup rerun hint" "$out" "Re-run with --backup.*--backup"
+
+c17_sp_h="${c17_dir}/my harness"
+_make_fake_harness "$c17_sp_h"
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents claude --with-rag "$c17_sp_h" --home "${c17_dir}/home_sp" --config "${c17_dir}/sp.conf" 2>&1) || rc=$?
+wf_assert_rc "T17d CLI mode with space in harness root exits 0" 0 "$rc" "$out"
+wf_assert_contains "T17e CLI index hint quotes full rag.py path with spaces" "$out" "python3 '${c17_sp_h}/setup/rag-lib/rag\\.py' rebuild --db '${c17_sp_h}/\\.scratch/generic-rag/index\\.sqlite'"
+
+# =============================================================================
+# 16. Real $HOME untouched
 # =============================================================================
 REAL_HOME_AFTER=$(_snapshot_real_home_mcp "$REAL_HOME_ORIG")
 wf_assert_eq "T12a real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 97
+wf_test_summary 189

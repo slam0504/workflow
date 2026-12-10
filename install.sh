@@ -62,6 +62,24 @@ _trim_ws() {
   printf '%s\n' "$s"
 }
 
+_shell_quote() {
+  local s="${1-}"
+  local sq
+  if [ -z "$s" ]; then
+    printf "''"
+    return 0
+  fi
+  case "$s" in
+    *[!A-Za-z0-9_.,:/=@+-]*)
+      sq="'\\''"
+      printf "'%s'" "${s//\'/$sq}"
+      ;;
+    *)
+      printf '%s' "$s"
+      ;;
+  esac
+}
+
 _csv_has() {
   local csv="${1:-}"
   local item="${2:-}"
@@ -701,11 +719,31 @@ else
         ans_rag_root=$(_trim_ws "$ans_rag_root")
         rag_harness_root="${ans_rag_root:-$d_rag_root}"
 
-        wf_msg install.prompt.rag_db
-        ans_rag_db=""
-        IFS= read -r ans_rag_db || true
-        ans_rag_db=$(_trim_ws "$ans_rag_db")
-        rag_db_path="$ans_rag_db"
+        cand_db="${rag_harness_root%/}/.scratch/generic-rag/index.sqlite"
+        if [ -f "$cand_db" ]; then
+          wf_msg install.prompt.rag_db_detected "$cand_db"
+          ans_rag_db=""
+          IFS= read -r ans_rag_db || true
+          ans_rag_db=$(_trim_ws "$ans_rag_db")
+          case "$ans_rag_db" in
+            "")
+              rag_db_path="$cand_db"
+              ;;
+            none|NONE|-)
+              rag_db_path=""
+              ;;
+            *)
+              rag_db_path="$ans_rag_db"
+              ;;
+          esac
+        else
+          wf_msgln install.prompt.rag_db_hint
+          wf_msg install.prompt.rag_db
+          ans_rag_db=""
+          IFS= read -r ans_rag_db || true
+          ans_rag_db=$(_trim_ws "$ans_rag_db")
+          rag_db_path="$ans_rag_db"
+        fi
         ;;
       *)
         rag_enabled=0
@@ -773,6 +811,73 @@ _print_dry_run_config() {
 
 _write_resolved_cfg() {
   wf_cfg_write_rag "$cfg_path" "$REPO_ROOT" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path"
+}
+
+_build_rerun_cmd() {
+  local override_rag_db="${1:-}"
+  local effective_rag_db cmd
+  cmd="./install.sh --non-interactive"
+  cmd="${cmd} --agents $(_shell_quote "$agents_csv")"
+  cmd="${cmd} --host $(_shell_quote "$host")"
+  cmd="${cmd} --planner $(_shell_quote "$planner")"
+  cmd="${cmd} --auditor $(_shell_quote "$auditor")"
+  if [ -n "$reviewer" ]; then
+    cmd="${cmd} --reviewer $(_shell_quote "$reviewer")"
+  fi
+  cmd="${cmd} --skills $(_shell_quote "$skills_csv")"
+  if [ -n "$opt_home" ]; then
+    cmd="${cmd} --home $(_shell_quote "$opt_home")"
+  fi
+  if [ -n "$opt_config" ]; then
+    cmd="${cmd} --config $(_shell_quote "$opt_config")"
+  fi
+  if [ "$rag_enabled" -eq 1 ]; then
+    cmd="${cmd} --with-rag $(_shell_quote "$rag_harness_root")"
+    effective_rag_db="${override_rag_db:-$rag_db_path}"
+    if [ -n "$effective_rag_db" ]; then
+      cmd="${cmd} --rag-db $(_shell_quote "$effective_rag_db")"
+    fi
+    if [ "$has_opt_rag_repo_url" -eq 1 ] && [ -n "$opt_rag_repo_url" ]; then
+      cmd="${cmd} --rag-repo-url $(_shell_quote "$opt_rag_repo_url")"
+    fi
+  fi
+  cmd="${cmd} --backup"
+  printf '%s\n' "$cmd"
+}
+
+_print_next_steps() {
+  local suggested_db upgrade_cmd rest_a a rag_m mcp_agents_csv
+  wf_msgln install.next.header
+  wf_msgln install.next.status
+  if [ "$rag_enabled" -eq 1 ]; then
+    if [ -z "$rag_db_path" ]; then
+      wf_msgln install.next.rag_cli_intro
+      suggested_db="${rag_harness_root%/}/.scratch/generic-rag/index.sqlite"
+      wf_msgln install.next.rag_cli_index "$(_shell_quote "${rag_harness_root%/}/setup/rag-lib/rag.py")" "$(_shell_quote "$suggested_db")"
+      upgrade_cmd=$(_build_rerun_cmd "$suggested_db")
+      wf_msgln install.next.rag_cli_upgrade "$upgrade_cmd"
+    else
+      mcp_agents_csv=""
+      rest_a="${agents_csv},"
+      while [ -n "$rest_a" ]; do
+        a="${rest_a%%,*}"
+        rest_a="${rest_a#*,}"
+        [ -n "$a" ] || continue
+        rag_m=$(wf_agent_rag_mode "$a") || return 2
+        if [ "$rag_m" = "mcp" ]; then
+          if [ -z "$mcp_agents_csv" ]; then
+            mcp_agents_csv="$a"
+          else
+            mcp_agents_csv="${mcp_agents_csv},${a}"
+          fi
+        fi
+      done
+      if [ -n "$mcp_agents_csv" ]; then
+        wf_msgln install.next.rag_mcp_done "$mcp_agents_csv"
+        wf_msgln install.next.rag_mcp_restart
+      fi
+    fi
+  fi
 }
 
 _apply_rag_mcp_for_agents() {
@@ -867,8 +972,25 @@ if [ "$cfg_state" = "conflict-file" ] || [ "$cfg_state" = "conflict-foreign-link
   fi
 fi
 
+if [ "$has_conflict" -eq 1 ] && [ "$opt_non_interactive" -eq 0 ] && [ "$opt_dry_run" -eq 0 ] && [ "$opt_backup" -eq 0 ]; then
+  wf_msg install.prompt.conflict_backup
+  ans_conflict_bak=""
+  if ! IFS= read -r ans_conflict_bak; then
+    ans_conflict_bak=""
+  fi
+  ans_conflict_bak=$(_trim_ws "$ans_conflict_bak")
+  case "$ans_conflict_bak" in
+    y|Y|yes|YES|Yes)
+      opt_backup=1
+      has_conflict=0
+      ;;
+  esac
+fi
+
 if [ "$has_conflict" -eq 1 ]; then
   printf 'Error: aborted before writing any files due to conflicts (use --backup to rename existing targets)\n' >&2
+  rerun_cmd=$(_build_rerun_cmd)
+  wf_msgln install.conflict.rerun_hint "$rerun_cmd" >&2
   exit 1
 fi
 
@@ -942,4 +1064,5 @@ fi
 if [ "$rag_enabled" -eq 1 ]; then
   _apply_rag_mcp_for_agents 0 || exit $?
 fi
+_print_next_steps
 exit 0

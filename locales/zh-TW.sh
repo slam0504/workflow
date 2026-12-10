@@ -38,6 +38,9 @@ wf_locale_lookup_zh_TW() {
     install.prompt.enable_rag) printf '%s' '是否啟用 ai-harness RAG 整合？[y/N]：' ;;
     install.prompt.rag_root) printf '%s' 'RAG harness 根目錄路徑 [%s]：' ;;
     install.prompt.rag_db) printf '%s' 'RAG SQLite 資料庫路徑（選填，按 Enter 使用 CLI 模式）：' ;;
+    install.prompt.rag_db_detected) printf '%s' '偵測到 RAG SQLite 資料庫 [%s]（按 Enter 沿用，輸入 "none" 或 "-" 改用 CLI 模式）：' ;;
+    install.prompt.rag_db_hint) printf '%s' '說明：若有固定的 index.sqlite 請填寫絕對路徑以自動註冊唯讀 MCP；若尚無資料庫或各專案分開使用，直接按 Enter 改走 CLI 模式。' ;;
+    install.prompt.conflict_backup) printf '%s' '偵測到既有檔案衝突，是否自動備份舊檔並繼續安裝？[y/N]：' ;;
 
     install.rag.cloning) printf '%s' '正在從 %s clone ai-harness 至 %s…' ;;
     install.rag.clone_dry_run) printf '%s' '[DRY-RUN] git clone -- %s %s' ;;
@@ -45,6 +48,16 @@ wf_locale_lookup_zh_TW() {
     install.rag.harness_missing) printf '%s' '錯誤：%s 下缺少 ai-harness 必要檔案（預期存在 setup/rag-lib/rag_mcp.py 與 setup/rag-lib/teamwork/tw_adapter.py）' ;;
     install.rag.cli_fallback) printf '%s' '[INFO] %s 的 RAG 使用 CLI 模式（不寫入 MCP 設定檔）。' ;;
     install.rag.status_header) printf '%s' 'RAG 整合狀態：' ;;
+
+    install.conflict.rerun_hint) printf '%s' '提示：若要使用 --backup 自動備份舊檔並繼續安裝，請重跑：%s' ;;
+
+    install.next.header) printf '%s' '下一步：' ;;
+    install.next.status) printf '%s' '  檢查狀態：./install.sh --status' ;;
+    install.next.rag_cli_intro) printf '%s' '  RAG 目前為 CLI 模式（適合尚無資料庫或各專案分開建立索引的情境）。' ;;
+    install.next.rag_cli_index) printf '%s' '  建立索引範例：python3 %s rebuild --db %s ...' ;;
+    install.next.rag_cli_upgrade) printf '%s' '  之後升級為 MCP 模式：%s' ;;
+    install.next.rag_mcp_done) printf '%s' '  已為以下 Agent 註冊唯讀 ai-harness-rag MCP Server：%s' ;;
+    install.next.rag_mcp_restart) printf '%s' '  請重新啟動上述 Agent 以載入 MCP Server。' ;;
 
     uninstall.usage.header) printf '%s' '用法：%s [選項]' ;;
     uninstall.usage.desc1) printf '%s' '安全卸載指向本儲存庫的工作流 Skill 符號連結。' ;;
