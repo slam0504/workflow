@@ -428,6 +428,183 @@ sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", s
 wf_assert_rc "T8i check mode exits 2 on missing target if generated TOML invalid" 2 "$rc" "$out"
 wf_assert_eq "T8j preflight check does not create missing file on error" "0" "$([ -e "${WF_TEST_TMP}/toml_cases/preflight_missing.toml" ] && echo 1 || echo 0)"
 
+# B1 regression: array of tables [[other]] with repeated subtable [other.env] across elements
+toml_aot="${WF_TEST_TMP}/toml_cases/aot_subtables.toml"
+printf '[[other]]\nname = "a"\n[other.env]\nK = "one"\n\n[[other]]\nname = "b"\n[other.env]\nK = "two"\n' > "$toml_aot"
+
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_rc "T9a toml array-of-tables subtable check exit 0" 0 "$rc" "$out"
+wf_assert_eq "T9b toml array-of-tables subtable check outputs mismatch" "mismatch" "$out"
+
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T9c toml array-of-tables subtable apply exit 0" 0 "$rc" "$out"
+wf_assert_eq "T9d toml array-of-tables subtable apply outputs updated" "updated" "$out"
+
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+p = mod._TomlParser(open(sys.argv[2], encoding="utf-8").read())
+p.parse()
+assert p.root["other"] == [
+    {"name": "a", "env": {"K": "one"}},
+    {"name": "b", "env": {"K": "two"}},
+]
+assert p.root["mcp_servers"]["ai-harness-rag"] == {
+    "command": "python3",
+    "args": [sys.argv[3], "--db", sys.argv[4]],
+}
+print("ok")' "$PY_TOOL" "$toml_aot" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T9e toml array-of-tables preserves both elements and subtables" 0 "$rc" "$out"
+
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_rc "T9f toml array-of-tables post-apply check exit 0" 0 "$rc" "$out"
+wf_assert_eq "T9g toml array-of-tables post-apply check outputs unchanged" "unchanged" "$out"
+
+# Duplicate [other.env] within the SAME [[other]] element must still fail with exit 2
+toml_aot_dup="${WF_TEST_TMP}/toml_cases/aot_dup_subtable.toml"
+printf '[[other]]\nname = "a"\n[other.env]\nK = "one"\n[other.env]\nK2 = "two"\n' > "$toml_aot_dup"
+aot_dup_before=$(_file_cksum "$toml_aot_dup")
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot_dup" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_rc "T9h toml duplicate subtable in same array element check returns exit 2" 2 "$rc" "$out"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot_dup" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T9i toml duplicate subtable in same array element apply returns exit 2" 2 "$rc" "$out"
+wf_assert_eq "T9j toml duplicate subtable in same array element bytes untouched" "$aot_dup_before" "$(_file_cksum "$toml_aot_dup")"
+
+# Nested array of tables resets child array indices when parent advances
+toml_aot_nested="${WF_TEST_TMP}/toml_cases/aot_nested.toml"
+printf '[[a]]\n[[a.b]]\n[a.b.c]\nx = 1\n[[a]]\n[[a.b]]\n[a.b.c]\nx = 2\n' > "$toml_aot_nested"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot_nested" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T9k toml nested array-of-tables apply exit 0" 0 "$rc" "$out"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot_nested" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T9l toml nested array-of-tables post-apply check unchanged" "unchanged" "$out"
+
+# B2 regression: invalid date/time values rejected even when tomllib is unavailable
+toml_bad_date1="${WF_TEST_TMP}/toml_cases/bad_date_month_day.toml"
+printf 'expiry = 2026-99-99\n' > "$toml_bad_date1"
+bad_date1_before=$(_file_cksum "$toml_bad_date1")
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.tomllib = None
+sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "check"]))
+' "$PY_TOOL" "$toml_bad_date1" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T10a invalid date 2026-99-99 check without tomllib returns exit 2" 2 "$rc" "$out"
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.tomllib = None
+sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "apply"]))
+' "$PY_TOOL" "$toml_bad_date1" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T10b invalid date 2026-99-99 apply without tomllib returns exit 2" 2 "$rc" "$out"
+wf_assert_eq "T10c invalid date 2026-99-99 bytes untouched" "$bad_date1_before" "$(_file_cksum "$toml_bad_date1")"
+
+toml_bad_date2="${WF_TEST_TMP}/toml_cases/bad_date_feb30.toml"
+printf 'bad_feb = 2026-02-30\n' > "$toml_bad_date2"
+bad_date2_before=$(_file_cksum "$toml_bad_date2")
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.tomllib = None
+sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "check"]))
+' "$PY_TOOL" "$toml_bad_date2" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T10d invalid date 2026-02-30 check without tomllib returns exit 2" 2 "$rc" "$out"
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.tomllib = None
+sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "apply"]))
+' "$PY_TOOL" "$toml_bad_date2" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T10e invalid date 2026-02-30 apply without tomllib returns exit 2" 2 "$rc" "$out"
+wf_assert_eq "T10f invalid date 2026-02-30 bytes untouched" "$bad_date2_before" "$(_file_cksum "$toml_bad_date2")"
+
+toml_bad_time="${WF_TEST_TMP}/toml_cases/bad_time_space.toml"
+printf 'bad_dt = 2026-05-27 25:00:00\n' > "$toml_bad_time"
+bad_time_before=$(_file_cksum "$toml_bad_time")
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.tomllib = None
+sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "apply"]))
+' "$PY_TOOL" "$toml_bad_time" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T10g invalid space-separated datetime apply without tomllib returns exit 2" 2 "$rc" "$out"
+wf_assert_eq "T10h invalid space-separated datetime bytes untouched" "$bad_time_before" "$(_file_cksum "$toml_bad_time")"
+
+toml_bad_tz_hr="${WF_TEST_TMP}/toml_cases/bad_tz_hr.toml"
+printf 'bad_tz = 2026-05-27T12:00:00+25:00\n' > "$toml_bad_tz_hr"
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.tomllib = None
+sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "check"]))
+' "$PY_TOOL" "$toml_bad_tz_hr" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T10i invalid tz offset hour returns exit 2 without tomllib" 2 "$rc" "$out"
+
+toml_bad_tz_min="${WF_TEST_TMP}/toml_cases/bad_tz_min.toml"
+printf 'bad_tz = 2026-05-27T12:00:00-05:60\n' > "$toml_bad_tz_min"
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.tomllib = None
+sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "check"]))
+' "$PY_TOOL" "$toml_bad_tz_min" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T10j invalid tz offset minute returns exit 2 without tomllib" 2 "$rc" "$out"
+
+toml_bad_sec="${WF_TEST_TMP}/toml_cases/bad_sec.toml"
+printf 'bad_sec = 12:00:61\n' > "$toml_bad_sec"
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.tomllib = None
+sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "check"]))
+' "$PY_TOOL" "$toml_bad_sec" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T10k invalid second 61 returns exit 2 without tomllib" 2 "$rc" "$out"
+
+toml_valid_dt="${WF_TEST_TMP}/toml_cases/valid_dt.toml"
+printf 'leap = 2024-02-29\nspace_dt = 2026-05-27 07:32:00+08:00\nleap_sec = 2026-05-27T23:59:60Z\nlocal_t = 07:32:60.123456\n' > "$toml_valid_dt"
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.tomllib = None
+sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "apply"]))
+' "$PY_TOOL" "$toml_valid_dt" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T10l valid date/time/leap-second apply without tomllib returns exit 0" 0 "$rc" "$out"
+rc=0
+out=$(_py_eval 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rmc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.tomllib = None
+sys.exit(mod.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "check"]))
+' "$PY_TOOL" "$toml_valid_dt" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_eq "T10m valid date/time post-apply check outputs unchanged" "unchanged" "$out"
+
 # =============================================================================
 # 3. Security guardrails (exit 3)
 # =============================================================================
@@ -604,4 +781,4 @@ export HOME="$OLD_HOME"
 REAL_HOME_AFTER=$(_real_home_snapshot "$REAL_HOME_ORIG")
 wf_assert_eq "B8b real HOME completely untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 151
+wf_test_summary 176

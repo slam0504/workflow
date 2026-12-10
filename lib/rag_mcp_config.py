@@ -4,6 +4,7 @@
 Compatible with Python 3.9+ stdlib (`python3 -B -I`).
 """
 
+import datetime
 import json
 import os
 import re
@@ -33,10 +34,72 @@ FLOAT_RE = re.compile(
 DATE_OR_TIME_RE = re.compile(
     r"^(?:\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})?)?|\d{2}:\d{2}:\d{2}(?:\.\d+)?)$"
 )
+DATETIME_PARTS_RE = re.compile(
+    r"^(?:"
+    r"(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})"
+    r"(?:[Tt ](?P<hour>\d{2}):(?P<minute>\d{2}):(?P<second>\d{2})(?:\.(?P<frac>\d+))?"
+    r"(?P<tz>[Zz]|(?P<tz_sign>[+-])(?P<tz_hour>\d{2}):(?P<tz_min>\d{2}))?)?"
+    r"|"
+    r"(?P<lhour>\d{2}):(?P<lminute>\d{2}):(?P<lsecond>\d{2})(?:\.(?P<lfrac>\d+))?"
+    r")$"
+)
 
 
 class ConfigParseError(Exception):
     """Raised when an existing config file cannot be safely parsed."""
+
+
+def _validate_toml_datetime(token: str, line_num: int) -> None:
+    """Validate TOML date/time/datetime component ranges using datetime."""
+    m = DATETIME_PARTS_RE.fullmatch(token)
+    if not m:
+        raise ConfigParseError(f"invalid date/time '{token}' at line {line_num}")
+    try:
+        if m.group("year") is not None:
+            d = datetime.date(int(m.group("year")), int(m.group("month")), int(m.group("day")))
+            if m.group("hour") is not None:
+                hour = int(m.group("hour"))
+                minute = int(m.group("minute"))
+                second = int(m.group("second"))
+                if not (0 <= second <= 60):
+                    raise ValueError("second must be in 0..60")
+                frac = m.group("frac") or ""
+                micro = int((frac + "000000")[:6])
+                tz_str = m.group("tz")
+                tzinfo = None
+                if tz_str is not None:
+                    if tz_str in ("Z", "z"):
+                        tzinfo = datetime.timezone.utc
+                    else:
+                        tz_hour = int(m.group("tz_hour"))
+                        tz_min = int(m.group("tz_min"))
+                        if not (0 <= tz_hour <= 23 and 0 <= tz_min <= 59):
+                            raise ValueError("timezone offset out of range")
+                        delta = datetime.timedelta(hours=tz_hour, minutes=tz_min)
+                        if m.group("tz_sign") == "-":
+                            delta = -delta
+                        tzinfo = datetime.timezone(delta)
+                datetime.datetime(
+                    d.year,
+                    d.month,
+                    d.day,
+                    hour,
+                    minute,
+                    59 if second == 60 else second,
+                    micro,
+                    tzinfo=tzinfo,
+                )
+        else:
+            hour = int(m.group("lhour"))
+            minute = int(m.group("lminute"))
+            second = int(m.group("lsecond"))
+            if not (0 <= second <= 60):
+                raise ValueError("second must be in 0..60")
+            frac = m.group("lfrac") or ""
+            micro = int((frac + "000000")[:6])
+            datetime.time(hour, minute, 59 if second == 60 else second, micro)
+    except ValueError as exc:
+        raise ConfigParseError(f"invalid date/time '{token}' at line {line_num}: {exc}") from exc
 
 
 def _has_disallowed_path_chars(val: str) -> bool:
@@ -496,6 +559,7 @@ class _TomlParser:
                     self.pos += 1
                 cand = token + " " + self.text[t_start : self.pos]
                 if DATE_OR_TIME_RE.fullmatch(cand):
+                    _validate_toml_datetime(cand, self.line + 1)
                     return cand
                 self.pos = save_pos
 
@@ -512,6 +576,7 @@ class _TomlParser:
         if FLOAT_RE.fullmatch(token):
             return float(token.replace("_", ""))
         if DATE_OR_TIME_RE.fullmatch(token):
+            _validate_toml_datetime(token, self.line + 1)
             return token
 
         raise ConfigParseError(f"invalid value '{token}' at line {self.line + 1}")
@@ -537,7 +602,7 @@ class _TomlParser:
                 return items
             raise ConfigParseError(f"expected ',' or ']' in array at line {self.line + 1}")
 
-    def _parse_inline_table(self, inline_path=None) -> dict:
+    def _parse_inline_table(self, inline_path=None, scoped_path=None) -> dict:
         start_line = self.line + 1
         open_pos = self.pos
         self._advance(1)  # '{'
@@ -570,9 +635,21 @@ class _TomlParser:
             self._skip_hws()
             val_start = self.pos
             sub_path = (inline_path + key_path) if inline_path is not None else None
-            val = self._parse_value(sub_path)
+            sub_scoped = (
+                (scoped_path + tuple((p, None) for p in key_path))
+                if scoped_path is not None
+                else None
+            )
+            val = self._parse_value(sub_path, sub_scoped)
             val_end = self.pos
-            self._insert_dotted(tbl, key_path, val, inline_path, local_sealed=local_sealed)
+            self._insert_dotted(
+                tbl,
+                key_path,
+                val,
+                inline_path,
+                local_sealed=local_sealed,
+                scoped_base=scoped_path,
+            )
             self._skip_ws_nl_comments()
             if self._peek() == ",":
                 comma_pos = self.pos
@@ -588,7 +665,7 @@ class _TomlParser:
                 return tbl
             raise ConfigParseError(f"expected ',' or '}}' in inline table at line {self.line + 1}")
 
-    def _parse_value(self, value_path=None):
+    def _parse_value(self, value_path=None, scoped_path=None):
         if self._eof():
             raise ConfigParseError(f"unexpected EOF expecting value at line {self.line + 1}")
         ch = self._peek()
@@ -603,53 +680,80 @@ class _TomlParser:
         if ch == "[":
             return self._parse_array()
         if ch == "{":
-            return self._parse_inline_table(value_path)
+            return self._parse_inline_table(value_path, scoped_path)
         return self._parse_scalar()
 
     def _resolve_table_container(self, path: tuple, for_header: bool, is_array_table: bool = False):
         cur = self.root
+        scoped = ()
         for i, part in enumerate(path):
             prefix = path[: i + 1]
+            list_key = scoped + (part,)
+            table_key = scoped + ((part, None),)
             is_last = i == len(path) - 1
-            if prefix in self._sealed_inline:
+            if table_key in self._sealed_inline:
                 raise ConfigParseError(f"cannot extend inline table '{'.'.join(prefix)}'")
             if part not in cur:
                 if is_last and is_array_table:
                     cur[part] = []
+                    self._array_tables.add(list_key)
                 else:
                     cur[part] = {}
             node = cur[part]
             if is_last:
                 if for_header:
                     if is_array_table:
-                        if not isinstance(node, list):
+                        if not isinstance(node, list) or list_key not in self._array_tables:
                             raise ConfigParseError(f"cannot redefine '{'.'.join(path)}' as array of tables")
-                        self._array_tables.add(prefix)
+                        idx = len(node)
                         new_tbl = {}
                         node.append(new_tbl)
-                        return new_tbl
-                    if not isinstance(node, dict) or prefix in self._explicit_tables or prefix in self._array_tables:
+                        return new_tbl, scoped + ((part, idx),)
+                    if (
+                        not isinstance(node, dict)
+                        or table_key in self._explicit_tables
+                        or list_key in self._array_tables
+                    ):
                         raise ConfigParseError(f"duplicate or conflicting table '{'.'.join(path)}'")
-                    self._explicit_tables.add(prefix)
-                    return node
-                return node
+                    self._explicit_tables.add(table_key)
+                    return node, table_key
+                if isinstance(node, list):
+                    if list_key not in self._array_tables or not node:
+                        raise ConfigParseError(f"invalid table path '{'.'.join(path)}'")
+                    return node[-1], scoped + ((part, len(node) - 1),)
+                return node, table_key
             else:
                 if isinstance(node, list):
-                    if prefix not in self._array_tables or not node:
+                    if list_key not in self._array_tables or not node:
                         raise ConfigParseError(f"invalid table path '{'.'.join(path)}'")
+                    scoped = scoped + ((part, len(node) - 1),)
                     cur = node[-1]
                 elif isinstance(node, dict):
+                    scoped = table_key
                     cur = node
                 else:
                     raise ConfigParseError(f"key '{'.'.join(prefix)}' is not a table")
-        return cur
+        return cur, scoped
 
-    def _insert_dotted(self, target: dict, key_path: tuple, val, base_path, local_sealed=None) -> None:
+    def _insert_dotted(
+        self,
+        target: dict,
+        key_path: tuple,
+        val,
+        base_path,
+        local_sealed=None,
+        scoped_base=None,
+    ) -> None:
         cur = target
         for i, part in enumerate(key_path[:-1]):
             prefix = key_path[: i + 1]
             full = (base_path + prefix) if base_path is not None else prefix
-            if (base_path is not None and full in self._sealed_inline) or (
+            scoped_prefix = (
+                (scoped_base + tuple((p, None) for p in prefix))
+                if scoped_base is not None
+                else None
+            )
+            if (scoped_prefix is not None and scoped_prefix in self._sealed_inline) or (
                 local_sealed is not None and prefix in local_sealed
             ):
                 raise ConfigParseError(f"cannot extend inline table '{'.'.join(full)}'")
@@ -663,8 +767,8 @@ class _TomlParser:
         if leaf in cur:
             raise ConfigParseError(f"duplicate key '{'.'.join(full_leaf)}'")
         if isinstance(val, dict):
-            if base_path is not None:
-                self._sealed_inline.add(full_leaf)
+            if scoped_base is not None:
+                self._sealed_inline.add(scoped_base + tuple((p, None) for p in key_path))
             if local_sealed is not None:
                 local_sealed.add(key_path)
         cur[leaf] = val
@@ -672,6 +776,7 @@ class _TomlParser:
     def parse(self) -> None:
         current_table = self.root
         current_path = ()
+        current_scoped = ()
         while not self._eof():
             self._skip_ws_nl_comments()
             if self._eof():
@@ -696,7 +801,9 @@ class _TomlParser:
                 self._skip_comment_to_eol()
                 if not self._consume_eol_or_eof():
                     raise ConfigParseError(f"unexpected trailing characters after table header at line {stmt_line + 1}")
-                current_table = self._resolve_table_container(path, for_header=True, is_array_table=is_array)
+                current_table, current_scoped = self._resolve_table_container(
+                    path, for_header=True, is_array_table=is_array
+                )
                 current_path = path
                 sec = _TomlSection("array_table" if is_array else "table", path, stmt_line)
                 self.sections.append(sec)
@@ -707,12 +814,21 @@ class _TomlParser:
                     raise ConfigParseError(f"expected '=' after key at line {stmt_line + 1}")
                 self._advance(1)
                 self._skip_hws()
-                val = self._parse_value(current_path + key_path)
+                val = self._parse_value(
+                    current_path + key_path,
+                    current_scoped + tuple((p, None) for p in key_path),
+                )
                 self._skip_hws()
                 self._skip_comment_to_eol()
                 if not self._consume_eol_or_eof():
                     raise ConfigParseError(f"unexpected trailing characters after value at line {self.line + 1}")
-                self._insert_dotted(current_table, key_path, val, current_path)
+                self._insert_dotted(
+                    current_table,
+                    key_path,
+                    val,
+                    current_path,
+                    scoped_base=current_scoped,
+                )
                 end_line = self.line if self.pos == self.n and (self.n == 0 or self.text.endswith("\n")) else (self.line + 1 if self._eof() else self.line)
                 self.kv_statements.append(_TomlKVStatement(current_path + key_path, stmt_line, end_line))
 

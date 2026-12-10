@@ -574,10 +574,17 @@ if [ "$READONLY_CLI" = "unverified" ]; then
     fi
     exit 0
   fi
-  if [ "$RAG_ACTIVE" -eq 1 ] && [ -w "$PROMPT_FILE" ]; then
-    if ! grep -qF 'Read-Only RAG Context Guidance:' "$PROMPT_FILE" 2>/dev/null; then
+  RAG_GUIDANCE=""
+  RAG_GUIDANCE_STDERR=0
+  if [ "$RAG_ACTIVE" -eq 1 ]; then
+    if [ -w "$PROMPT_FILE" ]; then
+      if ! grep -qF 'Read-Only RAG Context Guidance:' "$PROMPT_FILE" 2>/dev/null; then
+        RAG_GUIDANCE=$(_wf_build_rag_guidance "$ROLE" "$RESOLVED_RAG_ROOT" "$RESOLVED_RAG_DB")
+        printf '\n\n%s\n' "$RAG_GUIDANCE" >> "$PROMPT_FILE"
+      fi
+    else
       RAG_GUIDANCE=$(_wf_build_rag_guidance "$ROLE" "$RESOLVED_RAG_ROOT" "$RESOLVED_RAG_DB")
-      printf '\n\n%s\n' "$RAG_GUIDANCE" >> "$PROMPT_FILE"
+      RAG_GUIDANCE_STDERR=1
     fi
   fi
   printf '[HOST-SUBTASK] agent: %s\n' "$AGENT" >&2
@@ -587,6 +594,11 @@ if [ "$READONLY_CLI" = "unverified" ]; then
   printf '[HOST-SUBTASK] output: %s\n' "$OUTPUT" >&2
   if [ "$RAG_ACTIVE" -eq 1 ]; then
     printf '[HOST-SUBTASK] rag: %s\n' "$RAG_SUMMARY" >&2
+    if [ "$RAG_GUIDANCE_STDERR" -eq 1 ]; then
+      printf '[HOST-SUBTASK] rag-guidance-begin\n' >&2
+      printf '%s\n' "$RAG_GUIDANCE" >&2
+      printf '[HOST-SUBTASK] rag-guidance-end\n' >&2
+    fi
   fi
   printf 'Notice: agent "%s" has no verified readonly CLI (readonly_cli=unverified). 需由 host 開獨立唯讀子任務執行（不得於同一實作對話自我審查），並將結果寫入上述 output 路徑。\n' "$AGENT" >&2
   exit 5

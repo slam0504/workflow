@@ -470,6 +470,7 @@ wf_assert_contains "T7.4d agy exit 5 prompt includes rag_query" "$host_exec_prom
 wf_assert_contains "T7.4e agy exit 5 prompt includes rag_verify" "$host_exec_prompt" 'rag_verify'
 wf_assert_contains "T7.4f agy exit 5 prompt includes tw_adapter.py planner --db" "$host_exec_prompt" "tw_adapter\\.py planner --db ${DB_CLI}"
 wf_assert_contains "T7.4g agy exit 5 prompt includes strictly read-only restriction" "$host_exec_prompt" 'Strictly read-only:.*forbidden'
+wf_assert_not_contains "T7.4j writable prompt host-subtask omits rag-guidance-begin on stderr" "$out" '^\[HOST-SUBTASK\] rag-guidance-begin$'
 
 rc=0
 out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --agent agy --workdir "$GIT_WORK" \
@@ -519,6 +520,16 @@ out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --agent agy --workdir "$GIT_W
   --rag-harness-root "$HARNESS_CLI" --rag-db "$DB_CLI" 2>&1) || rc=$?
 wf_assert_rc "T7.14 read-only prompt file host-subtask exits 5 cleanly" 5 "$rc" "$out"
 wf_assert_eq "T7.15 read-only prompt file remains unmodified" "$expected_prompt" "$(cat "$HOST_PROMPT_RO")"
+wf_assert_contains "T7.15a read-only prompt host-subtask outputs [HOST-SUBTASK] rag: root & db" "$out" "\\[HOST-SUBTASK\\] rag: root=${HARNESS_CLI} db=${DB_CLI}"
+wf_assert_contains "T7.15b read-only prompt host-subtask outputs rag-guidance-begin marker" "$out" '^\[HOST-SUBTASK\] rag-guidance-begin$'
+wf_assert_contains "T7.15c read-only prompt host-subtask outputs rag-guidance-end marker" "$out" '^\[HOST-SUBTASK\] rag-guidance-end$'
+wf_assert_contains "T7.15d read-only prompt handoff includes Read-Only RAG Context Guidance" "$out" 'Read-Only RAG Context Guidance:'
+wf_assert_contains "T7.15e read-only prompt handoff includes WORKFLOW_RAG_HARNESS_ROOT" "$out" "WORKFLOW_RAG_HARNESS_ROOT: ${HARNESS_CLI}"
+wf_assert_contains "T7.15f read-only prompt handoff includes WORKFLOW_RAG_DB" "$out" "WORKFLOW_RAG_DB: ${DB_CLI}"
+wf_assert_contains "T7.15g read-only prompt handoff includes rag_query" "$out" 'rag_query'
+wf_assert_contains "T7.15h read-only prompt handoff includes rag_verify" "$out" 'rag_verify'
+wf_assert_contains "T7.15i read-only prompt handoff includes tw_adapter.py planner --db" "$out" "tw_adapter\\.py planner --db ${DB_CLI}"
+wf_assert_contains "T7.15j read-only prompt handoff includes strictly read-only restriction" "$out" 'Strictly read-only:.*forbidden'
 chmod 644 "$HOST_PROMPT_RO"
 
 # ============================================================
@@ -550,4 +561,4 @@ wf_assert_contains "T8.4 host-subtask prompt includes space-containing root" "$h
 wf_assert_contains "T8.5 host-subtask prompt includes space-containing db" "$host_space_prompt" "WORKFLOW_RAG_DB: ${DB_SPACE}"
 wf_assert_contains "T8.6 host-subtask prompt quotes CLI paths with spaces (reviewer->auditor)" "$host_space_prompt" "python3 '${HARNESS_SPACE}/setup/rag-lib/teamwork/tw_adapter\\.py' auditor --db '${DB_SPACE}'"
 
-wf_test_summary 112
+wf_test_summary 123
