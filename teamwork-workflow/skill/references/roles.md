@@ -125,3 +125,21 @@ Run 目錄：<run-dir>
 
 負責 Phase 1 需求訪談、Phase 2 巡檢與接班切換，以及 Final Success Audit 後的最終結案：
 - **可選知識庫前置與結案核對**：若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），於訪談／派工前與結案前先呼叫 `tw_adapter.py sentinel`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），確認生效約束與結案狀態一致。
+
+---
+
+## 7. 啟用本機記憶層（`WORKFLOW_AC_ROOT`）時
+
+當環境同時啟用 `WORKFLOW_AC_ROOT` 與 `WORKFLOW_AC_PYTHON`（或 `roles.conf` 的 `ac_root` / `ac_python`，選配 `WORKFLOW_AC_CONFIG_DIR` / `WORKFLOW_AC_LOCAL_CONFIG`）時，本機記憶層與專案知識庫（`WORKFLOW_RAG_DB`）並存互補（注入順序：RAG 在前、本機記憶指引在後），且**全程嚴格唯讀**：
+
+- **唯讀介面與引用**：
+  - CLI：`PYTHONPATH=<WORKFLOW_AC_ROOT>/src <WORKFLOW_AC_PYTHON> -B -m agent_context.cli workflow <role>`（stdout 為單行 JSON `{"ok","payload","role"}`）。
+  - MCP：僅限唯讀工具 `search_context`、`get_context`。
+  - 引用格式：於 `context-map.md`、`milestones.md` 或審查報告引用本機記憶來源時，統一標記為 `[ac:SRC_ID/REL_PATH]`。
+- **五角色查詢職責**：
+  - **Explorer**：執行 `agent_context.cli workflow explorer --text <關鍵字>`（或 `search_context` / `get_context`），盤點相關本機記憶與規劃脈絡，並於 `context-map.md` 的 `## 本機記憶脈絡` 記錄摘要與 `[ac:SRC_ID/REL_PATH]` 來源。
+  - **Planner**：執行 `agent_context.cli workflow planner --text <規劃主題>`（或唯讀 MCP），取得 `constraints`（`approved` 且 `active`）與 `excluded` 清單納入規劃與檔案邊界設計。
+  - **Builder**：實作前可執行 `agent_context.cli workflow builder --doc SRC_ID/REL_PATH`（或 `get_context`），核對受影響模組之本機記憶與先前記錄的 `[ac:SRC_ID/REL_PATH]` 內容。
+  - **Auditor**：審計前執行 `agent_context.cli workflow auditor --report <report-file>`（或 `get_context`），依 [audit-checklist.md](./audit-checklist.md) 驗證報告／規劃引用的 `[ac:SRC_ID/REL_PATH]` 有效性與 `context-map.md` 記錄完整性。
+  - **Sentinel**：訪談或巡檢需查閱本機記憶時僅可使用 `search_context` / `get_context` 唯讀讀取；**嚴禁寫回**（`agent_context.cli workflow sentinel` 固定回傳 exit `64`）。
+- **嚴禁寫回與護欄**：所有角色皆不得寫入本機記憶庫、更新索引或執行 `rebuild`、`reconcile`、`index`、`worker` 等狀態變更子命令或參數。
