@@ -1112,6 +1112,18 @@ cat > "$RUN_DIR/progress-done.md" <<'EOF'
 EOF
 assert_ok "done progress.md ignores staleness" bash "$SCRIPTS_DIR/check-stale.sh" "$RUN_DIR/progress-done.md" --max-minutes 20
 
+# 10. RAG reference integration checks
+for rag_role in explorer planner builder auditor sentinel; do
+  assert_ok "roles.md documents $rag_role RAG conditional step" \
+    grep -Eq "WORKFLOW_RAG_DB.*tw_adapter\.py ${rag_role}.*rag_query.*rag_verify" "$SKILL_DIR/references/roles.md"
+done
+assert_ok "artifacts.md context-map template includes ## 相關知識庫約束" \
+  grep -Fxq '## 相關知識庫約束' "$SKILL_DIR/references/artifacts.md"
+assert_ok "audit-checklist.md includes approved ruling check" \
+  grep -Fq 'approved' "$SKILL_DIR/references/audit-checklist.md"
+assert_ok "audit-checklist.md includes SOURCE_HASH_MISMATCH check" \
+  grep -Fq 'SOURCE_HASH_MISMATCH' "$SKILL_DIR/references/audit-checklist.md"
+
 echo "========================================"
 echo "Selftest summary: PASS=$PASS FAIL=$FAIL"
 [[ "$FAIL" -eq 0 ]]
