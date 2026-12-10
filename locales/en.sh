@@ -38,6 +38,9 @@ wf_locale_lookup_en() {
     install.prompt.enable_rag) printf '%s' 'Enable ai-harness RAG integration? [y/N]: ' ;;
     install.prompt.rag_root) printf '%s' 'RAG harness root path [%s]: ' ;;
     install.prompt.rag_db) printf '%s' 'RAG SQLite database path (optional, Enter for CLI mode): ' ;;
+    install.prompt.rag_db_detected) printf '%s' 'Detected RAG SQLite database [%s] (Enter to use, "none" or "-" for CLI mode): ' ;;
+    install.prompt.rag_db_hint) printf '%s' 'Tip: Enter an absolute index.sqlite path to auto-register read-only MCP; press Enter for CLI mode if none exists or per-project DBs are used.' ;;
+    install.prompt.conflict_backup) printf '%s' 'Existing file conflicts detected. Automatically back up old files and continue installation? [y/N]: ' ;;
 
     install.rag.cloning) printf '%s' 'Cloning ai-harness from %s to %s...' ;;
     install.rag.clone_dry_run) printf '%s' '[DRY-RUN] git clone -- %s %s' ;;
@@ -45,6 +48,16 @@ wf_locale_lookup_en() {
     install.rag.harness_missing) printf '%s' 'Error: ai-harness files missing under %s (expected setup/rag-lib/rag_mcp.py and setup/rag-lib/teamwork/tw_adapter.py)' ;;
     install.rag.cli_fallback) printf '%s' '[INFO] RAG for %s uses CLI mode (no MCP config file written).' ;;
     install.rag.status_header) printf '%s' 'RAG integration:' ;;
+
+    install.conflict.rerun_hint) printf '%s' 'Hint: Re-run with --backup to rename conflicting files and continue: %s' ;;
+
+    install.next.header) printf '%s' 'Next steps:' ;;
+    install.next.status) printf '%s' '  Check status: ./install.sh --status' ;;
+    install.next.rag_cli_intro) printf '%s' '  RAG is in CLI mode (suitable when no DB exists yet or each project uses a separate DB).' ;;
+    install.next.rag_cli_index) printf '%s' '  Build an index: python3 %s/setup/rag-lib/rag.py rebuild --db %s ...' ;;
+    install.next.rag_cli_upgrade) printf '%s' '  Upgrade to MCP mode later: %s' ;;
+    install.next.rag_mcp_done) printf '%s' '  Registered read-only ai-harness-rag MCP server for: %s' ;;
+    install.next.rag_mcp_restart) printf '%s' '  Restart those agents to load the MCP server.' ;;
 
     uninstall.usage.header) printf '%s' 'Usage: %s [OPTIONS]' ;;
     uninstall.usage.desc1) printf '%s' 'Safely uninstall workflow skill symlinks pointing to this repository.' ;;
