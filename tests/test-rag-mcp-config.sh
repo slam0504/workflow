@@ -778,7 +778,59 @@ wf_assert_eq "B8a sentinel HOME completely untouched" "0" "$sentinel_entries"
 
 export HOME="$OLD_HOME"
 
+# --- T11: Dotted-key duplicate table rejected even without tomllib (R3-B1) ---
+DOTTED_DUP_TOML="${TEST_HOME}/dotted_dup.toml"
+printf 'a.b = 1\n[a]\nc = 2\n' > "$DOTTED_DUP_TOML"
+DOTTED_DUP_HASH_BEFORE=$(cksum "$DOTTED_DUP_TOML")
+
+rc=0
+out=$(python3 -B -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import rag_mcp_config
+rag_mcp_config._TOMLLIB = None
+sys.exit(rag_mcp_config.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "check"]))
+' "${REPO_ROOT}/lib" "$DOTTED_DUP_TOML" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_eq "T11a dotted-key duplicate table check (no tomllib) exits 2" "2" "$rc"
+
+rc=0
+out=$(python3 -B -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import rag_mcp_config
+rag_mcp_config._TOMLLIB = None
+sys.exit(rag_mcp_config.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "apply"]))
+' "${REPO_ROOT}/lib" "$DOTTED_DUP_TOML" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_eq "T11b dotted-key duplicate table apply (no tomllib) exits 2" "2" "$rc"
+DOTTED_DUP_HASH_AFTER=$(cksum "$DOTTED_DUP_TOML")
+wf_assert_eq "T11c dotted-key duplicate table bytes untouched" "$DOTTED_DUP_HASH_BEFORE" "$DOTTED_DUP_HASH_AFTER"
+
+# --- T12: Legal TOML string containing U+2028 preserves line indices (R3-B2) ---
+U2028_TOML="${TEST_HOME}/u2028.toml"
+python3 -B -I -c '
+import sys
+content = "banner = \"a\u2028b\"\n[mcp_servers.ai-harness-rag]\ncommand = \"old\"\nargs = []\n[other]\nkeep = true\n"
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    f.write(content)
+' "$U2028_TOML"
+
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$U2028_TOML" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T12a U+2028 toml check exits 0" "0" "$rc"
+wf_assert_eq "T12b U+2028 toml check outputs mismatch" "mismatch" "$out"
+
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$U2028_TOML" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_eq "T12c U+2028 toml apply exits 0" "0" "$rc"
+wf_assert_eq "T12d U+2028 toml apply outputs updated" "updated" "$out"
+wf_assert_contains "T12e U+2028 toml preserves [other]" "$(cat "$U2028_TOML")" "keep = true"
+wf_assert_contains "T12f U+2028 toml writes new rag_mcp_py" "$(cat "$U2028_TOML")" "$VALID_MCP_PY"
+
+rc=0
+out=$(python3 -B -I "$PY_TOOL" toml "$U2028_TOML" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T12g U+2028 toml post-update check outputs unchanged" "unchanged" "$out"
+
 REAL_HOME_AFTER=$(_real_home_snapshot "$REAL_HOME_ORIG")
 wf_assert_eq "B8b real HOME completely untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 176
+wf_test_summary 186

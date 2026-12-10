@@ -293,6 +293,16 @@ class _InlineTableSpan:
         self.entries = entries
 
 
+def _split_lf_lines(text: str) -> list:
+    """Split text strictly on LF ('\\n'), preserving line endings (ignores U+2028/U+2029)."""
+    if not text:
+        return []
+    parts = text.split("\n")
+    if parts[-1] == "":
+        return [p + "\n" for p in parts[:-1]]
+    return [p + "\n" for p in parts[:-1]] + [parts[-1]]
+
+
 class _TomlParser:
     """Minimal strict TOML 1.0 scanner/parser with line-span tracking."""
 
@@ -305,6 +315,7 @@ class _TomlParser:
         self.kv_statements = []
         self.root = {}
         self._explicit_tables = set()
+        self._dotted_tables = set()
         self._array_tables = set()
         self._sealed_inline = set()
         self.mcp_servers_inline = None
@@ -712,6 +723,7 @@ class _TomlParser:
                     if (
                         not isinstance(node, dict)
                         or table_key in self._explicit_tables
+                        or table_key in self._dotted_tables
                         or list_key in self._array_tables
                     ):
                         raise ConfigParseError(f"duplicate or conflicting table '{'.'.join(path)}'")
@@ -759,6 +771,8 @@ class _TomlParser:
                 raise ConfigParseError(f"cannot extend inline table '{'.'.join(full)}'")
             if part not in cur:
                 cur[part] = {}
+                if scoped_prefix is not None:
+                    self._dotted_tables.add(scoped_prefix)
             elif not isinstance(cur[part], dict):
                 raise ConfigParseError(f"key '{'.'.join(full)}' is not a table")
             cur = cur[part]
@@ -832,7 +846,7 @@ class _TomlParser:
                 end_line = self.line if self.pos == self.n and (self.n == 0 or self.text.endswith("\n")) else (self.line + 1 if self._eof() else self.line)
                 self.kv_statements.append(_TomlKVStatement(current_path + key_path, stmt_line, end_line))
 
-        total_lines = len(self.text.splitlines(keepends=True))
+        total_lines = len(_split_lf_lines(self.text))
         if self.sections and self.sections[-1].end_line is None:
             self.sections[-1].end_line = total_lines
 
@@ -1026,7 +1040,7 @@ def handle_toml(
         )
     else:
         block = _format_toml_section(server_name, rag_mcp_py, db_path, eol)
-        lines = raw.splitlines(keepends=True)
+        lines = _split_lf_lines(raw)
 
         # Identify matching main section, subtables, and any inline/dotted KV lines defining target_path
         main_sections = [
