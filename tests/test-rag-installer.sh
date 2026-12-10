@@ -741,6 +741,11 @@ for ac_flag in --ac-root --ac-python --ac-config-dir --ac-local-config; do
   out=$(WORKFLOW_LANG=zh-TW "$INSTALL_SH" --non-interactive --agents claude "$ac_flag" "" --home "$c18_home" --config "$c18_cfg" 2>&1) || rc=$?
   wf_assert_rc "T18e empty ${ac_flag} returns exit 2" 2 "$rc" "$out"
   wf_assert_contains "T18f empty ${ac_flag} prints zh-TW error" "$out" "錯誤："
+
+  rc=0
+  out=$(WORKFLOW_LANG=zh-TW "$INSTALL_SH" --non-interactive --agents claude "$ac_flag" 2>&1) || rc=$?
+  wf_assert_rc "T18e2 missing arg for ${ac_flag} returns exit 2" 2 "$rc" "$out"
+  wf_assert_contains "T18f2 missing arg for ${ac_flag} prints zh-TW error" "$out" "錯誤：${ac_flag} 不可為空"
 done
 
 for ac_sub_flag in --ac-python --ac-config-dir --ac-local-config; do
@@ -862,4 +867,4 @@ wf_assert_eq "T18aq --ac-* conflict rerun writes ac_python" "$c18_sp_py" "$(wf_c
 REAL_HOME_AFTER=$(_snapshot_real_home_mcp "$REAL_HOME_ORIG")
 wf_assert_eq "T12a real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 262
+wf_test_summary 270

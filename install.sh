@@ -300,13 +300,13 @@ _normalize_and_validate_ac_path() {
     return 0
   fi
 
-  if ! _wf_ac_path_is_valid "$key" "$raw"; then
+  if ! _wf_ac_path_is_valid "$key" "$raw" 2>/dev/null; then
     wf_msgln install.ac.invalid_path "$key" "$raw" >&2
     return 2
   fi
 
   norm=$(_wf_lex_norm_path "$raw")
-  if ! _wf_ac_path_is_valid "$key" "$norm"; then
+  if ! _wf_ac_path_is_valid "$key" "$norm" 2>/dev/null; then
     wf_msgln install.ac.invalid_path "$key" "$norm" >&2
     return 2
   fi
@@ -528,25 +528,25 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     --ac-root)
-      [ "$#" -ge 2 ] || { printf 'Error: --ac-root requires a value\n' >&2; exit 1; }
+      [ "$#" -ge 2 ] || { wf_msgln install.ac.empty_flag "--ac-root" >&2; exit 2; }
       has_opt_ac_root=1
       opt_ac_root="$2"
       shift 2
       ;;
     --ac-python)
-      [ "$#" -ge 2 ] || { printf 'Error: --ac-python requires a value\n' >&2; exit 1; }
+      [ "$#" -ge 2 ] || { wf_msgln install.ac.empty_flag "--ac-python" >&2; exit 2; }
       has_opt_ac_python=1
       opt_ac_python="$2"
       shift 2
       ;;
     --ac-config-dir)
-      [ "$#" -ge 2 ] || { printf 'Error: --ac-config-dir requires a value\n' >&2; exit 1; }
+      [ "$#" -ge 2 ] || { wf_msgln install.ac.empty_flag "--ac-config-dir" >&2; exit 2; }
       has_opt_ac_config_dir=1
       opt_ac_config_dir="$2"
       shift 2
       ;;
     --ac-local-config)
-      [ "$#" -ge 2 ] || { printf 'Error: --ac-local-config requires a value\n' >&2; exit 1; }
+      [ "$#" -ge 2 ] || { wf_msgln install.ac.empty_flag "--ac-local-config" >&2; exit 2; }
       has_opt_ac_local_config=1
       opt_ac_local_config="$2"
       shift 2
