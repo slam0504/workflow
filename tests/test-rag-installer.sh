@@ -722,9 +722,144 @@ wf_assert_rc "T17d CLI mode with space in harness root exits 0" 0 "$rc" "$out"
 wf_assert_contains "T17e CLI index hint quotes full rag.py path with spaces" "$out" "python3 '${c17_sp_h}/setup/rag-lib/rag\\.py' rebuild --db '${c17_sp_h}/\\.scratch/generic-rag/index\\.sqlite'"
 
 # =============================================================================
+# 17. agent-context (--ac-*) flags, validation, rerun preservation, dry-run, status
+# =============================================================================
+# 17a: --help lists all four --ac-* flags (uses help_out from T0)
+wf_assert_contains "T18a --help lists --ac-root" "$help_out" "[[:space:]]--ac-root"
+wf_assert_contains "T18b --help lists --ac-python" "$help_out" "[[:space:]]--ac-python"
+wf_assert_contains "T18c --help lists --ac-config-dir" "$help_out" "[[:space:]]--ac-config-dir"
+wf_assert_contains "T18d --help lists --ac-local-config" "$help_out" "[[:space:]]--ac-local-config"
+
+# 17b: Empty flag values and missing --ac-root -> exit 2 + localized error
+c18_dir="${WF_TEST_TMP}/t18-ac"
+c18_home="${c18_dir}/home"
+c18_cfg="${c18_dir}/roles.conf"
+mkdir -p "$c18_home"
+
+for ac_flag in --ac-root --ac-python --ac-config-dir --ac-local-config; do
+  rc=0
+  out=$(WORKFLOW_LANG=zh-TW "$INSTALL_SH" --non-interactive --agents claude "$ac_flag" "" --home "$c18_home" --config "$c18_cfg" 2>&1) || rc=$?
+  wf_assert_rc "T18e empty ${ac_flag} returns exit 2" 2 "$rc" "$out"
+  wf_assert_contains "T18f empty ${ac_flag} prints zh-TW error" "$out" "錯誤："
+done
+
+for ac_sub_flag in --ac-python --ac-config-dir --ac-local-config; do
+  rc=0
+  out=$(WORKFLOW_LANG=zh-TW "$INSTALL_SH" --non-interactive --agents claude "$ac_sub_flag" "${c18_dir}/val" --home "$c18_home" --config "$c18_cfg" 2>&1) || rc=$?
+  wf_assert_rc "T18g ${ac_sub_flag} without --ac-root returns exit 2" 2 "$rc" "$out"
+  wf_assert_contains "T18h ${ac_sub_flag} without --ac-root prints zh-TW error" "$out" "錯誤："
+done
+
+# 17c: Invalid --ac-* values (relative, leading dash, unsafe chars, forbidden keywords) -> exit 2
+for bad_ac in \
+  "relative/ac" \
+  "-dash/ac" \
+  '/tmp/bad$dir' \
+  '/tmp/bad`id`/ac' \
+  '/tmp/bad"ac' \
+  "/tmp/bad'ac" \
+  '/tmp/bad\ac' \
+  "/tmp/rebuild/../ok" \
+  "/tmp/reconcile/ac" \
+  "/tmp/ac-index/dir" \
+  "/tmp/worker/ac"; do
+  rc=0
+  out=$(WORKFLOW_LANG=zh-TW "$INSTALL_SH" --non-interactive --agents claude --ac-root "$bad_ac" --home "$c18_home" --config "$c18_cfg" 2>&1) || rc=$?
+  wf_assert_rc "T18i invalid --ac-root (${bad_ac}) returns exit 2" 2 "$rc" "$out"
+  wf_assert_contains "T18j invalid --ac-root (${bad_ac}) prints zh-TW error" "$out" "錯誤："
+done
+
+wf_assert_eq "T18k failed --ac-* validations write no roles.conf" "absent" "$([ -e "$c18_cfg" ] && echo present || echo absent)"
+
+# 17d: Non-interactive write with all four --ac-* flags (with trailing slash & dot segments normalized)
+c18_ac_root="${c18_dir}/ac-repo"
+c18_ac_python="${c18_dir}/ac-venv/bin/python"
+c18_ac_cfgdir="${c18_dir}/ac-cfg"
+c18_ac_local="${c18_dir}/ac-local/config.toml"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents claude,codex \
+  --ac-root "${c18_ac_root}/" \
+  --ac-python "${c18_dir}/sub/../ac-venv/bin/python" \
+  --ac-config-dir "$c18_ac_cfgdir" \
+  --ac-local-config "$c18_ac_local" \
+  --home "$c18_home" --config "$c18_cfg" 2>&1) || rc=$?
+wf_assert_rc "T18l non-interactive --ac-* install exit 0" 0 "$rc" "$out"
+wf_assert_eq "T18m roles.conf ac_root normalized" "$c18_ac_root" "$(wf_cfg_get "$c18_cfg" ac_root)"
+wf_assert_eq "T18n roles.conf ac_python normalized" "$c18_ac_python" "$(wf_cfg_get "$c18_cfg" ac_python)"
+wf_assert_eq "T18o roles.conf ac_config_dir" "$c18_ac_cfgdir" "$(wf_cfg_get "$c18_cfg" ac_config_dir)"
+wf_assert_eq "T18p roles.conf ac_local_config" "$c18_ac_local" "$(wf_cfg_get "$c18_cfg" ac_local_config)"
+
+# 17e: Idempotent rerun without --ac-* flags preserves existing ac_* and reports unchanged
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents claude,codex --home "$c18_home" --config "$c18_cfg" 2>&1) || rc=$?
+wf_assert_rc "T18q idempotent rerun without --ac-* exit 0" 0 "$rc" "$out"
+wf_assert_contains "T18r idempotent rerun reports config unchanged" "$out" "\\[OK\\] \\(unchanged\\) config"
+wf_assert_eq "T18s idempotent rerun preserves ac_root" "$c18_ac_root" "$(wf_cfg_get "$c18_cfg" ac_root)"
+wf_assert_eq "T18t idempotent rerun preserves ac_python" "$c18_ac_python" "$(wf_cfg_get "$c18_cfg" ac_python)"
+
+# 17f: Rerun changing agents & overriding only --ac-python with --backup preserves other ac_* keys
+c18_ac_python2="${c18_dir}/ac-venv2/bin/python"
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --backup --agents claude --ac-python "$c18_ac_python2" --home "$c18_home" --config "$c18_cfg" 2>&1) || rc=$?
+wf_assert_rc "T18u rerun with --ac-python override exit 0" 0 "$rc" "$out"
+wf_assert_eq "T18v rerun preserves ac_root" "$c18_ac_root" "$(wf_cfg_get "$c18_cfg" ac_root)"
+wf_assert_eq "T18w rerun updates ac_python" "$c18_ac_python2" "$(wf_cfg_get "$c18_cfg" ac_python)"
+wf_assert_eq "T18x rerun preserves ac_config_dir" "$c18_ac_cfgdir" "$(wf_cfg_get "$c18_cfg" ac_config_dir)"
+wf_assert_eq "T18y rerun preserves ac_local_config" "$c18_ac_local" "$(wf_cfg_get "$c18_cfg" ac_local_config)"
+
+# 17g: --status displays agent-context section when ac_root set, omits when unset
+rc=0
+st_ac=$(WORKFLOW_LANG=en "$INSTALL_SH" --status --home "$c18_home" --config "$c18_cfg" 2>&1) || rc=$?
+wf_assert_rc "T18z --status with ac_* exit 0" 0 "$rc" "$st_ac"
+wf_assert_contains "T18aa --status shows agent-context header" "$st_ac" "agent-context integration:"
+wf_assert_contains "T18ab --status shows ac_root" "$st_ac" "ac_root: ${c18_ac_root}"
+wf_assert_contains "T18ac --status shows ac_python" "$st_ac" "ac_python: ${c18_ac_python2}"
+wf_assert_contains "T18ad --status shows ac_config_dir" "$st_ac" "ac_config_dir: ${c18_ac_cfgdir}"
+wf_assert_contains "T18ae --status shows ac_local_config" "$st_ac" "ac_local_config: ${c18_ac_local}"
+wf_assert_not_contains "T18af --status without ac_* omits agent-context" "$st_nonrag" "agent-context integration:|ac_root:|ac_python:"
+
+# 17h: --dry-run displays ac_* when set, omits when unset
+c18_dry_home="${c18_dir}/dry-home"
+c18_dry_cfg="${c18_dir}/dry.conf"
+mkdir -p "$c18_dry_home"
+rc=0
+ac_dry=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --dry-run --agents claude \
+  --ac-root "$c18_ac_root" --ac-python "$c18_ac_python" \
+  --ac-config-dir "$c18_ac_cfgdir" --ac-local-config "$c18_ac_local" \
+  --home "$c18_dry_home" --config "$c18_dry_cfg" 2>&1) || rc=$?
+wf_assert_rc "T18ag --dry-run with ac_* exit 0" 0 "$rc" "$ac_dry"
+wf_assert_contains "T18ah --dry-run shows ac_root" "$ac_dry" "ac_root=${c18_ac_root}"
+wf_assert_contains "T18ai --dry-run shows ac_python" "$ac_dry" "ac_python=${c18_ac_python}"
+wf_assert_contains "T18aj --dry-run shows ac_config_dir" "$ac_dry" "ac_config_dir=${c18_ac_cfgdir}"
+wf_assert_contains "T18ak --dry-run shows ac_local_config" "$ac_dry" "ac_local_config=${c18_ac_local}"
+wf_assert_not_contains "T18al non-AC --dry-run omits ac_root" "$nonrag_dry" "ac_root|ac_python|ac_config_dir|ac_local_config"
+
+# 17i: Conflict rerun hint preserves --ac-* flags (including spaces in path) and executes cleanly
+c18_sp_home="${c18_dir}/sp-home"
+c18_sp_cfg="${c18_dir}/sp.conf"
+c18_sp_ac="${c18_dir}/my ac repo"
+c18_sp_py="${c18_dir}/my ac venv/bin/python"
+c18_sp_err="${c18_dir}/sp.err"
+mkdir -p "$c18_sp_home"
+printf 'old-ac-conflict\n' > "$c18_sp_cfg"
+rc=0
+WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents claude \
+  --ac-root "$c18_sp_ac" --ac-python "$c18_sp_py" \
+  --home "$c18_sp_home" --config "$c18_sp_cfg" >/dev/null 2>"$c18_sp_err" || rc=$?
+c18_sp_err_txt=$(cat "$c18_sp_err")
+wf_assert_rc "T18am --ac-* conflict without --backup exit 1" 1 "$rc" "$c18_sp_err_txt"
+wf_assert_contains "T18an conflict stderr rerun cmd includes --ac-root" "$c18_sp_err_txt" " --ac-root '.*my ac repo'"
+rc=0
+rerun_out=$(_extract_and_run_rerun "$c18_sp_err_txt" 2>&1) || rc=$?
+wf_assert_rc "T18ao --ac-* conflict rerun cmd executes exit 0" 0 "$rc" "$rerun_out"
+wf_assert_eq "T18ap --ac-* conflict rerun writes ac_root" "$c18_sp_ac" "$(wf_cfg_get "$c18_sp_cfg" ac_root)"
+wf_assert_eq "T18aq --ac-* conflict rerun writes ac_python" "$c18_sp_py" "$(wf_cfg_get "$c18_sp_cfg" ac_python)"
+
+# =============================================================================
 # 16. Real $HOME untouched
 # =============================================================================
 REAL_HOME_AFTER=$(_snapshot_real_home_mcp "$REAL_HOME_ORIG")
 wf_assert_eq "T12a real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 189
+wf_test_summary 262

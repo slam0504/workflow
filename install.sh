@@ -52,6 +52,10 @@ usage() {
   wf_msgln install.usage.opt_with_rag
   wf_msgln install.usage.opt_rag_db
   wf_msgln install.usage.opt_rag_repo_url
+  wf_msgln install.usage.opt_ac_root
+  wf_msgln install.usage.opt_ac_python
+  wf_msgln install.usage.opt_ac_config_dir
+  wf_msgln install.usage.opt_ac_local_config
   wf_msgln install.usage.opt_help
 }
 
@@ -287,6 +291,29 @@ _normalize_and_validate_rag_path() {
   printf '%s\n' "$norm"
 }
 
+_normalize_and_validate_ac_path() {
+  local key="$1"
+  local raw="${2:-}"
+  local norm
+
+  if [ -z "$raw" ]; then
+    return 0
+  fi
+
+  if ! _wf_ac_path_is_valid "$key" "$raw"; then
+    wf_msgln install.ac.invalid_path "$key" "$raw" >&2
+    return 2
+  fi
+
+  norm=$(_wf_lex_norm_path "$raw")
+  if ! _wf_ac_path_is_valid "$key" "$norm"; then
+    wf_msgln install.ac.invalid_path "$key" "$norm" >&2
+    return 2
+  fi
+
+  printf '%s\n' "$norm"
+}
+
 _dir_is_empty() {
   local d="$1"
   local count
@@ -300,6 +327,7 @@ run_status() {
   local opt_home="$2"
   local cfg_repo_root cfg_agents cfg_host cfg_planner cfg_auditor cfg_reviewer cfg_skills
   local cfg_rag_root cfg_rag_db harness_state rag_mode mcp_state mcp_rc mcp_cfg_path
+  local cfg_ac_root cfg_ac_python cfg_ac_config_dir cfg_ac_local_config
   local rest_agents agent rest_skills skill skills_dir src_dir target_path state
 
   if [ ! -f "$cfg_path" ]; then
@@ -318,6 +346,10 @@ run_status() {
   cfg_skills=$(wf_cfg_get "$cfg_path" skills || true)
   cfg_rag_root=$(wf_cfg_get "$cfg_path" rag_harness_root || true)
   cfg_rag_db=$(wf_cfg_get "$cfg_path" rag_db_path || true)
+  cfg_ac_root=$(wf_cfg_get "$cfg_path" ac_root || true)
+  cfg_ac_python=$(wf_cfg_get "$cfg_path" ac_python || true)
+  cfg_ac_config_dir=$(wf_cfg_get "$cfg_path" ac_config_dir || true)
+  cfg_ac_local_config=$(wf_cfg_get "$cfg_path" ac_local_config || true)
 
   printf 'Config: %s\n' "$cfg_path"
   printf 'repo_root: %s\n' "$cfg_repo_root"
@@ -391,6 +423,18 @@ run_status() {
       fi
     done
   fi
+
+  if [ -n "$cfg_ac_root" ]; then
+    wf_msgln install.ac.status_header
+    printf '  ac_root: %s\n' "$cfg_ac_root"
+    printf '  ac_python: %s\n' "${cfg_ac_python:-<none>}"
+    if [ -n "$cfg_ac_config_dir" ]; then
+      printf '  ac_config_dir: %s\n' "$cfg_ac_config_dir"
+    fi
+    if [ -n "$cfg_ac_local_config" ]; then
+      printf '  ac_local_config: %s\n' "$cfg_ac_local_config"
+    fi
+  fi
   return 0
 }
 
@@ -407,9 +451,17 @@ opt_config=""
 opt_with_rag=""
 opt_rag_db=""
 opt_rag_repo_url=""
+opt_ac_root=""
+opt_ac_python=""
+opt_ac_config_dir=""
+opt_ac_local_config=""
 has_opt_with_rag=0
 has_opt_rag_db=0
 has_opt_rag_repo_url=0
+has_opt_ac_root=0
+has_opt_ac_python=0
+has_opt_ac_config_dir=0
+has_opt_ac_local_config=0
 opt_non_interactive=0
 opt_dry_run=0
 opt_backup=0
@@ -475,6 +527,30 @@ while [ "$#" -gt 0 ]; do
       opt_rag_repo_url="$2"
       shift 2
       ;;
+    --ac-root)
+      [ "$#" -ge 2 ] || { printf 'Error: --ac-root requires a value\n' >&2; exit 1; }
+      has_opt_ac_root=1
+      opt_ac_root="$2"
+      shift 2
+      ;;
+    --ac-python)
+      [ "$#" -ge 2 ] || { printf 'Error: --ac-python requires a value\n' >&2; exit 1; }
+      has_opt_ac_python=1
+      opt_ac_python="$2"
+      shift 2
+      ;;
+    --ac-config-dir)
+      [ "$#" -ge 2 ] || { printf 'Error: --ac-config-dir requires a value\n' >&2; exit 1; }
+      has_opt_ac_config_dir=1
+      opt_ac_config_dir="$2"
+      shift 2
+      ;;
+    --ac-local-config)
+      [ "$#" -ge 2 ] || { printf 'Error: --ac-local-config requires a value\n' >&2; exit 1; }
+      has_opt_ac_local_config=1
+      opt_ac_local_config="$2"
+      shift 2
+      ;;
     --non-interactive)
       opt_non_interactive=1
       shift
@@ -532,6 +608,59 @@ if [ "$has_opt_rag_repo_url" -eq 1 ] && [ -z "$opt_rag_repo_url" ]; then
   printf 'Error: --rag-repo-url cannot be empty\n' >&2
   exit 2
 fi
+
+if [ "$has_opt_ac_root" -eq 1 ] && [ -z "$opt_ac_root" ]; then
+  wf_msgln install.ac.empty_flag "--ac-root" >&2
+  exit 2
+fi
+if [ "$has_opt_ac_python" -eq 1 ] && [ -z "$opt_ac_python" ]; then
+  wf_msgln install.ac.empty_flag "--ac-python" >&2
+  exit 2
+fi
+if [ "$has_opt_ac_config_dir" -eq 1 ] && [ -z "$opt_ac_config_dir" ]; then
+  wf_msgln install.ac.empty_flag "--ac-config-dir" >&2
+  exit 2
+fi
+if [ "$has_opt_ac_local_config" -eq 1 ] && [ -z "$opt_ac_local_config" ]; then
+  wf_msgln install.ac.empty_flag "--ac-local-config" >&2
+  exit 2
+fi
+
+ac_root=""
+ac_python=""
+ac_config_dir=""
+ac_local_config=""
+if [ -n "$cfg_path" ] && [ -f "$cfg_path" ] && [ ! -L "$cfg_path" ] && wf_cfg_validate "$cfg_path" >/dev/null 2>&1; then
+  ac_root=$(wf_cfg_get "$cfg_path" ac_root 2>/dev/null || true)
+  ac_python=$(wf_cfg_get "$cfg_path" ac_python 2>/dev/null || true)
+  ac_config_dir=$(wf_cfg_get "$cfg_path" ac_config_dir 2>/dev/null || true)
+  ac_local_config=$(wf_cfg_get "$cfg_path" ac_local_config 2>/dev/null || true)
+fi
+
+if [ "$has_opt_ac_root" -eq 1 ]; then
+  ac_root="$opt_ac_root"
+fi
+if [ "$has_opt_ac_python" -eq 1 ]; then
+  ac_python="$opt_ac_python"
+fi
+if [ "$has_opt_ac_config_dir" -eq 1 ]; then
+  ac_config_dir="$opt_ac_config_dir"
+fi
+if [ "$has_opt_ac_local_config" -eq 1 ]; then
+  ac_local_config="$opt_ac_local_config"
+fi
+
+if [ -n "$ac_python" ] || [ -n "$ac_config_dir" ] || [ -n "$ac_local_config" ]; then
+  if [ -z "$ac_root" ]; then
+    wf_msgln install.ac.missing_root >&2
+    exit 2
+  fi
+fi
+
+ac_root=$(_normalize_and_validate_ac_path "ac_root" "$ac_root") || exit $?
+ac_python=$(_normalize_and_validate_ac_path "ac_python" "$ac_python") || exit $?
+ac_config_dir=$(_normalize_and_validate_ac_path "ac_config_dir" "$ac_config_dir") || exit $?
+ac_local_config=$(_normalize_and_validate_ac_path "ac_local_config" "$ac_local_config") || exit $?
 
 if [ "$opt_non_interactive" -eq 1 ]; then
   if [ -z "$opt_agents" ]; then
@@ -807,10 +936,22 @@ _print_dry_run_config() {
   if [ -n "$rag_db_path" ]; then
     printf '  rag_db_path=%s\n' "$rag_db_path"
   fi
+  if [ -n "$ac_root" ]; then
+    printf '  ac_root=%s\n' "$ac_root"
+  fi
+  if [ -n "$ac_python" ]; then
+    printf '  ac_python=%s\n' "$ac_python"
+  fi
+  if [ -n "$ac_config_dir" ]; then
+    printf '  ac_config_dir=%s\n' "$ac_config_dir"
+  fi
+  if [ -n "$ac_local_config" ]; then
+    printf '  ac_local_config=%s\n' "$ac_local_config"
+  fi
 }
 
 _write_resolved_cfg() {
-  wf_cfg_write_rag "$cfg_path" "$REPO_ROOT" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path"
+  wf_cfg_write_rag_ac "$cfg_path" "$REPO_ROOT" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config"
 }
 
 _build_rerun_cmd() {
@@ -839,6 +980,18 @@ _build_rerun_cmd() {
     fi
     if [ "$has_opt_rag_repo_url" -eq 1 ] && [ -n "$opt_rag_repo_url" ]; then
       cmd="${cmd} --rag-repo-url $(_shell_quote "$opt_rag_repo_url")"
+    fi
+  fi
+  if [ -n "$ac_root" ]; then
+    cmd="${cmd} --ac-root $(_shell_quote "$ac_root")"
+    if [ -n "$ac_python" ]; then
+      cmd="${cmd} --ac-python $(_shell_quote "$ac_python")"
+    fi
+    if [ -n "$ac_config_dir" ]; then
+      cmd="${cmd} --ac-config-dir $(_shell_quote "$ac_config_dir")"
+    fi
+    if [ -n "$ac_local_config" ]; then
+      cmd="${cmd} --ac-local-config $(_shell_quote "$ac_local_config")"
     fi
   fi
   cmd="${cmd} --backup"
@@ -964,7 +1117,7 @@ while [ "$idx" -lt "$plan_count" ]; do
   idx=$((idx + 1))
 done
 
-cfg_state=$(wf_config_state "$cfg_path" "$REPO_ROOT" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path")
+cfg_state=$(wf_config_state_ac "$cfg_path" "$REPO_ROOT" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config")
 if [ "$cfg_state" = "conflict-file" ] || [ "$cfg_state" = "conflict-foreign-link" ]; then
   if [ "$opt_backup" -ne 1 ]; then
     printf 'Error: conflict (%s) at %s\n' "$cfg_state" "$cfg_path" >&2
