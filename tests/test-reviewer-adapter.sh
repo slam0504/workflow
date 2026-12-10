@@ -11,6 +11,8 @@ COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
 source "${SCRIPT_DIR}/helpers.sh"
 
 wf_test_init_home
+unset WORKFLOW_RAG_HARNESS_ROOT
+unset WORKFLOW_RAG_DB
 
 if [ ! -f "$COMMON_LIB" ]; then
   wf_test_fail "T0 lib/workflow-common.sh exists" "missing: ${COMMON_LIB}"
@@ -506,4 +508,80 @@ out=$(PATH="$MOCK_PATH" MOCK_CODEX_OUTPUT_TEXT="   " GIT_CEILING_DIRECTORIES="$W
   --topic "demo" --phase "p1" --round "1" --output "$neg_v3" --config "$cfg_3" 2>&1) || rc=$?
 wf_assert_rc "T4.13 whitespace-only output returns exit 1" 1 "$rc" "$out"
 
-wf_test_summary 76
+# ============================================================
+# Section 5: RAG flag pass-through (--rag-db, --rag-harness-root)
+# ============================================================
+RAG_ROOT="${WF_TEST_TMP}/rag-harness"
+RAG_DB_PATH="${WF_TEST_TMP}/rag.sqlite"
+mkdir -p "${RAG_ROOT}/setup/rag-lib/teamwork"
+printf '# stub\n' > "${RAG_ROOT}/setup/rag-lib/rag_mcp.py"
+printf '# stub\n' > "${RAG_ROOT}/setup/rag-lib/teamwork/tw_adapter.py"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$INVOKE" --help 2>&1) || rc=$?
+wf_assert_rc "T5.1 --help exits 0" 0 "$rc" "$out"
+wf_assert_contains "T5.2 --help lists --rag-db" "$out" '  --rag-db '
+wf_assert_contains "T5.3 --help lists --rag-harness-root" "$out" '  --rag-harness-root '
+
+rc=0
+out=$(PATH="$CLEAN_BIN" "$INVOKE" \
+  --workdir "$WORK_DIR" --base-sha "$BASE_SHA" --review-sha "$REVIEW_SHA" \
+  --topic "demo" --phase "p1" --round "1" --output "${OUT_DIR}/t5-rag-dry.md" \
+  --config "$cfg_3" --rag-harness-root "$RAG_ROOT" --rag-db "$RAG_DB_PATH" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T5.4 --dry-run with RAG flags exits 0" 0 "$rc" "$out"
+wf_assert_contains "T5.5 --dry-run prints [DRY-RUN] rag with db" "$out" "^\\[DRY-RUN\\] rag: root=${RAG_ROOT} db=${RAG_DB_PATH}\$"
+
+rc=0
+out=$(PATH="$CLEAN_BIN" "$INVOKE" \
+  --workdir "$WORK_DIR" --base-sha "$BASE_SHA" --review-sha "$REVIEW_SHA" \
+  --topic "demo" --phase "p1" --round "1" --output "${OUT_DIR}/t5-rag-cli-dry.md" \
+  --config "$cfg_3" --rag-harness-root "$RAG_ROOT" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T5.6 --dry-run with root-only RAG exits 0" 0 "$rc" "$out"
+wf_assert_contains "T5.7 --dry-run prints [DRY-RUN] rag cli mode" "$out" "^\\[DRY-RUN\\] rag: root=${RAG_ROOT} mode=cli\$"
+
+rm -f "$CODEX_LOG" "${OUT_DIR}/t5-rag-real.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CODEX_LOG="$CODEX_LOG" GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" "$INVOKE" \
+  --workdir "$WORK_DIR" --base-sha "$BASE_SHA" --review-sha "$REVIEW_SHA" \
+  --topic "demo" --phase "p1" --round "1" --output "${OUT_DIR}/t5-rag-real.md" \
+  --config "$cfg_3" --rag-harness-root "$RAG_ROOT" --rag-db "$RAG_DB_PATH" 2>&1) || rc=$?
+wf_assert_rc "T5.8 real run with RAG flags exits 0" 0 "$rc" "$out"
+t5_prompt=$(sed -n '/^DATA=/,$p' "$CODEX_LOG")
+wf_assert_contains "T5.9 prompt receives tw_adapter.py auditor --db" "$t5_prompt" "tw_adapter\\.py auditor --db ${RAG_DB_PATH}"
+wf_assert_contains "T5.10 prompt receives Read-Only RAG Context Guidance" "$t5_prompt" 'Read-Only RAG Context Guidance:'
+
+# Missing value errors -> exit 1
+rc=0
+out=$("$INVOKE" --rag-db 2>&1) || rc=$?
+wf_assert_rc "T5.11 --rag-db missing value exits 1" 1 "$rc" "$out"
+
+rc=0
+out=$("$INVOKE" --rag-db "" 2>&1) || rc=$?
+wf_assert_rc "T5.12 --rag-db empty value exits 1" 1 "$rc" "$out"
+
+rc=0
+out=$("$INVOKE" --rag-harness-root 2>&1) || rc=$?
+wf_assert_rc "T5.13 --rag-harness-root missing value exits 1" 1 "$rc" "$out"
+
+rc=0
+out=$("$INVOKE" --rag-harness-root "" 2>&1) || rc=$?
+wf_assert_rc "T5.14 --rag-harness-root empty value exits 1" 1 "$rc" "$out"
+
+# Unchanged behavior without RAG flags
+rc=0
+out=$(PATH="$CLEAN_BIN" "$INVOKE" \
+  --workdir "$WORK_DIR" --base-sha "$BASE_SHA" --review-sha "$REVIEW_SHA" \
+  --topic "demo" --phase "p1" --round "1" --output "${OUT_DIR}/t5-norag-dry.md" \
+  --config "$cfg_3" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T5.15 --dry-run without RAG flags exits 0" 0 "$rc" "$out"
+wf_assert_not_contains "T5.16 --dry-run without RAG flags omits [DRY-RUN] rag" "$out" '^\[DRY-RUN\] rag:'
+
+rm -f "$CODEX_LOG" "${OUT_DIR}/t5-norag-real.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CODEX_LOG="$CODEX_LOG" GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" "$INVOKE" \
+  --workdir "$WORK_DIR" --base-sha "$BASE_SHA" --review-sha "$REVIEW_SHA" \
+  --topic "demo" --phase "p1" --round "1" --output "${OUT_DIR}/t5-norag-real.md" \
+  --config "$cfg_3" 2>&1) || rc=$?
+wf_assert_not_contains "T5.17 prompt without RAG flags omits RAG guidance" "$(sed -n '/^DATA=/,$p' "$CODEX_LOG")" 'Read-Only RAG Context Guidance:|tw_adapter\.py'
+
+wf_test_summary 93

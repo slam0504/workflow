@@ -49,6 +49,8 @@ usage() {
   wf_msgln reviewer.usage.opt_tier
   wf_msgln reviewer.usage.opt_model
   wf_msgln reviewer.usage.opt_config
+  wf_msgln dispatch.usage.opt_rag_db
+  wf_msgln dispatch.usage.opt_rag_harness_root
   wf_msgln reviewer.usage.opt_dry_run
   wf_msgln reviewer.usage.opt_help
 }
@@ -117,6 +119,8 @@ AGENT_ARG=""
 TIER=""
 MODEL=""
 CONFIG_ARG=""
+RAG_DB=""
+RAG_HARNESS_ROOT=""
 DRY_RUN=0
 
 while [ "$#" -gt 0 ]; do
@@ -189,6 +193,16 @@ while [ "$#" -gt 0 ]; do
     --config)
       require_opt_val "$1" "$#" "${2:-}"
       CONFIG_ARG="$2"
+      shift 2
+      ;;
+    --rag-db)
+      require_opt_val "$1" "$#" "${2:-}"
+      RAG_DB="$2"
+      shift 2
+      ;;
+    --rag-harness-root)
+      require_opt_val "$1" "$#" "${2:-}"
+      RAG_HARNESS_ROOT="$2"
       shift 2
       ;;
     --dry-run)
@@ -294,6 +308,27 @@ build_review_prompt() {
     "- 回覆的最後一行必須嚴格只寫「審查結論：通過」或「審查結論：需修正」（不要加標點、反引號或其他字元）。"
 }
 
+append_dispatch_opts() {
+  if [ -n "$AGENT_ARG" ]; then
+    DISPATCH_ARGS+=(--agent "$AGENT_ARG")
+  fi
+  if [ -n "$TIER" ]; then
+    DISPATCH_ARGS+=(--tier "$TIER")
+  fi
+  if [ -n "$MODEL" ]; then
+    DISPATCH_ARGS+=(--model "$MODEL")
+  fi
+  if [ -n "$CONFIG_ARG" ]; then
+    DISPATCH_ARGS+=(--config "$CONFIG_ARG")
+  fi
+  if [ -n "$RAG_DB" ]; then
+    DISPATCH_ARGS+=(--rag-db "$RAG_DB")
+  fi
+  if [ -n "$RAG_HARNESS_ROOT" ]; then
+    DISPATCH_ARGS+=(--rag-harness-root "$RAG_HARNESS_ROOT")
+  fi
+}
+
 TMP_DRY_PROMPT=""
 cleanup_tmp() {
   if [ -n "${TMP_DRY_PROMPT:-}" ] && [ -f "$TMP_DRY_PROMPT" ]; then
@@ -314,18 +349,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     --output "$OUTPUT"
     --dry-run
   )
-  if [ -n "$AGENT_ARG" ]; then
-    DISPATCH_ARGS+=(--agent "$AGENT_ARG")
-  fi
-  if [ -n "$TIER" ]; then
-    DISPATCH_ARGS+=(--tier "$TIER")
-  fi
-  if [ -n "$MODEL" ]; then
-    DISPATCH_ARGS+=(--model "$MODEL")
-  fi
-  if [ -n "$CONFIG_ARG" ]; then
-    DISPATCH_ARGS+=(--config "$CONFIG_ARG")
-  fi
+  append_dispatch_opts
 
   dispatch_out=""
   rc=0
@@ -353,18 +377,7 @@ DISPATCH_ARGS=(
   --prompt-file "$PROMPT_FILE"
   --output "$OUTPUT"
 )
-if [ -n "$AGENT_ARG" ]; then
-  DISPATCH_ARGS+=(--agent "$AGENT_ARG")
-fi
-if [ -n "$TIER" ]; then
-  DISPATCH_ARGS+=(--tier "$TIER")
-fi
-if [ -n "$MODEL" ]; then
-  DISPATCH_ARGS+=(--model "$MODEL")
-fi
-if [ -n "$CONFIG_ARG" ]; then
-  DISPATCH_ARGS+=(--config "$CONFIG_ARG")
-fi
+append_dispatch_opts
 
 rc=0
 "$DISPATCH" "${DISPATCH_ARGS[@]+"${DISPATCH_ARGS[@]}"}" || rc=$?

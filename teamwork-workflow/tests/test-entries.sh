@@ -20,6 +20,8 @@ fi
 source "$HELPERS"
 
 wf_test_init_home
+unset WORKFLOW_RAG_HARNESS_ROOT
+unset WORKFLOW_RAG_DB
 
 if [ ! -f "$COMMON_LIB" ]; then
   wf_test_fail "lib/workflow-common.sh exists" "missing: ${COMMON_LIB}"
@@ -853,4 +855,118 @@ wf_assert_rc "T7.66 auditor mktemp failure under read-only dir exits 1" 1 "$rc" 
 
 chmod 755 "$ro_b1_dir"
 
-wf_test_summary 188
+# ============================================================
+# Section 8: RAG flag pass-through (--rag-db, --rag-harness-root)
+# ============================================================
+RAG_ROOT="${WF_TEST_TMP}/rag-harness"
+RAG_DB_PATH="${WF_TEST_TMP}/rag.sqlite"
+mkdir -p "${RAG_ROOT}/setup/rag-lib/teamwork"
+printf '# stub\n' > "${RAG_ROOT}/setup/rag-lib/rag_mcp.py"
+printf '# stub\n' > "${RAG_ROOT}/setup/rag-lib/teamwork/tw_adapter.py"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$PLANNER" --help 2>&1) || rc=$?
+wf_assert_rc "T8.1 planner --help exits 0" 0 "$rc" "$out"
+wf_assert_contains "T8.2 planner --help lists --rag-db" "$out" '  --rag-db '
+wf_assert_contains "T8.3 planner --help lists --rag-harness-root" "$out" '  --rag-harness-root '
+
+rc=0
+out=$(WORKFLOW_LANG=en "$AUDITOR" --help 2>&1) || rc=$?
+wf_assert_rc "T8.4 auditor --help exits 0" 0 "$rc" "$out"
+wf_assert_contains "T8.5 auditor --help lists --rag-db" "$out" '  --rag-db '
+wf_assert_contains "T8.6 auditor --help lists --rag-harness-root" "$out" '  --rag-harness-root '
+
+rc=0
+out=$(PATH="$CLEAN_BIN" "$PLANNER" \
+  --workdir "$GIT_WORK" --request "$REQ_FILE" --output "${OUT_DIR}/t8-p-dry.md" \
+  --config "$cfg_3" --rag-harness-root "$RAG_ROOT" --rag-db "$RAG_DB_PATH" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T8.7 planner --dry-run with RAG flags exits 0" 0 "$rc" "$out"
+wf_assert_contains "T8.8 planner --dry-run prints [DRY-RUN] rag with db" "$out" "^\\[DRY-RUN\\] rag: root=${RAG_ROOT} db=${RAG_DB_PATH}\$"
+
+rc=0
+out=$(PATH="$CLEAN_BIN" "$PLANNER" \
+  --workdir "$GIT_WORK" --request "$REQ_FILE" --output "${OUT_DIR}/t8-p-cli-dry.md" \
+  --config "$cfg_3" --rag-harness-root "$RAG_ROOT" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T8.9 planner --dry-run with root-only RAG exits 0" 0 "$rc" "$out"
+wf_assert_contains "T8.10 planner --dry-run prints [DRY-RUN] rag cli mode" "$out" "^\\[DRY-RUN\\] rag: root=${RAG_ROOT} mode=cli\$"
+
+rc=0
+out=$(PATH="$CLEAN_BIN" GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" "$AUDITOR" \
+  --mode final --workdir "$GIT_WORK" --request "$REQ_FILE" --milestones "$MS_FILE" \
+  --output "${OUT_DIR}/t8-a-dry.md" --config "$cfg_3" \
+  --rag-harness-root "$RAG_ROOT" --rag-db "$RAG_DB_PATH" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T8.11 auditor --dry-run with RAG flags exits 0" 0 "$rc" "$out"
+wf_assert_contains "T8.12 auditor --dry-run prints [DRY-RUN] rag with db" "$out" "^\\[DRY-RUN\\] rag: root=${RAG_ROOT} db=${RAG_DB_PATH}\$"
+
+rm -f "$CLAUDE_PROMPT_LOG" "${OUT_DIR}/t8-p-real.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_PROMPT_OUT="$CLAUDE_PROMPT_LOG" "$PLANNER" \
+  --workdir "$GIT_WORK" --request "$REQ_FILE" --output "${OUT_DIR}/t8-p-real.md" \
+  --config "$cfg_3" --rag-harness-root "$RAG_ROOT" --rag-db "$RAG_DB_PATH" 2>&1) || rc=$?
+wf_assert_rc "T8.13 planner real run with RAG flags exits 0" 0 "$rc" "$out"
+t8_p_prompt=$(cat "$CLAUDE_PROMPT_LOG")
+wf_assert_contains "T8.14 planner prompt receives tw_adapter.py planner --db" "$t8_p_prompt" "tw_adapter\\.py planner --db ${RAG_DB_PATH}"
+wf_assert_contains "T8.15 planner prompt receives Read-Only RAG Context Guidance" "$t8_p_prompt" 'Read-Only RAG Context Guidance:'
+
+rm -f "$CODEX_PROMPT_LOG" "${OUT_DIR}/t8-a-real.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CODEX_PROMPT_OUT="$CODEX_PROMPT_LOG" GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" "$AUDITOR" \
+  --mode final --workdir "$GIT_WORK" --request "$REQ_FILE" --milestones "$MS_FILE" \
+  --output "${OUT_DIR}/t8-a-real.md" --config "$cfg_3" \
+  --rag-harness-root "$RAG_ROOT" --rag-db "$RAG_DB_PATH" 2>&1) || rc=$?
+wf_assert_rc "T8.16 auditor real run with RAG flags exits 0" 0 "$rc" "$out"
+t8_a_prompt=$(cat "$CODEX_PROMPT_LOG")
+wf_assert_contains "T8.17 auditor prompt receives tw_adapter.py auditor --db" "$t8_a_prompt" "tw_adapter\\.py auditor --db ${RAG_DB_PATH}"
+wf_assert_contains "T8.18 auditor prompt receives Read-Only RAG Context Guidance" "$t8_a_prompt" 'Read-Only RAG Context Guidance:'
+
+# Missing value errors -> exit 1
+rc=0
+out=$("$PLANNER" --rag-db 2>&1) || rc=$?
+wf_assert_rc "T8.19 planner --rag-db missing value exits 1" 1 "$rc" "$out"
+
+rc=0
+out=$("$PLANNER" --rag-db "" 2>&1) || rc=$?
+wf_assert_rc "T8.20 planner --rag-db empty value exits 1" 1 "$rc" "$out"
+
+rc=0
+out=$("$PLANNER" --rag-harness-root 2>&1) || rc=$?
+wf_assert_rc "T8.21 planner --rag-harness-root missing value exits 1" 1 "$rc" "$out"
+
+rc=0
+out=$("$AUDITOR" --rag-db 2>&1) || rc=$?
+wf_assert_rc "T8.22 auditor --rag-db missing value exits 1" 1 "$rc" "$out"
+
+rc=0
+out=$("$AUDITOR" --rag-harness-root "" 2>&1) || rc=$?
+wf_assert_rc "T8.23 auditor --rag-harness-root empty value exits 1" 1 "$rc" "$out"
+
+# Unchanged behavior without RAG flags
+rc=0
+out=$(PATH="$CLEAN_BIN" "$PLANNER" \
+  --workdir "$GIT_WORK" --request "$REQ_FILE" --output "${OUT_DIR}/t8-p-norag-dry.md" \
+  --config "$cfg_3" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T8.24 planner --dry-run without RAG flags exits 0" 0 "$rc" "$out"
+wf_assert_not_contains "T8.25 planner --dry-run without RAG flags omits [DRY-RUN] rag" "$out" '^\[DRY-RUN\] rag:'
+
+rm -f "$CLAUDE_PROMPT_LOG" "${OUT_DIR}/t8-p-norag.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_PROMPT_OUT="$CLAUDE_PROMPT_LOG" "$PLANNER" \
+  --workdir "$GIT_WORK" --request "$REQ_FILE" --output "${OUT_DIR}/t8-p-norag.md" \
+  --config "$cfg_3" 2>&1) || rc=$?
+wf_assert_not_contains "T8.26 planner prompt without RAG flags omits RAG guidance" "$(cat "$CLAUDE_PROMPT_LOG")" 'Read-Only RAG Context Guidance:|tw_adapter\.py'
+
+rc=0
+out=$(PATH="$CLEAN_BIN" GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" "$AUDITOR" \
+  --mode final --workdir "$GIT_WORK" --request "$REQ_FILE" --milestones "$MS_FILE" \
+  --output "${OUT_DIR}/t8-a-norag-dry.md" --config "$cfg_3" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T8.27 auditor --dry-run without RAG flags exits 0" 0 "$rc" "$out"
+wf_assert_not_contains "T8.28 auditor --dry-run without RAG flags omits [DRY-RUN] rag" "$out" '^\[DRY-RUN\] rag:'
+
+rm -f "$CODEX_PROMPT_LOG" "${OUT_DIR}/t8-a-norag.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CODEX_PROMPT_OUT="$CODEX_PROMPT_LOG" GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" "$AUDITOR" \
+  --mode final --workdir "$GIT_WORK" --request "$REQ_FILE" --milestones "$MS_FILE" \
+  --output "${OUT_DIR}/t8-a-norag.md" --config "$cfg_3" 2>&1) || rc=$?
+wf_assert_not_contains "T8.29 auditor prompt without RAG flags omits RAG guidance" "$(cat "$CODEX_PROMPT_LOG")" 'Read-Only RAG Context Guidance:|tw_adapter\.py'
+
+wf_test_summary 217
