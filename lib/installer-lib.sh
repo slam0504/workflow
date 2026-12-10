@@ -384,7 +384,7 @@ wf_install_skill_link() {
   esac
 }
 
-wf_format_cfg_content() {
+wf_format_cfg_content_ac() {
   local repo_root="${1:-}"
   local agents_csv="${2:-}"
   local host="${3:-}"
@@ -394,6 +394,10 @@ wf_format_cfg_content() {
   local skills_csv="${7:-}"
   local rag_root="${8:-}"
   local rag_db="${9:-}"
+  local ac_root="${10:-}"
+  local ac_python="${11:-}"
+  local ac_config_dir="${12:-}"
+  local ac_local_config="${13:-}"
 
   printf '# workflow roles configuration\n'
   printf 'version=1\n'
@@ -412,9 +416,27 @@ wf_format_cfg_content() {
   if [ -n "$rag_db" ]; then
     printf 'rag_db_path=%s\n' "$rag_db"
   fi
+  if [ -n "$ac_root" ]; then
+    printf 'ac_root=%s\n' "$ac_root"
+  fi
+  if [ -n "$ac_python" ]; then
+    printf 'ac_python=%s\n' "$ac_python"
+  fi
+  if [ -n "$ac_config_dir" ]; then
+    printf 'ac_config_dir=%s\n' "$ac_config_dir"
+  fi
+  if [ -n "$ac_local_config" ]; then
+    printf 'ac_local_config=%s\n' "$ac_local_config"
+  fi
 }
 
-wf_config_state() {
+wf_format_cfg_content() {
+  wf_format_cfg_content_ac \
+    "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" \
+    "${8:-}" "${9:-}" "" "" "" ""
+}
+
+wf_config_state_ac() {
   local cfg_path="${1:-}"
   local repo_root="${2:-}"
   local agents_csv="${3:-}"
@@ -425,6 +447,10 @@ wf_config_state() {
   local skills_csv="${8:-}"
   local rag_root="${9:-}"
   local rag_db="${10:-}"
+  local ac_root="${11:-}"
+  local ac_python="${12:-}"
+  local ac_config_dir="${13:-}"
+  local ac_local_config="${14:-}"
 
   cfg_path=$(_wf_strip_trailing_slash "$cfg_path")
   if [ -z "$cfg_path" ]; then
@@ -447,11 +473,17 @@ wf_config_state() {
     return 0
   fi
 
-  if wf_format_cfg_content "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db" | cmp -s - "$cfg_path" \
+  if wf_format_cfg_content_ac "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" | cmp -s - "$cfg_path" \
     && wf_cfg_validate "$cfg_path" >/dev/null 2>&1; then
     printf '%s\n' "ok"
   else
     printf '%s\n' "conflict-file"
   fi
   return 0
+}
+
+wf_config_state() {
+  wf_config_state_ac \
+    "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" "${8:-}" \
+    "${9:-}" "${10:-}" "" "" "" ""
 }

@@ -263,4 +263,127 @@ for k in "${m1_keys[@]}"; do
   wf_assert_ne "T7c zh-TW resolves ${k}" "$k" "$out_zh"
 done
 
-wf_test_summary 85
+# --- 8. agent-context (ac_*) config write, validate, get, and byte compatibility ---
+ac_root="${WF_TEST_TMP}/ac-repo"
+ac_python="${WF_TEST_TMP}/ac-venv/bin/python"
+ac_config_dir="${WF_TEST_TMP}/ac-cfg"
+ac_local_config="${WF_TEST_TMP}/ac-local/config.toml"
+cfg_ac_compat_a="${WF_TEST_TMP}/ac-compat-a.conf"
+cfg_ac_compat_b="${WF_TEST_TMP}/ac-compat-b.conf"
+cfg_ac_only="${WF_TEST_TMP}/ac-only.conf"
+cfg_ac_all="${WF_TEST_TMP}/ac-all.conf"
+
+wf_cfg_write "$cfg_ac_compat_a" "$REPO_ROOT" "agy,claude,codex" "agy" "claude" "codex" "teamwork-workflow,git-branch-workflow"
+wf_cfg_write_rag_ac "$cfg_ac_compat_b" "$REPO_ROOT" "agy,claude,codex" "agy" "claude" "codex" "" "teamwork-workflow,git-branch-workflow" "" "" "" "" "" ""
+rc=0
+cmp -s "$cfg_ac_compat_a" "$cfg_ac_compat_b" || rc=$?
+wf_assert_rc "T8a wf_cfg_write 7-arg matches wf_cfg_write_rag_ac with empty rag and ac byte-for-byte" 0 "$rc"
+
+wf_cfg_write_rag "$cfg_ac_compat_a" "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db"
+wf_cfg_write_rag_ac "$cfg_ac_compat_b" "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db" "" "" "" ""
+rc=0
+cmp -s "$cfg_ac_compat_a" "$cfg_ac_compat_b" || rc=$?
+wf_assert_rc "T8b wf_cfg_write_rag matches wf_cfg_write_rag_ac with empty ac byte-for-byte" 0 "$rc"
+
+rc=0
+out=$(wf_cfg_write_rag_ac "$cfg_ac_compat_b" "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db" 2>&1) || rc=$?
+wf_assert_rc "T8c wf_cfg_write_rag_ac rejects wrong arg count (exit 1)" 1 "$rc" "$out"
+
+rc=0
+out=$(wf_cfg_write_rag_ac "$cfg_ac_all" "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" 2>&1) || rc=$?
+wf_assert_rc "T8d write config with all four ac_* keys" 0 "$rc" "$out"
+
+rc=0
+out=$(wf_cfg_validate "$cfg_ac_all" 2>&1) || rc=$?
+wf_assert_rc "T8e validate config with all four ac_* keys" 0 "$rc" "$out"
+
+wf_assert_eq "T8f get ac_root" "$ac_root" "$(wf_cfg_get "$cfg_ac_all" ac_root)"
+wf_assert_eq "T8g get ac_python" "$ac_python" "$(wf_cfg_get "$cfg_ac_all" ac_python)"
+wf_assert_eq "T8h get ac_config_dir" "$ac_config_dir" "$(wf_cfg_get "$cfg_ac_all" ac_config_dir)"
+wf_assert_eq "T8i get ac_local_config" "$ac_local_config" "$(wf_cfg_get "$cfg_ac_all" ac_local_config)"
+
+db_line=$(grep -n '^rag_db_path=' "$cfg_ac_all" | cut -d: -f1)
+ac_root_line=$(grep -n '^ac_root=' "$cfg_ac_all" | cut -d: -f1)
+ac_py_line=$(grep -n '^ac_python=' "$cfg_ac_all" | cut -d: -f1)
+ac_cfg_line=$(grep -n '^ac_config_dir=' "$cfg_ac_all" | cut -d: -f1)
+ac_loc_line=$(grep -n '^ac_local_config=' "$cfg_ac_all" | cut -d: -f1)
+wf_assert_eq "T8j ac_* keys follow rag_db_path in expected order" "1" "$([ "$db_line" -lt "$ac_root_line" ] && [ "$ac_root_line" -lt "$ac_py_line" ] && [ "$ac_py_line" -lt "$ac_cfg_line" ] && [ "$ac_cfg_line" -lt "$ac_loc_line" ] && echo 1 || echo 0)"
+
+rc=0
+out=$(wf_cfg_write_rag_ac "$cfg_ac_only" "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "" "teamwork-workflow" "" "" "$ac_root" "" "" "" 2>&1) || rc=$?
+wf_assert_rc "T8k write config with ac_root only" 0 "$rc" "$out"
+
+rc=0
+out=$(wf_cfg_validate "$cfg_ac_only" 2>&1) || rc=$?
+wf_assert_rc "T8l validate config with ac_root only" 0 "$rc" "$out"
+wf_assert_eq "T8m get ac_root from ac_root-only config" "$ac_root" "$(wf_cfg_get "$cfg_ac_only" ac_root)"
+
+ac_rc=0
+wf_cfg_get "$cfg_ac_only" ac_python >/dev/null 2>&1 || ac_rc=$?
+wf_assert_rc_nonzero "T8n omitted ac_python returns non-zero on get" "$ac_rc" ""
+
+ac_rc=0
+wf_cfg_get "$cfg_ac_only" ac_config_dir >/dev/null 2>&1 || ac_rc=$?
+wf_assert_rc_nonzero "T8o omitted ac_config_dir returns non-zero on get" "$ac_rc" ""
+
+ac_rc=0
+wf_cfg_get "$cfg_ac_only" ac_local_config >/dev/null 2>&1 || ac_rc=$?
+wf_assert_rc_nonzero "T8p omitted ac_local_config returns non-zero on get" "$ac_rc" ""
+
+# --- 9. Reject unsafe ac_* values, forbidden keywords, and missing ac_root ---
+assert_bad_rag_cfg "T9a relative ac_root" "ac_root=relative/ac"
+assert_bad_rag_cfg "T9b leading dash ac_root" "ac_root=-bad/ac"
+assert_bad_rag_cfg "T9c relative ac_python" "ac_root=${ac_root}"$'\n'"ac_python=relative/python"
+assert_bad_rag_cfg "T9d dollar sign in ac_root" 'ac_root=/tmp/$HOME/ac'
+assert_bad_rag_cfg "T9e backtick in ac_python" "ac_root=${ac_root}"$'\n''ac_python=/tmp/`id`/python'
+assert_bad_rag_cfg "T9f double-quote in ac_config_dir" "ac_root=${ac_root}"$'\n''ac_config_dir=/tmp/bad"cfg'
+assert_bad_rag_cfg "T9g single-quote in ac_local_config" "ac_root=${ac_root}"$'\n'"ac_local_config=/tmp/bad'local"
+assert_bad_rag_cfg "T9h backslash in ac_root" 'ac_root=/tmp/bad\ac'
+assert_bad_rag_cfg "T9i control char (tab) in ac_python" "ac_root=${ac_root}"$'\n'"ac_python=/tmp/bad"$'\t'"python"
+assert_bad_rag_cfg "T9j forbidden keyword rebuild in ac_root" "ac_root=/tmp/rebuild/ac"
+assert_bad_rag_cfg "T9k forbidden keyword reconcile in ac_python" "ac_root=${ac_root}"$'\n'"ac_python=/tmp/reconcile/python"
+assert_bad_rag_cfg "T9l forbidden keyword index in ac_config_dir" "ac_root=${ac_root}"$'\n'"ac_config_dir=/tmp/ac-index/cfg"
+assert_bad_rag_cfg "T9m forbidden keyword worker in ac_local_config" "ac_root=${ac_root}"$'\n'"ac_local_config=/tmp/worker/local.toml"
+assert_bad_rag_cfg "T9n ac_python without ac_root" "ac_python=${ac_python}"
+assert_bad_rag_cfg "T9o ac_config_dir without ac_root" "ac_config_dir=${ac_config_dir}"
+assert_bad_rag_cfg "T9p ac_local_config without ac_root" "ac_local_config=${ac_local_config}"
+
+rc=0
+out=$(wf_cfg_write_rag_ac "$cfg_ac_all" "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db" "/tmp/bad-index/ac" "$ac_python" "$ac_config_dir" "$ac_local_config" 2>&1) || rc=$?
+wf_assert_rc "T9q wf_cfg_write_rag_ac rejects forbidden keyword index (exit 2)" 2 "$rc" "$out"
+wf_assert_eq "T9r failed ac write preserves previous ac_root" "$ac_root" "$(wf_cfg_get "$cfg_ac_all" ac_root)"
+
+rc=0
+out=$(wf_cfg_write_rag_ac "$cfg_ac_all" "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db" "" "$ac_python" "" "" 2>&1) || rc=$?
+wf_assert_rc "T9s wf_cfg_write_rag_ac rejects ac_python without ac_root (exit 2)" 2 "$rc" "$out"
+
+# --- 10. wf_format_cfg_content_ac and wf_config_state_ac ---
+fmt_rag_9=$(wf_format_cfg_content "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db")
+fmt_ac_13_empty=$(wf_format_cfg_content_ac "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db" "" "" "" "")
+wf_assert_eq "T10a wf_format_cfg_content 9-arg equals wf_format_cfg_content_ac with empty ac" "$fmt_rag_9" "$fmt_ac_13_empty"
+
+fmt_ac_file="${WF_TEST_TMP}/fmt-ac-empty.conf"
+wf_format_cfg_content_ac "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db" "" "" "" "" > "$fmt_ac_file"
+rc=0
+cmp -s "$fmt_ac_file" "$cfg_rag_both" || rc=$?
+wf_assert_rc "T10b wf_format_cfg_content_ac with empty ac matches cfg_rag_both byte-for-byte" 0 "$rc"
+
+wf_assert_eq "T10c wf_config_state_ac ok with all four ac_* keys" "ok" \
+  "$(wf_config_state_ac "$cfg_ac_all" "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config")"
+
+wf_assert_eq "T10d wf_config_state_ac ok with ac_root only" "ok" \
+  "$(wf_config_state_ac "$cfg_ac_only" "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "" "teamwork-workflow" "" "" "$ac_root" "" "" "")"
+
+wf_assert_eq "T10e wf_config_state 10-arg ok without ac" "ok" \
+  "$(wf_config_state "$cfg_rag_both" "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db")"
+
+wf_assert_eq "T10f wf_config_state conflict-file when expected ac off but file has ac" "conflict-file" \
+  "$(wf_config_state "$cfg_ac_all" "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db")"
+
+wf_assert_eq "T10g wf_config_state_ac conflict-file when expected ac on but file has no ac" "conflict-file" \
+  "$(wf_config_state_ac "$cfg_rag_both" "$REPO_ROOT" "claude,codex" "claude" "claude" "codex" "codex" "teamwork-workflow" "$rag_root" "$rag_db" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config")"
+
+wf_assert_eq "T10h wf_config_state_ac missing for nonexistent path" "missing" \
+  "$(wf_config_state_ac "${WF_TEST_TMP}/nonexistent-ac.conf" "$REPO_ROOT" "claude" "claude" "claude" "claude" "" "teamwork-workflow" "" "" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config")"
+
+wf_test_summary 128
