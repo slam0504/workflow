@@ -279,7 +279,7 @@ _wf_build_rag_guidance() {
   printf '%s\n' '- Strictly read-only: any write, draft, or index-modification operations are forbidden.'
 }
 
-_wf_validate_rag_value() {
+_wf_validate_safe_abs_path() {
   local label="$1"
   local val="$2"
 
@@ -314,6 +314,19 @@ _wf_validate_rag_value() {
       ;;
   esac
 
+  return 0
+}
+
+_wf_validate_rag_value() {
+  local label="$1"
+  local val="$2"
+
+  if [ -z "$val" ]; then
+    return 0
+  fi
+
+  _wf_validate_safe_abs_path "$label" "$val" || return 4
+
   case "$val" in
     *rag_draft*|*stage_draft*|*rebuild*|*--write*)
       printf 'Error: guardrail violation: %s contains forbidden writable RAG keyword ("%s")\n' "$label" "$val" >&2
@@ -322,6 +335,79 @@ _wf_validate_rag_value() {
   esac
 
   return 0
+}
+
+_wf_validate_ac_value() {
+  local label="$1"
+  local val="$2"
+  local sq="'"
+
+  if [ -z "$val" ]; then
+    return 0
+  fi
+
+  _wf_validate_safe_abs_path "$label" "$val" || return 4
+
+  case "$val" in
+    *"$sq"*)
+      printf 'Error: guardrail violation: %s contains disallowed character (single quote)\n' "$label" >&2
+      return 4
+      ;;
+  esac
+
+  case "$val" in
+    *rebuild*|*reconcile*|*index*|*worker*)
+      printf 'Error: guardrail violation: %s contains forbidden AC keyword ("%s")\n' "$label" "$val" >&2
+      return 4
+      ;;
+  esac
+
+  return 0
+}
+
+_wf_build_ac_guidance() {
+  local role="$1"
+  local ac_root="$2"
+  local ac_python="$3"
+  local ac_config_dir="${4:-}"
+  local ac_local_config="${5:-}"
+  local cli_role="$role"
+  local quoted_src="" quoted_python="" quoted_dir="" quoted_file="" ac_cli_cmd=""
+
+  case "$cli_role" in
+    planner) ;;
+    auditor|reviewer)
+      cli_role="auditor"
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+
+  quoted_src=$(_wf_shell_quote "${ac_root}/src")
+  quoted_python=$(_wf_shell_quote "$ac_python")
+  ac_cli_cmd="PYTHONPATH=${quoted_src} ${quoted_python} -B -m agent_context.cli workflow ${cli_role}"
+  if [ -n "$ac_config_dir" ]; then
+    quoted_dir=$(_wf_shell_quote "$ac_config_dir")
+    ac_cli_cmd="${ac_cli_cmd} --config-dir ${quoted_dir}"
+  fi
+  if [ -n "$ac_local_config" ]; then
+    quoted_file=$(_wf_shell_quote "$ac_local_config")
+    ac_cli_cmd="${ac_cli_cmd} --local-config ${quoted_file}"
+  fi
+
+  printf '%s\n' 'Read-Only Local Memory Context Guidance:'
+  printf '%s\n' "- WORKFLOW_AC_ROOT: ${ac_root}"
+  printf '%s\n' "- WORKFLOW_AC_PYTHON: ${ac_python}"
+  if [ -n "$ac_config_dir" ]; then
+    printf '%s\n' "- WORKFLOW_AC_CONFIG_DIR: ${ac_config_dir}"
+  fi
+  if [ -n "$ac_local_config" ]; then
+    printf '%s\n' "- WORKFLOW_AC_LOCAL_CONFIG: ${ac_local_config}"
+  fi
+  printf '%s\n' '- Allowed read-only MCP tools: search_context, get_context'
+  printf '%s\n' "- Allowed read-only CLI: ${ac_cli_cmd}"
+  printf '%s\n' '- Strictly read-only: any write-back or state-modifying operation is forbidden.'
 }
 
 ROLE=""
@@ -460,6 +546,10 @@ OUTPUT=$(wf_abspath "$OUTPUT")
 AGENT=""
 CFG_RAG_ROOT=""
 CFG_RAG_DB=""
+CFG_AC_ROOT=""
+CFG_AC_PYTHON=""
+CFG_AC_CONFIG_DIR=""
+CFG_AC_LOCAL_CONFIG=""
 if [ -n "$AGENT_ARG" ]; then
   AGENT="$AGENT_ARG"
   if ! wf_load_agent "$AGENT"; then
@@ -503,6 +593,10 @@ else
 
   CFG_RAG_ROOT=$(wf_cfg_get "$CFG_FILE" "rag_harness_root" 2>/dev/null || true)
   CFG_RAG_DB=$(wf_cfg_get "$CFG_FILE" "rag_db_path" 2>/dev/null || true)
+  CFG_AC_ROOT=$(wf_cfg_get "$CFG_FILE" "ac_root" 2>/dev/null || true)
+  CFG_AC_PYTHON=$(wf_cfg_get "$CFG_FILE" "ac_python" 2>/dev/null || true)
+  CFG_AC_CONFIG_DIR=$(wf_cfg_get "$CFG_FILE" "ac_config_dir" 2>/dev/null || true)
+  CFG_AC_LOCAL_CONFIG=$(wf_cfg_get "$CFG_FILE" "ac_local_config" 2>/dev/null || true)
 fi
 
 RESOLVED_RAG_ROOT=""
@@ -560,6 +654,87 @@ if [ -n "$RESOLVED_RAG_ROOT" ]; then
   fi
 fi
 
+RESOLVED_AC_ROOT=""
+if [ -n "${WORKFLOW_AC_ROOT:-}" ]; then
+  RESOLVED_AC_ROOT="$WORKFLOW_AC_ROOT"
+elif [ -n "$CFG_AC_ROOT" ]; then
+  RESOLVED_AC_ROOT="$CFG_AC_ROOT"
+fi
+
+RESOLVED_AC_PYTHON=""
+if [ -n "${WORKFLOW_AC_PYTHON:-}" ]; then
+  RESOLVED_AC_PYTHON="$WORKFLOW_AC_PYTHON"
+elif [ -n "$CFG_AC_PYTHON" ]; then
+  RESOLVED_AC_PYTHON="$CFG_AC_PYTHON"
+fi
+
+RESOLVED_AC_CONFIG_DIR=""
+if [ -n "${WORKFLOW_AC_CONFIG_DIR:-}" ]; then
+  RESOLVED_AC_CONFIG_DIR="$WORKFLOW_AC_CONFIG_DIR"
+elif [ -n "$CFG_AC_CONFIG_DIR" ]; then
+  RESOLVED_AC_CONFIG_DIR="$CFG_AC_CONFIG_DIR"
+fi
+
+RESOLVED_AC_LOCAL_CONFIG=""
+if [ -n "${WORKFLOW_AC_LOCAL_CONFIG:-}" ]; then
+  RESOLVED_AC_LOCAL_CONFIG="$WORKFLOW_AC_LOCAL_CONFIG"
+elif [ -n "$CFG_AC_LOCAL_CONFIG" ]; then
+  RESOLVED_AC_LOCAL_CONFIG="$CFG_AC_LOCAL_CONFIG"
+fi
+
+if [ -n "$RESOLVED_AC_ROOT" ]; then
+  _wf_validate_ac_value "ac_root" "$RESOLVED_AC_ROOT" || exit 4
+  while [ "${#RESOLVED_AC_ROOT}" -gt 1 ]; do
+    case "$RESOLVED_AC_ROOT" in
+      */) RESOLVED_AC_ROOT="${RESOLVED_AC_ROOT%/}" ;;
+      *) break ;;
+    esac
+  done
+fi
+
+if [ -n "$RESOLVED_AC_PYTHON" ]; then
+  _wf_validate_ac_value "ac_python" "$RESOLVED_AC_PYTHON" || exit 4
+fi
+if [ -n "$RESOLVED_AC_CONFIG_DIR" ]; then
+  _wf_validate_ac_value "ac_config_dir" "$RESOLVED_AC_CONFIG_DIR" || exit 4
+fi
+if [ -n "$RESOLVED_AC_LOCAL_CONFIG" ]; then
+  _wf_validate_ac_value "ac_local_config" "$RESOLVED_AC_LOCAL_CONFIG" || exit 4
+fi
+
+if [ -z "$RESOLVED_AC_ROOT" ]; then
+  if [ -n "$RESOLVED_AC_PYTHON" ] || [ -n "$RESOLVED_AC_CONFIG_DIR" ] || [ -n "$RESOLVED_AC_LOCAL_CONFIG" ]; then
+    printf 'Error: guardrail violation: ac_python/ac_config_dir/ac_local_config configured without ac_root\n' >&2
+    exit 4
+  fi
+fi
+
+AC_ACTIVE=0
+AC_SUMMARY=""
+if [ -n "$RESOLVED_AC_ROOT" ]; then
+  if [ -d "$RESOLVED_AC_ROOT" ] && [ -d "${RESOLVED_AC_ROOT}/src/agent_context" ] && [ -n "$RESOLVED_AC_PYTHON" ] && [ -f "$RESOLVED_AC_PYTHON" ] && [ -x "$RESOLVED_AC_PYTHON" ]; then
+    AC_ACTIVE=1
+    export WORKFLOW_AC_ROOT="$RESOLVED_AC_ROOT"
+    export WORKFLOW_AC_PYTHON="$RESOLVED_AC_PYTHON"
+    AC_SUMMARY="root=${RESOLVED_AC_ROOT}"
+    if [ -n "$RESOLVED_AC_CONFIG_DIR" ]; then
+      export WORKFLOW_AC_CONFIG_DIR="$RESOLVED_AC_CONFIG_DIR"
+      AC_SUMMARY="${AC_SUMMARY} config_dir=${RESOLVED_AC_CONFIG_DIR}"
+    else
+      unset WORKFLOW_AC_CONFIG_DIR 2>/dev/null || true
+    fi
+    if [ -n "$RESOLVED_AC_LOCAL_CONFIG" ]; then
+      export WORKFLOW_AC_LOCAL_CONFIG="$RESOLVED_AC_LOCAL_CONFIG"
+      AC_SUMMARY="${AC_SUMMARY} local_config=${RESOLVED_AC_LOCAL_CONFIG}"
+    else
+      unset WORKFLOW_AC_LOCAL_CONFIG 2>/dev/null || true
+    fi
+  else
+    printf 'Warning: agent-context runtime missing or invalid (root=%s); continuing without local memory context\n' "$RESOLVED_AC_ROOT" >&2
+    unset WORKFLOW_AC_ROOT WORKFLOW_AC_PYTHON WORKFLOW_AC_CONFIG_DIR WORKFLOW_AC_LOCAL_CONFIG 2>/dev/null || true
+  fi
+fi
+
 READONLY_CLI=$("agent_${AGENT}_readonly_cli" || true)
 
 if [ "$READONLY_CLI" = "unverified" ]; then
@@ -571,6 +746,9 @@ if [ "$READONLY_CLI" = "unverified" ]; then
     printf '[DRY-RUN] output: %s\n' "$OUTPUT"
     if [ "$RAG_ACTIVE" -eq 1 ]; then
       printf '[DRY-RUN] rag: %s\n' "$RAG_SUMMARY"
+    fi
+    if [ "$AC_ACTIVE" -eq 1 ]; then
+      printf '[DRY-RUN] ac: %s\n' "$AC_SUMMARY"
     fi
     exit 0
   fi
@@ -587,6 +765,19 @@ if [ "$READONLY_CLI" = "unverified" ]; then
       RAG_GUIDANCE_STDERR=1
     fi
   fi
+  AC_GUIDANCE=""
+  AC_GUIDANCE_STDERR=0
+  if [ "$AC_ACTIVE" -eq 1 ]; then
+    if [ -w "$PROMPT_FILE" ]; then
+      if ! grep -qF 'Read-Only Local Memory Context Guidance:' "$PROMPT_FILE" 2>/dev/null; then
+        AC_GUIDANCE=$(_wf_build_ac_guidance "$ROLE" "$RESOLVED_AC_ROOT" "$RESOLVED_AC_PYTHON" "$RESOLVED_AC_CONFIG_DIR" "$RESOLVED_AC_LOCAL_CONFIG")
+        printf '\n\n%s\n' "$AC_GUIDANCE" >> "$PROMPT_FILE"
+      fi
+    else
+      AC_GUIDANCE=$(_wf_build_ac_guidance "$ROLE" "$RESOLVED_AC_ROOT" "$RESOLVED_AC_PYTHON" "$RESOLVED_AC_CONFIG_DIR" "$RESOLVED_AC_LOCAL_CONFIG")
+      AC_GUIDANCE_STDERR=1
+    fi
+  fi
   printf '[HOST-SUBTASK] agent: %s\n' "$AGENT" >&2
   printf '[HOST-SUBTASK] isolation: host-subtask\n' >&2
   printf '[HOST-SUBTASK] workdir: %s\n' "$WORKDIR" >&2
@@ -598,6 +789,14 @@ if [ "$READONLY_CLI" = "unverified" ]; then
       printf '[HOST-SUBTASK] rag-guidance-begin\n' >&2
       printf '%s\n' "$RAG_GUIDANCE" >&2
       printf '[HOST-SUBTASK] rag-guidance-end\n' >&2
+    fi
+  fi
+  if [ "$AC_ACTIVE" -eq 1 ]; then
+    printf '[HOST-SUBTASK] ac: %s\n' "$AC_SUMMARY" >&2
+    if [ "$AC_GUIDANCE_STDERR" -eq 1 ]; then
+      printf '[HOST-SUBTASK] ac-guidance-begin\n' >&2
+      printf '%s\n' "$AC_GUIDANCE" >&2
+      printf '[HOST-SUBTASK] ac-guidance-end\n' >&2
     fi
   fi
   printf 'Notice: agent "%s" has no verified readonly CLI (readonly_cli=unverified). 需由 host 開獨立唯讀子任務執行（不得於同一實作對話自我審查），並將結果寫入上述 output 路徑。\n' "$AGENT" >&2
@@ -691,6 +890,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
   if [ "$RAG_ACTIVE" -eq 1 ]; then
     printf '[DRY-RUN] rag: %s\n' "$RAG_SUMMARY"
   fi
+  if [ "$AC_ACTIVE" -eq 1 ]; then
+    printf '[DRY-RUN] ac: %s\n' "$AC_SUMMARY"
+  fi
   exit 0
 fi
 
@@ -704,6 +906,10 @@ PROMPT_TEXT=$(cat "$PROMPT_FILE")
 if [ "$RAG_ACTIVE" -eq 1 ]; then
   RAG_GUIDANCE=$(_wf_build_rag_guidance "$ROLE" "$RESOLVED_RAG_ROOT" "$RESOLVED_RAG_DB")
   PROMPT_TEXT="${PROMPT_TEXT}${NL}${NL}${RAG_GUIDANCE}"
+fi
+if [ "$AC_ACTIVE" -eq 1 ]; then
+  AC_GUIDANCE=$(_wf_build_ac_guidance "$ROLE" "$RESOLVED_AC_ROOT" "$RESOLVED_AC_PYTHON" "$RESOLVED_AC_CONFIG_DIR" "$RESOLVED_AC_LOCAL_CONFIG")
+  PROMPT_TEXT="${PROMPT_TEXT}${NL}${NL}${AC_GUIDANCE}"
 fi
 OUT_PARENT=$(dirname "$OUTPUT")
 mkdir -p "$OUT_PARENT"
