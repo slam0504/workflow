@@ -50,3 +50,15 @@ agent_claude_model_flag() {
 agent_claude_output_mode() {
   printf '%s\n' "stdout"
 }
+
+agent_claude_rag_mode() {
+  printf '%s\n' "mcp"
+}
+
+agent_claude_mcp_config_relpath() {
+  printf '%s\n' ".claude.json"
+}
+
+agent_claude_mcp_config_format() {
+  printf '%s\n' "json"
+}

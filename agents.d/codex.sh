@@ -57,3 +57,15 @@ agent_codex_model_flag() {
 agent_codex_output_mode() {
   printf '%s\n' "file"
 }
+
+agent_codex_rag_mode() {
+  printf '%s\n' "mcp"
+}
+
+agent_codex_mcp_config_relpath() {
+  printf '%s\n' ".codex/config.toml"
+}
+
+agent_codex_mcp_config_format() {
+  printf '%s\n' "toml"
+}

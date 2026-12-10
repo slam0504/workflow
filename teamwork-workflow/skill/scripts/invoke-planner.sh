@@ -34,6 +34,8 @@ MODEL=""
 AGENT=""
 TIER=""
 CONFIG=""
+RAG_DB=""
+RAG_HARNESS_ROOT=""
 DRY_RUN=0
 
 usage() {
@@ -50,6 +52,8 @@ usage() {
   wf_msgln planner.usage.opt_agent
   wf_msgln planner.usage.opt_tier
   wf_msgln planner.usage.opt_config
+  wf_msgln planner.usage.opt_rag_db
+  wf_msgln planner.usage.opt_rag_harness_root
   wf_msgln planner.usage.opt_dry_run
   wf_msgln planner.usage.opt_help
 }
@@ -104,6 +108,16 @@ while [ "$#" -gt 0 ]; do
     --config)
       require_opt_val "$1" "$#" "${2:-}"
       CONFIG="$2"
+      shift 2
+      ;;
+    --rag-db)
+      require_opt_val "$1" "$#" "${2:-}"
+      RAG_DB="$2"
+      shift 2
+      ;;
+    --rag-harness-root)
+      require_opt_val "$1" "$#" "${2:-}"
+      RAG_HARNESS_ROOT="$2"
       shift 2
       ;;
     --dry-run)
@@ -204,6 +218,12 @@ if [ -n "$MODEL" ]; then
 fi
 if [ -n "$CONFIG" ]; then
   DISPATCH_ARGS+=(--config "$CONFIG")
+fi
+if [ -n "$RAG_DB" ]; then
+  DISPATCH_ARGS+=(--rag-db "$RAG_DB")
+fi
+if [ -n "$RAG_HARNESS_ROOT" ]; then
+  DISPATCH_ARGS+=(--rag-harness-root "$RAG_HARNESS_ROOT")
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then

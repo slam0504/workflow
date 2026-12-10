@@ -31,9 +31,10 @@
 輸出路徑：<run-dir>/context-map.md
 
 任務：
-1. 閱讀 request.md，盤點目標專案與需求相關的目錄結構、關鍵模組、共用介面／型別、既有測試與驗證指令。
-2. 指出可能衝突的共用檔案（如設定檔、入口檔、schema）與高風險相依。
-3. 依 artifacts.md 的 context-map.md 格式整理結果寫入 <run-dir>/context-map.md。
+1. （可選知識庫）若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），先呼叫 `tw_adapter.py explorer`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），盤點相關規範與裁示。
+2. 閱讀 request.md，盤點目標專案與需求相關的目錄結構、關鍵模組、共用介面／型別、既有測試與驗證指令。
+3. 指出可能衝突的共用檔案（如設定檔、入口檔、schema）與高風險相依。
+4. 依 artifacts.md 的 context-map.md 格式整理結果寫入 <run-dir>/context-map.md（啟用知識庫時補上 `## 相關知識庫約束`）。
 
 限制：
 - 嚴格唯讀，不得修改目標專案任何檔案或執行具副作用的指令。
@@ -50,6 +51,7 @@
 - `## 介面契約與共用規範`
 - `## 里程碑清單`（每項使用 `### M<N>: <名稱>`，高風險操作如金流／權限／批次刪資料獨立成里程碑；含 `- **子任務**`、建議等級、檔案邊界與自動化驗收指令；半號插隊如 `M2.5` 必先補齊子任務條目）
 - `## 平行工作軌與風險控管`
+- **可選知識庫前置步驟**：若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），先呼叫 `tw_adapter.py planner`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），將生效裁示納入規劃與邊界設計。
 
 ### 規劃預審「重大三條件」與純事實審查包（Plan Audit）
 - 規劃書產出後送預審前，彙整 `<run-dir>/review-pack.md`（含 `## 審查範圍`、`## 純事實清單`，最後非空行嚴格為 `<<<審查包結束>>>`），並經 `check-artifacts.sh review-pack` 檢核。
@@ -99,6 +101,7 @@ Run 目錄：<run-dir>
 （若為修正輪次）前輪審計報告：<run-dir>/audit-m<N>-r<R-1>.md（查證後再修，若發現報告誤判請附檔案行號與實測反證）
 
 完成條件：
+0. （可選知識庫）若設定了 WORKFLOW_RAG_DB（或 rag_db），動工前先呼叫 tw_adapter.py builder（或唯讀 MCP 工具 rag_query / rag_verify），確認受影響模組的既有約束。
 1. 先寫／更新對應規格的自動化測試，確認紅燈發生在目標斷言（非假紅），再完成實作（BDD -> TDD）。
 2. 執行驗收指令並確認全部通過，不得以 mock 承重支、假綠燈或刪改既有測試來湊通過。
 3. 回報遵守精簡格式：第 1 行寫結論（通過/失敗與受測版本），接續最多 5 行核心事實（變更檔、實測指令與結果摘要、對應 AC），長 log 寫入檔案並附絕對路徑。
@@ -110,6 +113,15 @@ Run 目錄：<run-dir>
 
 由 `scripts/invoke-auditor.sh` 封裝呼叫（依 `roles.conf` 解析 `role.auditor` 並經 `lib/wf-dispatch.sh` 強制唯讀與反續接護欄；即使與 Host 同為單一 Agent 亦禁止同對話自我審查；若回傳 exit 5 `host-subtask` 則由 Host 開全新獨立唯讀子任務後補跑 `check-artifacts.sh audit`），分為 `milestone`（支援 `--confirm-round` 單次確認輪 `3C`）與 `final` 兩種模式，並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目、讀檔舉證（`<檔案路徑>:<行號>` 或實測輸出）、對抗查證與雙層阻塞判定。
 
+- **可選知識庫查核**：若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），審計前先呼叫 `tw_adapter.py auditor`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），依 [audit-checklist.md](./audit-checklist.md) 反查 diff 觸及之 `approved` 裁示與 `SOURCE_HASH_MISMATCH`。
+
 輸出報告的**最後一行**必須嚴格為：
 - `審計結論：通過`
 - `審計結論：需修正`
+
+---
+
+## 6. Sentinel（宿主主 session 總控與結案，等級：`default`）
+
+負責 Phase 1 需求訪談、Phase 2 巡檢與接班切換，以及 Final Success Audit 後的最終結案：
+- **可選知識庫前置與結案核對**：若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），於訪談／派工前與結案前先呼叫 `tw_adapter.py sentinel`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），確認生效約束與結案狀態一致。

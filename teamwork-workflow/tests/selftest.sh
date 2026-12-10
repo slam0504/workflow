@@ -829,9 +829,9 @@ cat > "$RUN_DIR/skip-note-path.md" <<'EOF'
 EOF
 assert_fail "skip record hiding another path in trailing note fails" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-note-path.md"
 
-UTF8_LOCALE="$(locale -a 2>/dev/null | grep -iEm1 '^en_US\.utf-?8$' || true)"
+UTF8_LOCALE="$(grep -iEm1 '^en_US\.utf-?8$' < <(locale -a 2>/dev/null) || true)"
 if [[ -z "$UTF8_LOCALE" ]]; then
-  UTF8_LOCALE="$(locale -a 2>/dev/null | grep -iEm1 '^C\.utf-?8$' || true)"
+  UTF8_LOCALE="$(grep -iEm1 '^C\.utf-?8$' < <(locale -a 2>/dev/null) || true)"
 fi
 if [[ -n "$UTF8_LOCALE" ]]; then
   assert_ok "skip record passes under UTF-8 locale ($UTF8_LOCALE)" env LC_ALL="$UTF8_LOCALE" bash "$SCRIPTS_DIR/check-artifacts.sh" skip "$RUN_DIR/skip-ok.md"
@@ -1111,6 +1111,18 @@ cat > "$RUN_DIR/progress-done.md" <<'EOF'
 - **Status**: done
 EOF
 assert_ok "done progress.md ignores staleness" bash "$SCRIPTS_DIR/check-stale.sh" "$RUN_DIR/progress-done.md" --max-minutes 20
+
+# 10. RAG reference integration checks
+for rag_role in explorer planner builder auditor sentinel; do
+  assert_ok "roles.md documents $rag_role RAG conditional step" \
+    grep -Eq "WORKFLOW_RAG_DB.*tw_adapter\.py ${rag_role}.*rag_query.*rag_verify" "$SKILL_DIR/references/roles.md"
+done
+assert_ok "artifacts.md context-map template includes ## 相關知識庫約束" \
+  grep -Fxq '## 相關知識庫約束' "$SKILL_DIR/references/artifacts.md"
+assert_ok "audit-checklist.md includes approved ruling check" \
+  grep -Fq 'approved' "$SKILL_DIR/references/audit-checklist.md"
+assert_ok "audit-checklist.md includes SOURCE_HASH_MISMATCH check" \
+  grep -Fq 'SOURCE_HASH_MISMATCH' "$SKILL_DIR/references/audit-checklist.md"
 
 echo "========================================"
 echo "Selftest summary: PASS=$PASS FAIL=$FAIL"

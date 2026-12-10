@@ -18,6 +18,9 @@ wf_locale_lookup_en() {
     install.usage.opt_dry_run) printf '%s' '  --dry-run            Preview planned changes without writing files' ;;
     install.usage.opt_backup) printf '%s' '  --backup             Rename conflicting targets to <target>.bak.<epoch>' ;;
     install.usage.opt_status) printf '%s' '  --status             Print current installation config and symlink status' ;;
+    install.usage.opt_with_rag) printf '%s' '  --with-rag <path>    Enable ai-harness RAG integration at <path>' ;;
+    install.usage.opt_rag_db) printf '%s' '  --rag-db <path>      SQLite RAG database path (requires --with-rag)' ;;
+    install.usage.opt_rag_repo_url) printf '%s' '  --rag-repo-url <url> Override ai-harness git repository URL for cloning' ;;
     install.usage.opt_help) printf '%s' '  -h, --help           Show this help message' ;;
 
     install.prompt.available_agents) printf '%s' 'Available AI agents:' ;;
@@ -32,6 +35,16 @@ wf_locale_lookup_en() {
     install.prompt.role_reviewer) printf '%s' 'Role reviewer [%s, Enter for default]: ' ;;
     install.prompt.available_skills) printf '%s' 'Available skills: %s' ;;
     install.prompt.select_skills) printf '%s' 'Skills to install [%s]: ' ;;
+    install.prompt.enable_rag) printf '%s' 'Enable ai-harness RAG integration? [y/N]: ' ;;
+    install.prompt.rag_root) printf '%s' 'RAG harness root path [%s]: ' ;;
+    install.prompt.rag_db) printf '%s' 'RAG SQLite database path (optional, Enter for CLI mode): ' ;;
+
+    install.rag.cloning) printf '%s' 'Cloning ai-harness from %s to %s...' ;;
+    install.rag.clone_dry_run) printf '%s' '[DRY-RUN] git clone -- %s %s' ;;
+    install.rag.clone_failed) printf '%s' 'Error: failed to clone ai-harness from %s to %s' ;;
+    install.rag.harness_missing) printf '%s' 'Error: ai-harness files missing under %s (expected setup/rag-lib/rag_mcp.py and setup/rag-lib/teamwork/tw_adapter.py)' ;;
+    install.rag.cli_fallback) printf '%s' '[INFO] RAG for %s uses CLI mode (no MCP config file written).' ;;
+    install.rag.status_header) printf '%s' 'RAG integration:' ;;
 
     uninstall.usage.header) printf '%s' 'Usage: %s [OPTIONS]' ;;
     uninstall.usage.desc1) printf '%s' 'Safely uninstall workflow skill symlinks pointing to this repository.' ;;
@@ -55,8 +68,12 @@ wf_locale_lookup_en() {
     dispatch.usage.opt_tier) printf '%s' '  --tier <high|default|fast|lite>     Relative reasoning tier' ;;
     dispatch.usage.opt_model) printf '%s' '  --model <m>                         Explicit model override' ;;
     dispatch.usage.opt_config) printf '%s' '  --config <path>                     Override roles.conf path' ;;
+    dispatch.usage.opt_rag_db) printf '%s' '  --rag-db <path>                     Override RAG SQLite database path' ;;
+    dispatch.usage.opt_rag_harness_root) printf '%s' '  --rag-harness-root <dir>            Override ai-harness root directory' ;;
     dispatch.usage.opt_dry_run) printf '%s' '  --dry-run                           Preview dispatch command without executing' ;;
     dispatch.usage.opt_help) printf '%s' '  -h, --help                          Show this help message' ;;
+
+    dispatch.rag.missing_harness_warn) printf '%s' 'Warning: RAG harness files missing under %s; degrading without RAG injection' ;;
 
     reviewer.usage.header) printf '%s' 'Usage: invoke-reviewer.sh [OPTIONS]' ;;
     reviewer.usage.desc) printf '%s' 'Invoke the independent read-only reviewer for git-branch-workflow.' ;;
@@ -89,6 +106,8 @@ wf_locale_lookup_en() {
     planner.usage.opt_agent) printf '%s' '  --agent <id>                        Override configured planner agent ID' ;;
     planner.usage.opt_tier) printf '%s' '  --tier <tier>                       Relative reasoning tier' ;;
     planner.usage.opt_config) printf '%s' '  --config <path>                     Override roles.conf path' ;;
+    planner.usage.opt_rag_db) printf '%s' '  --rag-db <path>                     Override RAG SQLite database path' ;;
+    planner.usage.opt_rag_harness_root) printf '%s' '  --rag-harness-root <dir>            Override ai-harness root directory' ;;
     planner.usage.opt_dry_run) printf '%s' '  --dry-run                           Preview dispatch without invoking planner' ;;
     planner.usage.opt_help) printf '%s' '  -h, --help                          Show this help message' ;;
 
@@ -109,6 +128,8 @@ wf_locale_lookup_en() {
     auditor.usage.opt_agent) printf '%s' '  --agent <id>                        Override configured auditor agent ID' ;;
     auditor.usage.opt_tier) printf '%s' '  --tier <tier>                       Relative reasoning tier' ;;
     auditor.usage.opt_config) printf '%s' '  --config <path>                     Override roles.conf path' ;;
+    auditor.usage.opt_rag_db) printf '%s' '  --rag-db <path>                     Override RAG SQLite database path' ;;
+    auditor.usage.opt_rag_harness_root) printf '%s' '  --rag-harness-root <dir>            Override ai-harness root directory' ;;
     auditor.usage.opt_dry_run) printf '%s' '  --dry-run                           Preview dispatch without invoking auditor' ;;
     auditor.usage.opt_help) printf '%s' '  -h, --help                          Show this help message' ;;
 

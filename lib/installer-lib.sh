@@ -392,6 +392,8 @@ wf_format_cfg_content() {
   local auditor="${5:-}"
   local reviewer="${6:-}"
   local skills_csv="${7:-}"
+  local rag_root="${8:-}"
+  local rag_db="${9:-}"
 
   printf '# workflow roles configuration\n'
   printf 'version=1\n'
@@ -404,6 +406,12 @@ wf_format_cfg_content() {
     printf 'role.reviewer=%s\n' "$reviewer"
   fi
   printf 'skills=%s\n' "$skills_csv"
+  if [ -n "$rag_root" ]; then
+    printf 'rag_harness_root=%s\n' "$rag_root"
+  fi
+  if [ -n "$rag_db" ]; then
+    printf 'rag_db_path=%s\n' "$rag_db"
+  fi
 }
 
 wf_config_state() {
@@ -415,6 +423,8 @@ wf_config_state() {
   local auditor="${6:-}"
   local reviewer="${7:-}"
   local skills_csv="${8:-}"
+  local rag_root="${9:-}"
+  local rag_db="${10:-}"
 
   cfg_path=$(_wf_strip_trailing_slash "$cfg_path")
   if [ -z "$cfg_path" ]; then
@@ -437,7 +447,7 @@ wf_config_state() {
     return 0
   fi
 
-  if wf_format_cfg_content "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" | cmp -s - "$cfg_path" \
+  if wf_format_cfg_content "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db" | cmp -s - "$cfg_path" \
     && wf_cfg_validate "$cfg_path" >/dev/null 2>&1; then
     printf '%s\n' "ok"
   else

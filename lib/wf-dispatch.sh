@@ -48,6 +48,8 @@ usage() {
   wf_msgln dispatch.usage.opt_tier
   wf_msgln dispatch.usage.opt_model
   wf_msgln dispatch.usage.opt_config
+  wf_msgln dispatch.usage.opt_rag_db
+  wf_msgln dispatch.usage.opt_rag_harness_root
   wf_msgln dispatch.usage.opt_dry_run
   wf_msgln dispatch.usage.opt_help
 }
@@ -105,6 +107,15 @@ wf_abspath() {
 wf_validate_readonly_cmd() {
   local arg="" next_arg="" prev_arg=""
   local has_readonly=0
+
+  for arg in "$@"; do
+    case "$arg" in
+      *rag_draft*|*stage_draft*|*rebuild*|--write|--write=*)
+        printf 'Error: guardrail violation: forbidden writable RAG argument "%s" in readonly command\n' "$arg" >&2
+        return 4
+        ;;
+    esac
+  done
 
   while [ "$#" -gt 0 ]; do
     arg="$1"
@@ -207,6 +218,112 @@ wf_validate_readonly_cmd() {
   return 0
 }
 
+_wf_shell_quote() {
+  local val="$1"
+  local sq="'"
+  local out="" part=""
+  if [ -z "$val" ]; then
+    printf "''\n"
+    return 0
+  fi
+  case "$val" in
+    *[!A-Za-z0-9_@%+=:,./-]*)
+      while :; do
+        case "$val" in
+          *"$sq"*)
+            part="${val%%"$sq"*}"
+            out="${out}${part}'\\''"
+            val="${val#*"$sq"}"
+            ;;
+          *)
+            out="${out}${val}"
+            break
+            ;;
+        esac
+      done
+      printf "'%s'\n" "$out"
+      ;;
+    *)
+      printf '%s\n' "$val"
+      ;;
+  esac
+}
+
+_wf_build_rag_guidance() {
+  local role="$1"
+  local rag_root="$2"
+  local rag_db="${3:-}"
+  local rag_role="$role"
+  local adapter_path="" quoted_adapter="" quoted_db="" rag_cli_cmd=""
+
+  if [ "$rag_role" = "reviewer" ]; then
+    rag_role="auditor"
+  fi
+
+  adapter_path="${rag_root}/setup/rag-lib/teamwork/tw_adapter.py"
+  quoted_adapter=$(_wf_shell_quote "$adapter_path")
+  if [ -n "$rag_db" ]; then
+    quoted_db=$(_wf_shell_quote "$rag_db")
+    rag_cli_cmd="python3 ${quoted_adapter} ${rag_role} --db ${quoted_db}"
+  else
+    rag_cli_cmd="python3 ${quoted_adapter} ${rag_role}"
+  fi
+
+  printf '%s\n' 'Read-Only RAG Context Guidance:'
+  printf '%s\n' "- WORKFLOW_RAG_HARNESS_ROOT: ${rag_root}"
+  if [ -n "$rag_db" ]; then
+    printf '%s\n' "- WORKFLOW_RAG_DB: ${rag_db}"
+  fi
+  printf '%s\n' '- Allowed read-only MCP tools: rag_query, rag_verify'
+  printf '%s\n' "- Allowed read-only CLI: ${rag_cli_cmd}"
+  printf '%s\n' '- Strictly read-only: any write, draft, or index-modification operations are forbidden.'
+}
+
+_wf_validate_rag_value() {
+  local label="$1"
+  local val="$2"
+
+  if [ -z "$val" ]; then
+    return 0
+  fi
+
+  case "$val" in
+    -*)
+      printf 'Error: guardrail violation: %s must not start with "-" (got "%s")\n' "$label" "$val" >&2
+      return 4
+      ;;
+  esac
+
+  if ! _wf_value_is_safe "$val"; then
+    printf 'Error: guardrail violation: %s contains unsafe character (newline, CR, $, or backtick)\n' "$label" >&2
+    return 4
+  fi
+
+  case "$val" in
+    *\"*|*\\*|*[[:cntrl:]]*)
+      printf 'Error: guardrail violation: %s contains disallowed character (quote, backslash, or control char)\n' "$label" >&2
+      return 4
+      ;;
+  esac
+
+  case "$val" in
+    /*) ;;
+    *)
+      printf 'Error: guardrail violation: %s must be an absolute path (got "%s")\n' "$label" "$val" >&2
+      return 4
+      ;;
+  esac
+
+  case "$val" in
+    *rag_draft*|*stage_draft*|*rebuild*|*--write*)
+      printf 'Error: guardrail violation: %s contains forbidden writable RAG keyword ("%s")\n' "$label" "$val" >&2
+      return 4
+      ;;
+  esac
+
+  return 0
+}
+
 ROLE=""
 WORKDIR=""
 PROMPT_FILE=""
@@ -215,6 +332,8 @@ AGENT_ARG=""
 TIER=""
 MODEL=""
 CONFIG_ARG=""
+RAG_DB_ARG=""
+RAG_ROOT_ARG=""
 DRY_RUN=0
 
 while [ "$#" -gt 0 ]; do
@@ -257,6 +376,16 @@ while [ "$#" -gt 0 ]; do
     --config)
       require_opt_val "$1" "$#" "${2:-}"
       CONFIG_ARG="$2"
+      shift 2
+      ;;
+    --rag-db)
+      require_opt_val "$1" "$#" "${2:-}"
+      RAG_DB_ARG="$2"
+      shift 2
+      ;;
+    --rag-harness-root)
+      require_opt_val "$1" "$#" "${2:-}"
+      RAG_ROOT_ARG="$2"
       shift 2
       ;;
     --dry-run)
@@ -307,6 +436,13 @@ if [ -n "$MODEL" ]; then
   esac
 fi
 
+if [ -n "$RAG_ROOT_ARG" ]; then
+  _wf_validate_rag_value "--rag-harness-root" "$RAG_ROOT_ARG" || exit 4
+fi
+if [ -n "$RAG_DB_ARG" ]; then
+  _wf_validate_rag_value "--rag-db" "$RAG_DB_ARG" || exit 4
+fi
+
 if [ ! -d "$WORKDIR" ]; then
   printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
   exit 1
@@ -322,6 +458,8 @@ PROMPT_FILE=$(wf_abspath "$PROMPT_FILE")
 OUTPUT=$(wf_abspath "$OUTPUT")
 
 AGENT=""
+CFG_RAG_ROOT=""
+CFG_RAG_DB=""
 if [ -n "$AGENT_ARG" ]; then
   AGENT="$AGENT_ARG"
   if ! wf_load_agent "$AGENT"; then
@@ -362,6 +500,64 @@ else
     printf 'Error: failed to load registered agent "%s"\n' "$AGENT" >&2
     exit 2
   fi
+
+  CFG_RAG_ROOT=$(wf_cfg_get "$CFG_FILE" "rag_harness_root" 2>/dev/null || true)
+  CFG_RAG_DB=$(wf_cfg_get "$CFG_FILE" "rag_db_path" 2>/dev/null || true)
+fi
+
+RESOLVED_RAG_ROOT=""
+if [ -n "$RAG_ROOT_ARG" ]; then
+  RESOLVED_RAG_ROOT="$RAG_ROOT_ARG"
+elif [ -n "${WORKFLOW_RAG_HARNESS_ROOT:-}" ]; then
+  RESOLVED_RAG_ROOT="$WORKFLOW_RAG_HARNESS_ROOT"
+elif [ -n "$CFG_RAG_ROOT" ]; then
+  RESOLVED_RAG_ROOT="$CFG_RAG_ROOT"
+fi
+
+RESOLVED_RAG_DB=""
+if [ -n "$RAG_DB_ARG" ]; then
+  RESOLVED_RAG_DB="$RAG_DB_ARG"
+elif [ -n "${WORKFLOW_RAG_DB:-}" ]; then
+  RESOLVED_RAG_DB="$WORKFLOW_RAG_DB"
+elif [ -n "$CFG_RAG_DB" ]; then
+  RESOLVED_RAG_DB="$CFG_RAG_DB"
+fi
+
+if [ -n "$RESOLVED_RAG_ROOT" ]; then
+  _wf_validate_rag_value "rag_harness_root" "$RESOLVED_RAG_ROOT" || exit 4
+  while [ "${#RESOLVED_RAG_ROOT}" -gt 1 ]; do
+    case "$RESOLVED_RAG_ROOT" in
+      */) RESOLVED_RAG_ROOT="${RESOLVED_RAG_ROOT%/}" ;;
+      *) break ;;
+    esac
+  done
+fi
+
+if [ -n "$RESOLVED_RAG_DB" ]; then
+  _wf_validate_rag_value "rag_db" "$RESOLVED_RAG_DB" || exit 4
+  if [ -z "$RESOLVED_RAG_ROOT" ]; then
+    printf 'Error: guardrail violation: rag_db is configured without rag_harness_root\n' >&2
+    exit 4
+  fi
+fi
+
+RAG_ACTIVE=0
+RAG_SUMMARY=""
+if [ -n "$RESOLVED_RAG_ROOT" ]; then
+  if wf_rag_harness_ok "$RESOLVED_RAG_ROOT"; then
+    RAG_ACTIVE=1
+    export WORKFLOW_RAG_HARNESS_ROOT="$RESOLVED_RAG_ROOT"
+    if [ -n "$RESOLVED_RAG_DB" ]; then
+      export WORKFLOW_RAG_DB="$RESOLVED_RAG_DB"
+      RAG_SUMMARY="root=${RESOLVED_RAG_ROOT} db=${RESOLVED_RAG_DB}"
+    else
+      unset WORKFLOW_RAG_DB 2>/dev/null || true
+      RAG_SUMMARY="root=${RESOLVED_RAG_ROOT} mode=cli"
+    fi
+  else
+    wf_msgln dispatch.rag.missing_harness_warn "$RESOLVED_RAG_ROOT" >&2
+    unset WORKFLOW_RAG_HARNESS_ROOT WORKFLOW_RAG_DB 2>/dev/null || true
+  fi
 fi
 
 READONLY_CLI=$("agent_${AGENT}_readonly_cli" || true)
@@ -373,13 +569,37 @@ if [ "$READONLY_CLI" = "unverified" ]; then
     printf '[DRY-RUN] workdir: %s\n' "$WORKDIR"
     printf '[DRY-RUN] prompt-file: %s\n' "$PROMPT_FILE"
     printf '[DRY-RUN] output: %s\n' "$OUTPUT"
+    if [ "$RAG_ACTIVE" -eq 1 ]; then
+      printf '[DRY-RUN] rag: %s\n' "$RAG_SUMMARY"
+    fi
     exit 0
+  fi
+  RAG_GUIDANCE=""
+  RAG_GUIDANCE_STDERR=0
+  if [ "$RAG_ACTIVE" -eq 1 ]; then
+    if [ -w "$PROMPT_FILE" ]; then
+      if ! grep -qF 'Read-Only RAG Context Guidance:' "$PROMPT_FILE" 2>/dev/null; then
+        RAG_GUIDANCE=$(_wf_build_rag_guidance "$ROLE" "$RESOLVED_RAG_ROOT" "$RESOLVED_RAG_DB")
+        printf '\n\n%s\n' "$RAG_GUIDANCE" >> "$PROMPT_FILE"
+      fi
+    else
+      RAG_GUIDANCE=$(_wf_build_rag_guidance "$ROLE" "$RESOLVED_RAG_ROOT" "$RESOLVED_RAG_DB")
+      RAG_GUIDANCE_STDERR=1
+    fi
   fi
   printf '[HOST-SUBTASK] agent: %s\n' "$AGENT" >&2
   printf '[HOST-SUBTASK] isolation: host-subtask\n' >&2
   printf '[HOST-SUBTASK] workdir: %s\n' "$WORKDIR" >&2
   printf '[HOST-SUBTASK] prompt-file: %s\n' "$PROMPT_FILE" >&2
   printf '[HOST-SUBTASK] output: %s\n' "$OUTPUT" >&2
+  if [ "$RAG_ACTIVE" -eq 1 ]; then
+    printf '[HOST-SUBTASK] rag: %s\n' "$RAG_SUMMARY" >&2
+    if [ "$RAG_GUIDANCE_STDERR" -eq 1 ]; then
+      printf '[HOST-SUBTASK] rag-guidance-begin\n' >&2
+      printf '%s\n' "$RAG_GUIDANCE" >&2
+      printf '[HOST-SUBTASK] rag-guidance-end\n' >&2
+    fi
+  fi
   printf 'Notice: agent "%s" has no verified readonly CLI (readonly_cli=unverified). 需由 host 開獨立唯讀子任務執行（不得於同一實作對話自我審查），並將結果寫入上述 output 路徑。\n' "$AGENT" >&2
   exit 5
 fi
@@ -468,6 +688,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
   printf '[DRY-RUN] command:'
   printf ' %q' "${CMD[@]}"
   printf ' -- <prompt>\n'
+  if [ "$RAG_ACTIVE" -eq 1 ]; then
+    printf '[DRY-RUN] rag: %s\n' "$RAG_SUMMARY"
+  fi
   exit 0
 fi
 
@@ -478,6 +701,10 @@ fi
 
 OUTPUT_MODE=$(wf_agent_output_mode "$AGENT" || true)
 PROMPT_TEXT=$(cat "$PROMPT_FILE")
+if [ "$RAG_ACTIVE" -eq 1 ]; then
+  RAG_GUIDANCE=$(_wf_build_rag_guidance "$ROLE" "$RESOLVED_RAG_ROOT" "$RESOLVED_RAG_DB")
+  PROMPT_TEXT="${PROMPT_TEXT}${NL}${NL}${RAG_GUIDANCE}"
+fi
 OUT_PARENT=$(dirname "$OUTPUT")
 mkdir -p "$OUT_PARENT"
 

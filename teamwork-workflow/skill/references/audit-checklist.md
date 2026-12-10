@@ -16,6 +16,7 @@ Auditor 執行 Milestone Audit 與 Final Success Audit 時，除了驗證功能�
 - [ ] 是否覆蓋 `request.md` / `milestones.md` 列出的每一條對應驗收標準（AC）？
 - [ ] 錯誤路徑、空輸入、邊界條件是否依規格處理，而非吞掉例外（empty catch / `|| true`）？
 - [ ] Builder 是否越界修改了「禁止修改檔案」？
+- [ ] **知識庫裁示與來源雜湊檢查（啟用 `WORKFLOW_RAG_DB` 時）**：反查 diff 觸及模組之生效 `approved` 裁示（透過 `tw_adapter.py auditor` 或唯讀 `rag_query` / `rag_verify`），確認實作未違反既有裁示且無 `SOURCE_HASH_MISMATCH`。
 
 ## 3. 真實執行證據與工作樹紅旗
 - [ ] **真實重跑驗證**：在唯讀沙盒允許下直接重跑唯讀檢查或測試；若因唯讀限制無法寫暫存檔而無法執行，明確列入「未驗證項目與原因」，不得假裝已驗證。
