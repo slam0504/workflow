@@ -20,6 +20,7 @@ REPO_ROOT=$(_wf_resolve_self_dir)
 COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
 INSTALLER_LIB="${REPO_ROOT}/lib/installer-lib.sh"
 I18N_LIB="${REPO_ROOT}/lib/i18n.sh"
+RAG_MCP_LIB="${REPO_ROOT}/lib/rag-mcp-config.sh"
 
 # shellcheck source=lib/workflow-common.sh
 source "$COMMON_LIB"
@@ -27,6 +28,10 @@ source "$COMMON_LIB"
 source "$INSTALLER_LIB"
 # shellcheck source=lib/i18n.sh
 source "$I18N_LIB"
+if [ -f "$RAG_MCP_LIB" ]; then
+  # shellcheck source=lib/rag-mcp-config.sh
+  source "$RAG_MCP_LIB"
+fi
 
 usage() {
   wf_msgln install.usage.header "$0"
@@ -44,6 +49,9 @@ usage() {
   wf_msgln install.usage.opt_dry_run
   wf_msgln install.usage.opt_backup
   wf_msgln install.usage.opt_status
+  wf_msgln install.usage.opt_with_rag
+  wf_msgln install.usage.opt_rag_db
+  wf_msgln install.usage.opt_rag_repo_url
   wf_msgln install.usage.opt_help
 }
 
@@ -184,10 +192,96 @@ _normalize_skills_csv() {
   printf '%s\n' "$result"
 }
 
+_validate_rag_repo_url() {
+  local url="${1:-}"
+  if [ -z "$url" ]; then
+    printf 'Error: --rag-repo-url cannot be empty\n' >&2
+    return 2
+  fi
+  case "$url" in
+    -*)
+      printf 'Error: --rag-repo-url cannot start with "-": %s\n' "$url" >&2
+      return 2
+      ;;
+  esac
+  if ! _wf_value_is_safe "$url"; then
+    printf 'Error: unsafe character ($ or backtick or CR) in --rag-repo-url\n' >&2
+    return 2
+  fi
+  case "$url" in
+    *\"*|*\\*|*[[:cntrl:]]*)
+      printf 'Error: --rag-repo-url contains disallowed characters\n' >&2
+      return 2
+      ;;
+  esac
+  case "$url" in
+    https://?*|ssh://?*|git@?*:?*)
+      case "$url" in
+        *[[:space:]]*)
+          printf 'Error: --rag-repo-url cannot contain whitespace\n' >&2
+          return 2
+          ;;
+      esac
+      return 0
+      ;;
+    file://?*|/*)
+      return 0
+      ;;
+    *)
+      printf 'Error: invalid --rag-repo-url "%s" (allowed: https://, ssh://, git@, file://, or absolute path)\n' "$url" >&2
+      return 2
+      ;;
+  esac
+}
+
+_normalize_and_validate_rag_path() {
+  local key="$1"
+  local raw="${2:-}"
+  local norm
+
+  if [ -z "$raw" ]; then
+    printf 'Error: %s cannot be empty\n' "$key" >&2
+    return 2
+  fi
+  case "$raw" in
+    -*)
+      printf 'Error: %s cannot start with "-": %s\n' "$key" "$raw" >&2
+      return 2
+      ;;
+  esac
+  if ! _wf_value_is_safe "$raw"; then
+    printf 'Error: unsafe character ($ or backtick or CR) in key "%s"\n' "$key" >&2
+    return 2
+  fi
+  case "$raw" in
+    *\"*|*\\*|*[[:cntrl:]]*)
+      printf 'Error: %s contains disallowed characters (quote, backslash, or control char)\n' "$key" >&2
+      return 2
+      ;;
+  esac
+
+  case "$raw" in
+    /*) norm=$(_wf_lex_norm_path "$raw") ;;
+    *) norm=$(_wf_lex_norm_path "${PWD%/}/${raw}") ;;
+  esac
+
+  _wf_rag_path_is_valid "$key" "$norm" || return 2
+  printf '%s\n' "$norm"
+}
+
+_dir_is_empty() {
+  local d="$1"
+  local count
+  [ -d "$d" ] || return 1
+  count=$(find "$d" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')
+  [ "$count" -eq 0 ]
+}
+
 run_status() {
   local cfg_path="$1"
   local opt_home="$2"
   local cfg_repo_root cfg_agents cfg_host cfg_planner cfg_auditor cfg_reviewer cfg_skills
+  local cfg_rag_root cfg_rag_db harness_state rag_mode mcp_state mcp_rc mcp_cfg_path
   local rest_agents agent rest_skills skill skills_dir src_dir target_path state
 
   if [ ! -f "$cfg_path" ]; then
@@ -204,6 +298,8 @@ run_status() {
   cfg_auditor=$(wf_cfg_get "$cfg_path" role.auditor) || return 2
   cfg_reviewer=$(wf_cfg_get "$cfg_path" role.reviewer || true)
   cfg_skills=$(wf_cfg_get "$cfg_path" skills || true)
+  cfg_rag_root=$(wf_cfg_get "$cfg_path" rag_harness_root || true)
+  cfg_rag_db=$(wf_cfg_get "$cfg_path" rag_db_path || true)
 
   printf 'Config: %s\n' "$cfg_path"
   printf 'repo_root: %s\n' "$cfg_repo_root"
@@ -219,29 +315,68 @@ run_status() {
   printf 'skills: %s\n' "${cfg_skills:-<none>}"
   printf 'Symlinks:\n'
 
-  if [ -z "$cfg_skills" ]; then
-    return 0
+  if [ -n "$cfg_skills" ]; then
+    rest_agents="${cfg_agents},"
+    while [ -n "$rest_agents" ]; do
+      agent="${rest_agents%%,*}"
+      rest_agents="${rest_agents#*,}"
+      [ -n "$agent" ] || continue
+      skills_dir=$(wf_agent_skills_dir "$agent" "$opt_home") || return 2
+      rest_skills="${cfg_skills},"
+      while [ -n "$rest_skills" ]; do
+        skill="${rest_skills%%,*}"
+        rest_skills="${rest_skills#*,}"
+        [ -n "$skill" ] || continue
+        src_dir="${cfg_repo_root%/}/${skill}/skill"
+        target_path="${skills_dir%/}/${skill}"
+        state=$(wf_symlink_state "$target_path" "$src_dir")
+        printf '  %s/%s: %s (%s)\n' "$agent" "$skill" "$state" "$target_path"
+      done
+    done
   fi
 
-  rest_agents="${cfg_agents},"
-  while [ -n "$rest_agents" ]; do
-    agent="${rest_agents%%,*}"
-    rest_agents="${rest_agents#*,}"
-    [ -n "$agent" ] || continue
-    skills_dir=$(wf_agent_skills_dir "$agent" "$opt_home") || return 2
-    rest_skills="${cfg_skills},"
-    while [ -n "$rest_skills" ]; do
-      skill="${rest_skills%%,*}"
-      rest_skills="${rest_skills#*,}"
-      [ -n "$skill" ] || continue
-      src_dir="${cfg_repo_root%/}/${skill}/skill"
-      target_path="${skills_dir%/}/${skill}"
-      state=$(wf_symlink_state "$target_path" "$src_dir")
-      printf '  %s/%s: %s (%s)\n' "$agent" "$skill" "$state" "$target_path"
+  if [ -n "$cfg_rag_root" ]; then
+    wf_msgln install.rag.status_header
+    printf '  rag_harness_root: %s\n' "$cfg_rag_root"
+    printf '  rag_db_path: %s\n' "${cfg_rag_db:-<none>}"
+    if wf_rag_harness_ok "$cfg_rag_root"; then
+      harness_state="ok"
+    else
+      harness_state="missing"
+    fi
+    printf '  harness: %s\n' "$harness_state"
+
+    rest_agents="${cfg_agents},"
+    while [ -n "$rest_agents" ]; do
+      agent="${rest_agents%%,*}"
+      rest_agents="${rest_agents#*,}"
+      [ -n "$agent" ] || continue
+      rag_mode=$(wf_agent_rag_mode "$agent") || return 2
+      if [ "$rag_mode" = "mcp" ] && [ -n "$cfg_rag_db" ]; then
+        if [ "$(type -t wf_rag_mcp_state 2>/dev/null || true)" = "function" ]; then
+          mcp_rc=0
+          mcp_state=$(wf_rag_mcp_state "$agent" "$opt_home" "$cfg_rag_root" "$cfg_rag_db" 2>/dev/null) || mcp_rc=$?
+          if [ "$mcp_rc" -eq 2 ]; then
+            mcp_state="invalid"
+          elif [ "$mcp_rc" -ne 0 ]; then
+            mcp_state="error"
+          fi
+          mcp_cfg_path=$(wf_rag_mcp_config_path "$agent" "$opt_home" 2>/dev/null || true)
+          printf '  %s: mode=%s, mcp=%s (%s)\n' "$agent" "$rag_mode" "$mcp_state" "${mcp_cfg_path:-<unknown>}"
+        else
+          printf '  %s: mode=%s, mcp=unavailable\n' "$agent" "$rag_mode"
+        fi
+      elif [ "$rag_mode" = "mcp" ]; then
+        printf '  %s: mode=%s (cli: rag_db_path unset)\n' "$agent" "$rag_mode"
+      else
+        printf '  %s: mode=%s\n' "$agent" "$rag_mode"
+      fi
     done
-  done
+  fi
   return 0
 }
+
+DEFAULT_RAG_REPO_URL="https://github.com/slam0504/ai-harness.git"
 
 opt_agents=""
 opt_host=""
@@ -251,6 +386,12 @@ opt_reviewer=""
 opt_skills=""
 opt_home=""
 opt_config=""
+opt_with_rag=""
+opt_rag_db=""
+opt_rag_repo_url=""
+has_opt_with_rag=0
+has_opt_rag_db=0
+has_opt_rag_repo_url=0
 opt_non_interactive=0
 opt_dry_run=0
 opt_backup=0
@@ -298,6 +439,24 @@ while [ "$#" -gt 0 ]; do
       opt_config="$2"
       shift 2
       ;;
+    --with-rag)
+      [ "$#" -ge 2 ] || { printf 'Error: --with-rag requires a value\n' >&2; exit 1; }
+      has_opt_with_rag=1
+      opt_with_rag="$2"
+      shift 2
+      ;;
+    --rag-db)
+      [ "$#" -ge 2 ] || { printf 'Error: --rag-db requires a value\n' >&2; exit 1; }
+      has_opt_rag_db=1
+      opt_rag_db="$2"
+      shift 2
+      ;;
+    --rag-repo-url)
+      [ "$#" -ge 2 ] || { printf 'Error: --rag-repo-url requires a value\n' >&2; exit 1; }
+      has_opt_rag_repo_url=1
+      opt_rag_repo_url="$2"
+      shift 2
+      ;;
     --non-interactive)
       opt_non_interactive=1
       shift
@@ -334,6 +493,26 @@ fi
 if [ "$opt_status" -eq 1 ]; then
   run_status "$cfg_path" "$opt_home"
   exit $?
+fi
+
+if [ "$has_opt_with_rag" -eq 0 ]; then
+  if [ "$has_opt_rag_db" -eq 1 ] || [ "$has_opt_rag_repo_url" -eq 1 ]; then
+    printf 'Error: --rag-db and --rag-repo-url require --with-rag (RAG enabled)\n' >&2
+    exit 2
+  fi
+fi
+
+if [ "$has_opt_with_rag" -eq 1 ] && [ -z "$opt_with_rag" ]; then
+  printf 'Error: --with-rag cannot be empty\n' >&2
+  exit 2
+fi
+if [ "$has_opt_rag_db" -eq 1 ] && [ -z "$opt_rag_db" ]; then
+  printf 'Error: --rag-db cannot be empty\n' >&2
+  exit 2
+fi
+if [ "$has_opt_rag_repo_url" -eq 1 ] && [ -z "$opt_rag_repo_url" ]; then
+  printf 'Error: --rag-repo-url cannot be empty\n' >&2
+  exit 2
 fi
 
 if [ "$opt_non_interactive" -eq 1 ]; then
@@ -425,6 +604,19 @@ def_host=$(printf '%s\n' "$assign_out" | sed -n 's/^host=//p')
 def_planner=$(printf '%s\n' "$assign_out" | sed -n 's/^planner=//p')
 def_auditor=$(printf '%s\n' "$assign_out" | sed -n 's/^auditor=//p')
 
+rag_enabled=0
+rag_harness_root=""
+rag_db_path=""
+rag_repo_url="$DEFAULT_RAG_REPO_URL"
+if [ "$has_opt_with_rag" -eq 1 ]; then
+  rag_enabled=1
+  rag_harness_root="$opt_with_rag"
+  rag_db_path="$opt_rag_db"
+  if [ "$has_opt_rag_repo_url" -eq 1 ]; then
+    rag_repo_url="$opt_rag_repo_url"
+  fi
+fi
+
 if [ "$opt_non_interactive" -eq 1 ]; then
   host="${opt_host:-$def_host}"
   planner="${opt_planner:-$def_planner}"
@@ -485,6 +677,41 @@ else
   ans_skills=$(_trim_ws "$ans_skills")
   raw_skills="${ans_skills:-$d_skills}"
   skills_csv=$(_normalize_skills_csv "$raw_skills") || exit $?
+
+  if [ "$has_opt_with_rag" -eq 0 ]; then
+    wf_msg install.prompt.enable_rag
+    ans_rag=""
+    IFS= read -r ans_rag || true
+    ans_rag=$(_trim_ws "$ans_rag")
+    case "$ans_rag" in
+      y|Y|yes|YES|Yes)
+        rag_enabled=1
+        effective_home="${opt_home:-${WORKFLOW_HOME:-${HOME:-}}}"
+        effective_home=$(_wf_strip_trailing_slash "$effective_home")
+        if [ -z "$effective_home" ]; then
+          d_rag_root="${PWD%/}/ai-harness"
+        elif [ "$effective_home" = "/" ]; then
+          d_rag_root="/ai-harness"
+        else
+          d_rag_root="${effective_home}/ai-harness"
+        fi
+        wf_msg install.prompt.rag_root "$d_rag_root"
+        ans_rag_root=""
+        IFS= read -r ans_rag_root || true
+        ans_rag_root=$(_trim_ws "$ans_rag_root")
+        rag_harness_root="${ans_rag_root:-$d_rag_root}"
+
+        wf_msg install.prompt.rag_db
+        ans_rag_db=""
+        IFS= read -r ans_rag_db || true
+        ans_rag_db=$(_trim_ws "$ans_rag_db")
+        rag_db_path="$ans_rag_db"
+        ;;
+      *)
+        rag_enabled=0
+        ;;
+    esac
+  fi
 fi
 
 _validate_role_in_agents "host" "$host" "$agents_csv" || exit $?
@@ -536,15 +763,88 @@ _print_dry_run_config() {
     printf '  role.reviewer=%s\n' "$reviewer"
   fi
   printf '  skills=%s\n' "$skills_csv"
+  if [ -n "$rag_harness_root" ]; then
+    printf '  rag_harness_root=%s\n' "$rag_harness_root"
+  fi
+  if [ -n "$rag_db_path" ]; then
+    printf '  rag_db_path=%s\n' "$rag_db_path"
+  fi
 }
 
 _write_resolved_cfg() {
-  if [ -n "$reviewer" ]; then
-    wf_cfg_write "$cfg_path" "$REPO_ROOT" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv"
-  else
-    wf_cfg_write "$cfg_path" "$REPO_ROOT" "$agents_csv" "$host" "$planner" "$auditor" "$skills_csv"
-  fi
+  wf_cfg_write_rag "$cfg_path" "$REPO_ROOT" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path"
 }
+
+_apply_rag_mcp_for_agents() {
+  local dry_run="$1"
+  local rest_a a rag_m rc
+  rest_a="${agents_csv},"
+  while [ -n "$rest_a" ]; do
+    a="${rest_a%%,*}"
+    rest_a="${rest_a#*,}"
+    [ -n "$a" ] || continue
+    if [ -n "$rag_db_path" ]; then
+      rag_m=$(wf_agent_rag_mode "$a") || return 2
+      if [ "$rag_m" = "mcp" ]; then
+        if [ "$(type -t wf_rag_mcp_apply 2>/dev/null || true)" != "function" ]; then
+          printf 'Error: lib/rag-mcp-config.sh is required for MCP registration\n' >&2
+          return 2
+        fi
+        rc=0
+        wf_rag_mcp_apply "$a" "$opt_home" "$rag_harness_root" "$rag_db_path" "$dry_run" "$opt_backup" || rc=$?
+        if [ "$rc" -ne 0 ]; then
+          return "$rc"
+        fi
+      else
+        wf_msgln install.rag.cli_fallback "$a"
+      fi
+    else
+      wf_msgln install.rag.cli_fallback "$a"
+    fi
+  done
+  return 0
+}
+
+need_rag_clone=0
+if [ "$rag_enabled" -eq 1 ]; then
+  rag_harness_root=$(_normalize_and_validate_rag_path "rag_harness_root" "$rag_harness_root") || exit $?
+  if [ -n "$rag_db_path" ]; then
+    rag_db_path=$(_normalize_and_validate_rag_path "rag_db_path" "$rag_db_path") || exit $?
+  fi
+  _validate_rag_repo_url "$rag_repo_url" || exit $?
+
+  if wf_rag_harness_ok "$rag_harness_root"; then
+    need_rag_clone=0
+  elif [ ! -e "$rag_harness_root" ] && [ ! -L "$rag_harness_root" ]; then
+    need_rag_clone=1
+  elif [ -d "$rag_harness_root" ] && [ ! -L "$rag_harness_root" ] && _dir_is_empty "$rag_harness_root"; then
+    need_rag_clone=1
+  else
+    wf_msgln install.rag.harness_missing "$rag_harness_root" >&2
+    exit 2
+  fi
+
+  if [ -n "$rag_db_path" ]; then
+    rest_agents="${agents_csv},"
+    while [ -n "$rest_agents" ]; do
+      agent="${rest_agents%%,*}"
+      rest_agents="${rest_agents#*,}"
+      [ -n "$agent" ] || continue
+      rag_mode=$(wf_agent_rag_mode "$agent") || exit 2
+      if [ "$rag_mode" = "mcp" ]; then
+        if [ "$(type -t wf_rag_mcp_state 2>/dev/null || true)" != "function" ]; then
+          printf 'Error: lib/rag-mcp-config.sh is required for MCP registration\n' >&2
+          exit 2
+        fi
+        mcp_rc=0
+        wf_rag_mcp_state "$agent" "$opt_home" "$rag_harness_root" "$rag_db_path" >/dev/null || mcp_rc=$?
+        if [ "$mcp_rc" -ne 0 ]; then
+          exit "$mcp_rc"
+        fi
+      fi
+    done
+  fi
+fi
 
 has_conflict=0
 idx=0
@@ -559,7 +859,7 @@ while [ "$idx" -lt "$plan_count" ]; do
   idx=$((idx + 1))
 done
 
-cfg_state=$(wf_config_state "$cfg_path" "$REPO_ROOT" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv")
+cfg_state=$(wf_config_state "$cfg_path" "$REPO_ROOT" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path")
 if [ "$cfg_state" = "conflict-file" ] || [ "$cfg_state" = "conflict-foreign-link" ]; then
   if [ "$opt_backup" -ne 1 ]; then
     printf 'Error: conflict (%s) at %s\n' "$cfg_state" "$cfg_path" >&2
@@ -573,6 +873,10 @@ if [ "$has_conflict" -eq 1 ]; then
 fi
 
 if [ "$opt_dry_run" -eq 1 ]; then
+  if [ "$need_rag_clone" -eq 1 ]; then
+    wf_msgln install.rag.clone_dry_run "$rag_repo_url" "$rag_harness_root"
+  fi
+
   if [ "$cfg_state" = "ok" ]; then
     printf '[DRY-RUN] Config unchanged: %s\n' "$cfg_path"
   elif [ "$cfg_state" = "missing" ] || [ "$cfg_state" = "conflict-file" ] || [ "$cfg_state" = "conflict-foreign-link" ]; then
@@ -591,7 +895,28 @@ if [ "$opt_dry_run" -eq 1 ]; then
     wf_install_skill_link "${plan_sources[$idx]}" "${plan_targets[$idx]}" 1 "$opt_backup" || exit 1
     idx=$((idx + 1))
   done
+
+  if [ "$rag_enabled" -eq 1 ]; then
+    _apply_rag_mcp_for_agents 1 || exit $?
+  fi
   exit 0
+fi
+
+if [ "$need_rag_clone" -eq 1 ]; then
+  rag_parent=$(dirname "$rag_harness_root")
+  if ! mkdir -p "$rag_parent"; then
+    printf 'Error: failed to create parent directory for %s\n' "$rag_harness_root" >&2
+    exit 1
+  fi
+  wf_msgln install.rag.cloning "$rag_repo_url" "$rag_harness_root"
+  if ! git clone -- "$rag_repo_url" "$rag_harness_root"; then
+    wf_msgln install.rag.clone_failed "$rag_repo_url" "$rag_harness_root" >&2
+    exit 1
+  fi
+  if ! wf_rag_harness_ok "$rag_harness_root"; then
+    wf_msgln install.rag.harness_missing "$rag_harness_root" >&2
+    exit 2
+  fi
 fi
 
 idx=0
@@ -612,5 +937,9 @@ elif [ "$cfg_state" = "missing" ] || [ "$cfg_state" = "conflict-file" ] || [ "$c
 else
   printf 'Error: unexpected config state "%s" for %s\n' "$cfg_state" "$cfg_path" >&2
   exit 1
+fi
+
+if [ "$rag_enabled" -eq 1 ]; then
+  _apply_rag_mcp_for_agents 0 || exit $?
 fi
 exit 0
