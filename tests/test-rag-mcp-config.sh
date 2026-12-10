@@ -788,7 +788,8 @@ out=$(python3 -B -I -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 import rag_mcp_config
-rag_mcp_config._TOMLLIB = None
+rag_mcp_config.tomllib = None
+assert rag_mcp_config.tomllib is None
 sys.exit(rag_mcp_config.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "check"]))
 ' "${REPO_ROOT}/lib" "$DOTTED_DUP_TOML" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
 wf_assert_eq "T11a dotted-key duplicate table check (no tomllib) exits 2" "2" "$rc"
@@ -798,7 +799,8 @@ out=$(python3 -B -I -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 import rag_mcp_config
-rag_mcp_config._TOMLLIB = None
+rag_mcp_config.tomllib = None
+assert rag_mcp_config.tomllib is None
 sys.exit(rag_mcp_config.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harness-rag", sys.argv[3], sys.argv[4], "apply"]))
 ' "${REPO_ROOT}/lib" "$DOTTED_DUP_TOML" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
 wf_assert_eq "T11b dotted-key duplicate table apply (no tomllib) exits 2" "2" "$rc"
