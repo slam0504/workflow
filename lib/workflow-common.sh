@@ -157,6 +157,63 @@ wf_agent_output_mode() {
   printf '%s\n' "stdout"
 }
 
+wf_agent_rag_mode() {
+  local id="${1:-}"
+  local fn fn_type
+
+  wf_load_agent "$id" || return 1
+  fn="agent_${id}_rag_mode"
+  fn_type=$(type -t "$fn" 2>/dev/null || true)
+  if [ "$fn_type" = "function" ]; then
+    "$fn"
+    return $?
+  fi
+  printf '%s\n' "cli"
+}
+
+wf_agent_mcp_config_relpath() {
+  local id="${1:-}"
+  local fn fn_type
+
+  wf_load_agent "$id" || return 1
+  fn="agent_${id}_mcp_config_relpath"
+  fn_type=$(type -t "$fn" 2>/dev/null || true)
+  if [ "$fn_type" = "function" ]; then
+    "$fn"
+    return $?
+  fi
+  return 0
+}
+
+wf_agent_mcp_config_format() {
+  local id="${1:-}"
+  local fn fn_type
+
+  wf_load_agent "$id" || return 1
+  fn="agent_${id}_mcp_config_format"
+  fn_type=$(type -t "$fn" 2>/dev/null || true)
+  if [ "$fn_type" = "function" ]; then
+    "$fn"
+    return $?
+  fi
+  return 0
+}
+
+wf_rag_harness_ok() {
+  local root="${1:-}"
+  if [ -z "$root" ]; then
+    return 1
+  fi
+  while [ "${#root}" -gt 1 ]; do
+    case "$root" in
+      */) root="${root%/}" ;;
+      *) break ;;
+    esac
+  done
+  [ -f "${root%/}/setup/rag-lib/rag_mcp.py" ] && [ -r "${root%/}/setup/rag-lib/rag_mcp.py" ] \
+    && [ -f "${root%/}/setup/rag-lib/teamwork/tw_adapter.py" ] && [ -r "${root%/}/setup/rag-lib/teamwork/tw_adapter.py" ]
+}
+
 wf_agent_exists() {
   local id="${1:-}"
   wf_load_agent "$id" >/dev/null 2>&1
@@ -233,11 +290,39 @@ wf_cfg_get() {
   return 1
 }
 
+_wf_rag_path_is_valid() {
+  local key="$1"
+  local val="$2"
+
+  if ! _wf_value_is_safe "$val"; then
+    printf 'Error: unsafe character ($ or backtick or CR) in key "%s"\n' "$key" >&2
+    return 2
+  fi
+
+  case "$val" in
+    /*) ;;
+    *)
+      printf 'Error: %s must be an absolute path (got "%s")\n' "$key" "$val" >&2
+      return 2
+      ;;
+  esac
+
+  case "$val" in
+    *\"*|*\\*|*[[:cntrl:]]*)
+      printf 'Error: %s contains disallowed characters (quote, backslash, or control char)\n' "$key" >&2
+      return 2
+      ;;
+  esac
+
+  return 0
+}
+
 wf_cfg_validate() {
   local file="${1:-}"
   local line k v
   local version="" repo_root="" agents_csv=""
   local role_host="" role_planner="" role_auditor="" role_reviewer=""
+  local rag_harness_root="" rag_db_path=""
   local has_reviewer=0
   local agent_id
 
@@ -278,6 +363,8 @@ wf_cfg_validate() {
         role_reviewer="$v"
         ;;
       skills) ;;
+      rag_harness_root) rag_harness_root="$v" ;;
+      rag_db_path) rag_db_path="$v" ;;
       *) ;;
     esac
   done < "$file"
@@ -355,41 +442,45 @@ wf_cfg_validate() {
     fi
   fi
 
+  if [ -n "$rag_harness_root" ]; then
+    _wf_rag_path_is_valid "rag_harness_root" "$rag_harness_root" || return 2
+  fi
+
+  if [ -n "$rag_db_path" ]; then
+    if [ -z "$rag_harness_root" ]; then
+      printf 'Error: rag_db_path requires rag_harness_root to be set\n' >&2
+      return 2
+    fi
+    _wf_rag_path_is_valid "rag_db_path" "$rag_db_path" || return 2
+  fi
+
   return 0
 }
 
-wf_cfg_write() {
-  local file="" repo_root="" agents_csv="" host="" planner="" auditor="" reviewer="" skills_csv=""
+wf_cfg_write_rag() {
+  local file="${1:-}"
+  local repo_root="${2:-}"
+  local agents_csv="${3:-}"
+  local host="${4:-}"
+  local planner="${5:-}"
+  local auditor="${6:-}"
+  local reviewer="${7:-}"
+  local skills_csv="${8:-}"
+  local rag_root="${9:-}"
+  local rag_db="${10:-}"
   local cfg_dir tmp_file val
 
-  if [ "$#" -eq 7 ]; then
-    file="$1"
-    repo_root="$2"
-    agents_csv="$3"
-    host="$4"
-    planner="$5"
-    auditor="$6"
-    skills_csv="$7"
-  elif [ "$#" -eq 8 ]; then
-    file="$1"
-    repo_root="$2"
-    agents_csv="$3"
-    host="$4"
-    planner="$5"
-    auditor="$6"
-    reviewer="$7"
-    skills_csv="$8"
-  else
-    printf 'Usage: wf_cfg_write <file> <repo_root> <agents_csv> <host> <planner> <auditor> [reviewer] <skills_csv>\n' >&2
+  if [ "$#" -ne 10 ]; then
+    printf 'Usage: wf_cfg_write_rag <file> <repo_root> <agents_csv> <host> <planner> <auditor> <reviewer> <skills_csv> <rag_root> <rag_db>\n' >&2
     return 1
   fi
 
   if [ -z "$file" ] || [ -z "$repo_root" ] || [ -z "$agents_csv" ] || [ -z "$host" ] || [ -z "$planner" ] || [ -z "$auditor" ]; then
-    printf 'Error: wf_cfg_write missing required non-empty argument\n' >&2
+    printf 'Error: wf_cfg_write_rag missing required non-empty argument\n' >&2
     return 2
   fi
 
-  for val in "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv"; do
+  for val in "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db"; do
     if ! _wf_value_is_safe "$val"; then
       printf 'Error: unsafe character (newline, $, or backtick) in config value\n' >&2
       return 2
@@ -416,6 +507,12 @@ wf_cfg_write() {
       printf 'role.reviewer=%s\n' "$reviewer"
     fi
     printf 'skills=%s\n' "$skills_csv"
+    if [ -n "$rag_root" ]; then
+      printf 'rag_harness_root=%s\n' "$rag_root"
+    fi
+    if [ -n "$rag_db" ]; then
+      printf 'rag_db_path=%s\n' "$rag_db"
+    fi
   } > "$tmp_file"; then
     rm -f "$tmp_file"
     return 1
@@ -428,6 +525,19 @@ wf_cfg_write() {
 
   if ! mv "$tmp_file" "$file"; then
     rm -f "$tmp_file"
+    return 1
+  fi
+}
+
+wf_cfg_write() {
+  if [ "$#" -eq 7 ]; then
+    wf_cfg_write_rag "$1" "$2" "$3" "$4" "$5" "$6" "" "$7" "" ""
+    return $?
+  elif [ "$#" -eq 8 ]; then
+    wf_cfg_write_rag "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "" ""
+    return $?
+  else
+    printf 'Usage: wf_cfg_write <file> <repo_root> <agents_csv> <host> <planner> <auditor> [reviewer] <skills_csv>\n' >&2
     return 1
   fi
 }
