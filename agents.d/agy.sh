@@ -42,3 +42,15 @@ agent_agy_model_flag() {
 agent_agy_output_mode() {
   printf '%s\n' "none"
 }
+
+agent_agy_rag_mode() {
+  printf '%s\n' "mcp"
+}
+
+agent_agy_mcp_config_relpath() {
+  printf '%s\n' ".gemini/config/mcp_config.json"
+}
+
+agent_agy_mcp_config_format() {
+  printf '%s\n' "json"
+}
