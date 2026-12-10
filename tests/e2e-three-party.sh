@@ -18,15 +18,18 @@ AI_HARNESS_ROOT="${AI_HARNESS_ROOT:-/Users/eason/playground/external/ai-harness}
 # shellcheck source=helpers.sh
 source "${SCRIPT_DIR}/helpers.sh"
 
+E2E_SCRATCH_BASE="${REPO_ROOT}/.scratch"
 E2E_TMP=""
 cleanup() {
   if [ -n "${E2E_TMP:-}" ] && [ -d "${E2E_TMP}" ]; then
     chmod -R u+w "${E2E_TMP}" 2>/dev/null || true
     rm -rf "${E2E_TMP}"
   fi
+  rmdir "${E2E_SCRATCH_BASE}" 2>/dev/null || true
 }
 
-E2E_TMP=$(mktemp -d "${TMPDIR:-/tmp}/e2e-three-party.XXXXXX") || exit 1
+mkdir -p "${E2E_SCRATCH_BASE}"
+E2E_TMP=$(mktemp -d "${E2E_SCRATCH_BASE}/e2e-XXXXXX") || exit 1
 trap cleanup EXIT
 
 # Isolate completely from user's real $HOME and workflow/rag/ac environment
@@ -344,10 +347,39 @@ snapshot_dir_hashes() {
   )
 }
 
+# Helper to compute deterministic SHA-256 snapshot of ac_root (all files excluding .git)
+snapshot_tree_sha256() {
+  local root_dir="$1"
+  "$AC_PY" -B -c '
+import hashlib, os, sys
+root = sys.argv[1]
+h = hashlib.sha256()
+for dirpath, dirnames, filenames in os.walk(root):
+    dirnames[:] = sorted(d for d in dirnames if d != ".git")
+    for fname in sorted(filenames):
+        fpath = os.path.join(dirpath, fname)
+        rel = os.path.relpath(fpath, root)
+        h.update(rel.encode("utf-8", errors="surrogateescape") + b"\0")
+        if os.path.islink(fpath):
+            h.update(b"L:" + os.readlink(fpath).encode("utf-8", errors="surrogateescape") + b"\0")
+        elif os.path.isfile(fpath):
+            fh = hashlib.sha256()
+            with open(fpath, "rb") as f:
+                while True:
+                    chunk = f.read(65536)
+                    if not chunk:
+                        break
+                    fh.update(chunk)
+            h.update(b"F:" + fh.hexdigest().encode("ascii") + b"\0")
+print(h.hexdigest())
+' "$root_dir"
+}
+
 # --- Capture pre-execution hashes and git status (for E5) ---
 PRE_RAG_HASH=$(shasum -a 256 "$E2E_RAG_DB" | awk '{print $1}')
 PRE_AC_CFG_HASHES=$(snapshot_dir_hashes "$E2E_AC_CFG_DIR")
 PRE_AC_DB_HASH=$(shasum -a 256 "$E2E_AC_DB" | awk '{print $1}')
+PRE_AC_ROOT_HASH=$(snapshot_tree_sha256 "$AC_ROOT")
 PRE_AC_GIT_STATUS=$(git -C "$AC_ROOT" status --porcelain)
 
 # ============================================================
@@ -438,9 +470,11 @@ if len(lines) != 1:
 data = json.loads(lines[0])
 ok = data.get("ok") is True
 role = data.get("role")
-print(f"OK={ok};ROLE={role}")
+constraints = data.get("payload", {}).get("constraints", [])
+has_hit = isinstance(constraints, list) and len(constraints) >= 1
+print(f"OK={ok};ROLE={role};HIT={has_hit}")
 ' "$E3_OUT_FILE" 2>&1 || true)
-wf_assert_eq "E3.3 stdout is single-line JSON with ok==true and role==planner" "OK=True;ROLE=planner" "$e3_json_check"
+wf_assert_eq "E3.3 stdout is single-line JSON with ok==true, role==planner, and >=1 constraint hit" "OK=True;ROLE=planner;HIT=True" "$e3_json_check"
 
 # ============================================================
 # E4: Real agent_context.cli workflow sentinel exits 64
@@ -455,12 +489,14 @@ wf_assert_rc "E4.1 agent_context.cli workflow sentinel exits 64" 64 "$rc" "$e4_o
 POST_RAG_HASH=$(shasum -a 256 "$E2E_RAG_DB" | awk '{print $1}')
 POST_AC_CFG_HASHES=$(snapshot_dir_hashes "$E2E_AC_CFG_DIR")
 POST_AC_DB_HASH=$(shasum -a 256 "$E2E_AC_DB" | awk '{print $1}')
+POST_AC_ROOT_HASH=$(snapshot_tree_sha256 "$AC_ROOT")
 POST_AC_GIT_STATUS=$(git -C "$AC_ROOT" status --porcelain)
 
 wf_assert_eq "E5.1 rag.sqlite SHA-256 unchanged" "$PRE_RAG_HASH" "$POST_RAG_HASH"
 wf_assert_eq "E5.2 ac-config directory SHA-256 hashes unchanged" "$PRE_AC_CFG_HASHES" "$POST_AC_CFG_HASHES"
 wf_assert_eq "E5.3 AC memory.db SHA-256 unchanged" "$PRE_AC_DB_HASH" "$POST_AC_DB_HASH"
-wf_assert_eq "E5.4 AC_ROOT git status --porcelain unchanged" "$PRE_AC_GIT_STATUS" "$POST_AC_GIT_STATUS"
+wf_assert_eq "E5.4 AC_ROOT full tree SHA-256 unchanged" "$PRE_AC_ROOT_HASH" "$POST_AC_ROOT_HASH"
+wf_assert_eq "E5.5 AC_ROOT git status --porcelain unchanged" "$PRE_AC_GIT_STATUS" "$POST_AC_GIT_STATUS"
 
 # ============================================================
 # E6: Verify script contains no rebuild/reconcile/index/worker subcommand calls
@@ -468,4 +504,4 @@ wf_assert_eq "E5.4 AC_ROOT git status --porcelain unchanged" "$PRE_AC_GIT_STATUS
 e6_hits=$(grep -nE '(agent_context\.cli|tw_adapter|rag_mcp).*(re''build|re''concile|in''dex|work''er)' "$SELF_SCRIPT" || true)
 wf_assert_eq "E6.1 script invokes no rebuild/reconcile/index/worker subcommands" "" "$e6_hits"
 
-wf_test_summary 32
+wf_test_summary 33
