@@ -365,19 +365,44 @@ _wf_validate_ac_value() {
   return 0
 }
 
+_wf_validate_ac_bundle() {
+  local ac_root="$1"
+  local ac_python="$2"
+  local ac_config_dir="$3"
+  local ac_local_config="$4"
+
+  _wf_validate_ac_value "ac_root" "$ac_root" || return 4
+  _wf_validate_ac_value "ac_python" "$ac_python" || return 4
+  _wf_validate_ac_value "ac_config_dir" "$ac_config_dir" || return 4
+  _wf_validate_ac_value "ac_local_config" "$ac_local_config" || return 4
+
+  if [ -z "$ac_root" ]; then
+    if [ -n "$ac_python" ] || [ -n "$ac_config_dir" ] || [ -n "$ac_local_config" ]; then
+      printf 'Error: guardrail violation: ac_python/ac_config_dir/ac_local_config configured without ac_root\n' >&2
+      return 4
+    fi
+  fi
+
+  return 0
+}
+
 _wf_build_ac_guidance() {
   local role="$1"
   local ac_root="$2"
   local ac_python="$3"
   local ac_config_dir="${4:-}"
   local ac_local_config="${5:-}"
-  local cli_role="$role"
+  local cli_role="" cli_req_arg=""
   local quoted_src="" quoted_python="" quoted_dir="" quoted_file="" ac_cli_cmd=""
 
-  case "$cli_role" in
-    planner) ;;
+  case "$role" in
+    planner)
+      cli_role="planner"
+      cli_req_arg="--text TEXT"
+      ;;
     auditor|reviewer)
       cli_role="auditor"
+      cli_req_arg="--report FILE"
       ;;
     *)
       return 1
@@ -386,7 +411,7 @@ _wf_build_ac_guidance() {
 
   quoted_src=$(_wf_shell_quote "${ac_root}/src")
   quoted_python=$(_wf_shell_quote "$ac_python")
-  ac_cli_cmd="PYTHONPATH=${quoted_src} ${quoted_python} -B -m agent_context.cli workflow ${cli_role}"
+  ac_cli_cmd="PYTHONPATH=${quoted_src} ${quoted_python} -B -m agent_context.cli workflow ${cli_role} ${cli_req_arg}"
   if [ -n "$ac_config_dir" ]; then
     quoted_dir=$(_wf_shell_quote "$ac_config_dir")
     ac_cli_cmd="${ac_cli_cmd} --config-dir ${quoted_dir}"
@@ -408,6 +433,18 @@ _wf_build_ac_guidance() {
   printf '%s\n' '- Allowed read-only MCP tools: search_context, get_context'
   printf '%s\n' "- Allowed read-only CLI: ${ac_cli_cmd}"
   printf '%s\n' '- Strictly read-only: any write-back or state-modifying operation is forbidden.'
+}
+
+_wf_print_dry_run_ac() {
+  local ac_guidance=""
+  if [ "$AC_ACTIVE" -ne 1 ]; then
+    return 0
+  fi
+  ac_guidance=$(_wf_build_ac_guidance "$ROLE" "$RESOLVED_AC_ROOT" "$RESOLVED_AC_PYTHON" "$RESOLVED_AC_CONFIG_DIR" "$RESOLVED_AC_LOCAL_CONFIG")
+  printf '[DRY-RUN] ac: %s\n' "$AC_SUMMARY"
+  printf '[DRY-RUN] ac-guidance-begin\n'
+  printf '%s\n' "$ac_guidance"
+  printf '[DRY-RUN] ac-guidance-end\n'
 }
 
 ROLE=""
@@ -562,6 +599,13 @@ else
     printf 'Error: config file not found: %s (run install.sh to create roles.conf, or pass --agent <id>)\n' "$CFG_FILE" >&2
     exit 2
   fi
+  CFG_AC_ROOT=$(wf_cfg_get "$CFG_FILE" "ac_root" 2>/dev/null || true)
+  CFG_AC_PYTHON=$(wf_cfg_get "$CFG_FILE" "ac_python" 2>/dev/null || true)
+  CFG_AC_CONFIG_DIR=$(wf_cfg_get "$CFG_FILE" "ac_config_dir" 2>/dev/null || true)
+  CFG_AC_LOCAL_CONFIG=$(wf_cfg_get "$CFG_FILE" "ac_local_config" 2>/dev/null || true)
+  if ! _wf_validate_ac_bundle "$CFG_AC_ROOT" "$CFG_AC_PYTHON" "$CFG_AC_CONFIG_DIR" "$CFG_AC_LOCAL_CONFIG"; then
+    exit 4
+  fi
   if ! wf_cfg_validate "$CFG_FILE"; then
     exit 2
   fi
@@ -593,10 +637,6 @@ else
 
   CFG_RAG_ROOT=$(wf_cfg_get "$CFG_FILE" "rag_harness_root" 2>/dev/null || true)
   CFG_RAG_DB=$(wf_cfg_get "$CFG_FILE" "rag_db_path" 2>/dev/null || true)
-  CFG_AC_ROOT=$(wf_cfg_get "$CFG_FILE" "ac_root" 2>/dev/null || true)
-  CFG_AC_PYTHON=$(wf_cfg_get "$CFG_FILE" "ac_python" 2>/dev/null || true)
-  CFG_AC_CONFIG_DIR=$(wf_cfg_get "$CFG_FILE" "ac_config_dir" 2>/dev/null || true)
-  CFG_AC_LOCAL_CONFIG=$(wf_cfg_get "$CFG_FILE" "ac_local_config" 2>/dev/null || true)
 fi
 
 RESOLVED_RAG_ROOT=""
@@ -682,31 +722,17 @@ elif [ -n "$CFG_AC_LOCAL_CONFIG" ]; then
   RESOLVED_AC_LOCAL_CONFIG="$CFG_AC_LOCAL_CONFIG"
 fi
 
+if ! _wf_validate_ac_bundle "$RESOLVED_AC_ROOT" "$RESOLVED_AC_PYTHON" "$RESOLVED_AC_CONFIG_DIR" "$RESOLVED_AC_LOCAL_CONFIG"; then
+  exit 4
+fi
+
 if [ -n "$RESOLVED_AC_ROOT" ]; then
-  _wf_validate_ac_value "ac_root" "$RESOLVED_AC_ROOT" || exit 4
   while [ "${#RESOLVED_AC_ROOT}" -gt 1 ]; do
     case "$RESOLVED_AC_ROOT" in
       */) RESOLVED_AC_ROOT="${RESOLVED_AC_ROOT%/}" ;;
       *) break ;;
     esac
   done
-fi
-
-if [ -n "$RESOLVED_AC_PYTHON" ]; then
-  _wf_validate_ac_value "ac_python" "$RESOLVED_AC_PYTHON" || exit 4
-fi
-if [ -n "$RESOLVED_AC_CONFIG_DIR" ]; then
-  _wf_validate_ac_value "ac_config_dir" "$RESOLVED_AC_CONFIG_DIR" || exit 4
-fi
-if [ -n "$RESOLVED_AC_LOCAL_CONFIG" ]; then
-  _wf_validate_ac_value "ac_local_config" "$RESOLVED_AC_LOCAL_CONFIG" || exit 4
-fi
-
-if [ -z "$RESOLVED_AC_ROOT" ]; then
-  if [ -n "$RESOLVED_AC_PYTHON" ] || [ -n "$RESOLVED_AC_CONFIG_DIR" ] || [ -n "$RESOLVED_AC_LOCAL_CONFIG" ]; then
-    printf 'Error: guardrail violation: ac_python/ac_config_dir/ac_local_config configured without ac_root\n' >&2
-    exit 4
-  fi
 fi
 
 AC_ACTIVE=0
@@ -747,9 +773,7 @@ if [ "$READONLY_CLI" = "unverified" ]; then
     if [ "$RAG_ACTIVE" -eq 1 ]; then
       printf '[DRY-RUN] rag: %s\n' "$RAG_SUMMARY"
     fi
-    if [ "$AC_ACTIVE" -eq 1 ]; then
-      printf '[DRY-RUN] ac: %s\n' "$AC_SUMMARY"
-    fi
+    _wf_print_dry_run_ac
     exit 0
   fi
   RAG_GUIDANCE=""
@@ -890,9 +914,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   if [ "$RAG_ACTIVE" -eq 1 ]; then
     printf '[DRY-RUN] rag: %s\n' "$RAG_SUMMARY"
   fi
-  if [ "$AC_ACTIVE" -eq 1 ]; then
-    printf '[DRY-RUN] ac: %s\n' "$AC_SUMMARY"
-  fi
+  _wf_print_dry_run_ac
   exit 0
 fi
 

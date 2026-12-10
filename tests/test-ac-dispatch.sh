@@ -238,12 +238,14 @@ dry_noac=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" --
   --output "${OUT_DIR}/t1-dry.md" --config "$CFG_BASE" --dry-run 2>&1) || rc=$?
 wf_assert_rc "T1.8 unset AC external-cli dry-run exits 0" 0 "$rc" "$dry_noac"
 wf_assert_not_contains "T1.9 unset AC external-cli dry-run omits [DRY-RUN] ac:" "$dry_noac" '\[DRY-RUN\] ac:'
+wf_assert_not_contains "T1.9b unset AC external-cli dry-run omits [DRY-RUN] ac-guidance-begin" "$dry_noac" '\[DRY-RUN\] ac-guidance-begin'
 
 rc=0
 dry_host_noac=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --agent agy --workdir "$GIT_WORK" --prompt-file "$PROMPT_FILE" \
   --output "${OUT_DIR}/t1-host-dry.md" --dry-run 2>&1) || rc=$?
 wf_assert_rc "T1.10 unset AC host-subtask dry-run exits 0" 0 "$rc" "$dry_host_noac"
 wf_assert_not_contains "T1.11 unset AC host-subtask dry-run omits [DRY-RUN] ac:" "$dry_host_noac" '\[DRY-RUN\] ac:'
+wf_assert_not_contains "T1.11b unset AC host-subtask dry-run omits [DRY-RUN] ac-guidance-begin" "$dry_host_noac" '\[DRY-RUN\] ac-guidance-begin'
 
 rc=0
 host_noac=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --agent agy --workdir "$GIT_WORK" --prompt-file "$PROMPT_FILE" \
@@ -290,7 +292,7 @@ wf_assert_contains "T3.11 AC-only includes WORKFLOW_AC_PYTHON line" "$claude_log
 wf_assert_contains "T3.12 AC-only includes WORKFLOW_AC_CONFIG_DIR line" "$claude_log" "^- WORKFLOW_AC_CONFIG_DIR: ${AC_CFG_DIR_CFG}$"
 wf_assert_contains "T3.13 AC-only includes WORKFLOW_AC_LOCAL_CONFIG line" "$claude_log" "^- WORKFLOW_AC_LOCAL_CONFIG: ${AC_LOC_CFG_CFG}$"
 wf_assert_contains "T3.14 AC-only includes MCP tools line" "$claude_log" '^- Allowed read-only MCP tools: search_context, get_context$'
-wf_assert_contains "T3.15 AC-only includes CLI line with --config-dir and --local-config" "$claude_log" "^- Allowed read-only CLI: PYTHONPATH=${AC_ROOT_CFG}/src ${AC_PY_CFG} -B -m agent_context\\.cli workflow planner --config-dir ${AC_CFG_DIR_CFG} --local-config ${AC_LOC_CFG_CFG}$"
+wf_assert_contains "T3.15 AC-only includes CLI line with --config-dir and --local-config" "$claude_log" "^- Allowed read-only CLI: PYTHONPATH=${AC_ROOT_CFG}/src ${AC_PY_CFG} -B -m agent_context\\.cli workflow planner --text TEXT --config-dir ${AC_CFG_DIR_CFG} --local-config ${AC_LOC_CFG_CFG}$"
 wf_assert_contains "T3.16 AC-only includes strictly read-only line" "$claude_log" '^- Strictly read-only: any write-back or state-modifying operation is forbidden\.$'
 
 ac_block_lower=$(sed -n '/^Read-Only Local Memory Context Guidance:/,$p' "$CLAUDE_PROMPT_OUT" | tr '[:upper:]' '[:lower:]')
@@ -309,7 +311,7 @@ wf_assert_contains "T3.19 AC-only (no optional fields) leaves WORKFLOW_AC_CONFIG
 wf_assert_contains "T3.20 AC-only (no optional fields) leaves WORKFLOW_AC_LOCAL_CONFIG unset" "$claude_log" '^ENV_AC_LOCAL_CONFIG=__UNSET__$'
 wf_assert_not_contains "T3.21 AC-only (no optional fields) omits WORKFLOW_AC_CONFIG_DIR line" "$claude_log" 'WORKFLOW_AC_CONFIG_DIR:'
 wf_assert_not_contains "T3.22 AC-only (no optional fields) omits WORKFLOW_AC_LOCAL_CONFIG line" "$claude_log" 'WORKFLOW_AC_LOCAL_CONFIG:'
-wf_assert_contains "T3.23 AC-only (no optional fields) omits --config-dir and --local-config from CLI" "$claude_log" "^- Allowed read-only CLI: PYTHONPATH=${AC_ROOT_ENV}/src ${AC_PY_ENV} -B -m agent_context\\.cli workflow planner$"
+wf_assert_contains "T3.23 AC-only (no optional fields) omits --config-dir and --local-config from CLI" "$claude_log" "^- Allowed read-only CLI: PYTHONPATH=${AC_ROOT_ENV}/src ${AC_PY_ENV} -B -m agent_context\\.cli workflow planner --text TEXT$"
 
 # ============================================================
 # T4: Dual-layer RAG + AC coexistence & order (RAG first, AC second)
@@ -344,7 +346,7 @@ out=$(PATH="$MOCK_PATH" MOCK_CODEX_LOG="$CODEX_LOG" GIT_CEILING_DIRECTORIES="$WF
   --output "${OUT_DIR}/t5-auditor.md" --config "$CFG_AC_ONLY" 2>&1) || rc=$?
 wf_assert_rc "T5.1 auditor role exits 0" 0 "$rc" "$out"
 codex_log=$(cat "$CODEX_LOG")
-wf_assert_contains "T5.2 auditor CLI role is auditor" "$codex_log" " -m agent_context\\.cli workflow auditor --config-dir"
+wf_assert_contains "T5.2 auditor CLI role is auditor" "$codex_log" " -m agent_context\\.cli workflow auditor --report FILE --config-dir"
 
 rm -f "$CODEX_LOG" "${OUT_DIR}/t5-reviewer.md"
 rc=0
@@ -353,7 +355,7 @@ out=$(PATH="$MOCK_PATH" MOCK_CODEX_LOG="$CODEX_LOG" GIT_CEILING_DIRECTORIES="$WF
   --output "${OUT_DIR}/t5-reviewer.md" --config "$CFG_AC_ONLY" 2>&1) || rc=$?
 wf_assert_rc "T5.3 reviewer role exits 0" 0 "$rc" "$out"
 codex_log=$(cat "$CODEX_LOG")
-wf_assert_contains "T5.4 reviewer CLI role maps to auditor" "$codex_log" " -m agent_context\\.cli workflow auditor --config-dir"
+wf_assert_contains "T5.4 reviewer CLI role maps to auditor" "$codex_log" " -m agent_context\\.cli workflow auditor --report FILE --config-dir"
 
 # ============================================================
 # T6: Guardrail matrix (exit 4)
@@ -424,6 +426,52 @@ out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_LOCAL_CONFIG="$AC_LOC_CFG_ENV" \
   "$DISPATCH" --role planner --agent claude --workdir "$GIT_WORK" \
   --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t6-noloc.md" --dry-run 2>&1) || rc=$?
 wf_assert_rc "T6.7 rejects WORKFLOW_AC_LOCAL_CONFIG without WORKFLOW_AC_ROOT (exit 4)" 4 "$rc" "$out"
+
+for bad_cfg_root in "/tmp/rebuild/ac" "/tmp/my-index/ac" "relative/ac"; do
+  CFG_BAD_AC="${WF_TEST_TMP}/roles-bad-ac.conf"
+  printf '%s\n' \
+    "version=1" \
+    "repo_root=${REPO_ROOT}" \
+    "agents=agy,claude,codex" \
+    "role.host=agy" \
+    "role.planner=claude" \
+    "role.auditor=codex" \
+    "ac_root=${bad_cfg_root}" \
+    "ac_python=${AC_PY_CFG}" \
+    > "$CFG_BAD_AC"
+  rc=0
+  out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
+    --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t6-cfg-root.md" --config "$CFG_BAD_AC" --dry-run 2>&1) || rc=$?
+  wf_assert_rc "T6.8 rejects invalid ac_root in roles.conf (${bad_cfg_root}) with exit 4" 4 "$rc" "$out"
+done
+
+CFG_BAD_AC_PY="${WF_TEST_TMP}/roles-bad-ac-py.conf"
+printf '%s\n' \
+  "version=1" \
+  "repo_root=${REPO_ROOT}" \
+  "agents=agy,claude,codex" \
+  "role.host=agy" \
+  "role.planner=claude" \
+  "role.auditor=codex" \
+  "ac_python=${AC_PY_CFG}" \
+  > "$CFG_BAD_AC_PY"
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t6-cfg-nopy.md" --config "$CFG_BAD_AC_PY" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T6.9 rejects ac_python without ac_root in roles.conf with exit 4" 4 "$rc" "$out"
+
+CFG_BAD_VER="${WF_TEST_TMP}/roles-bad-ver.conf"
+printf '%s\n' \
+  "repo_root=${REPO_ROOT}" \
+  "agents=agy,claude,codex" \
+  "role.host=agy" \
+  "role.planner=claude" \
+  "role.auditor=codex" \
+  > "$CFG_BAD_VER"
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t6-cfg-ver.md" --config "$CFG_BAD_VER" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T6.10 preserves exit 2 for non-AC config error (missing version)" 2 "$rc" "$out"
 
 # ============================================================
 # T7: Negative test — prompt content mentioning rebuild/reconcile/index/worker is NOT rejected
@@ -504,6 +552,7 @@ out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_ROOT="$AC_ROOT_NO_MOD" WORKFLOW_AC_PYTHON="$
   --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t8-dry.md" --dry-run 2>&1) || rc=$?
 wf_assert_rc "T8.19 degraded AC dry-run exits 0" 0 "$rc" "$out"
 wf_assert_not_contains "T8.20 degraded AC dry-run omits [DRY-RUN] ac:" "$out" '\[DRY-RUN\] ac:'
+wf_assert_not_contains "T8.20b degraded AC dry-run omits [DRY-RUN] ac-guidance-begin" "$out" '\[DRY-RUN\] ac-guidance-begin'
 
 HOST_PROMPT_BAD="${WF_TEST_TMP}/host-prompt-bad.txt"
 cp "$PROMPT_FILE" "$HOST_PROMPT_BAD"
@@ -576,12 +625,19 @@ wf_assert_contains "T9.17 --agent mode exports env WORKFLOW_AC_ROOT" "$claude_lo
 # ============================================================
 # T10: dry-run, host-subtask (writable, rerun, read-only), and space-path quoting
 # ============================================================
+EXT_PROMPT_DRY="${WF_TEST_TMP}/ext-prompt-dry.txt"
+cp "$PROMPT_FILE" "$EXT_PROMPT_DRY"
 rc=0
 out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
-  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t10-ext-dry.md" \
+  --prompt-file "$EXT_PROMPT_DRY" --output "${OUT_DIR}/t10-ext-dry.md" \
   --config "$CFG_BOTH" --dry-run 2>&1) || rc=$?
 wf_assert_rc "T10.1 external-cli dry-run exits 0" 0 "$rc" "$out"
 wf_assert_contains "T10.2 external-cli dry-run displays [DRY-RUN] ac:" "$out" "\\[DRY-RUN\\] ac: root=${AC_ROOT_CFG}"
+wf_assert_contains "T10.2a external-cli dry-run displays [DRY-RUN] ac-guidance-begin" "$out" '^\[DRY-RUN\] ac-guidance-begin$'
+wf_assert_contains "T10.2b external-cli dry-run displays [DRY-RUN] ac-guidance-end" "$out" '^\[DRY-RUN\] ac-guidance-end$'
+wf_assert_contains "T10.2c external-cli dry-run includes Read-Only Local Memory Context Guidance" "$out" 'Read-Only Local Memory Context Guidance:'
+wf_assert_contains "T10.2d external-cli dry-run includes search_context, get_context" "$out" 'search_context, get_context'
+wf_assert_eq "T10.2e external-cli dry-run does not modify prompt file" "$(cat "$PROMPT_FILE")" "$(cat "$EXT_PROMPT_DRY")"
 
 HOST_PROMPT_DRY="${WF_TEST_TMP}/host-prompt-dry.txt"
 cp "$PROMPT_FILE" "$HOST_PROMPT_DRY"
@@ -591,6 +647,10 @@ out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_ROOT="$AC_ROOT_ENV" WORKFLOW_AC_PYTHON="$AC_
   --prompt-file "$HOST_PROMPT_DRY" --output "${OUT_DIR}/t10-host-dry.md" --dry-run 2>&1) || rc=$?
 wf_assert_rc "T10.3 host-subtask dry-run exits 0" 0 "$rc" "$out"
 wf_assert_contains "T10.4 host-subtask dry-run displays [DRY-RUN] ac:" "$out" "\\[DRY-RUN\\] ac: root=${AC_ROOT_ENV}"
+wf_assert_contains "T10.4a host-subtask dry-run displays [DRY-RUN] ac-guidance-begin" "$out" '^\[DRY-RUN\] ac-guidance-begin$'
+wf_assert_contains "T10.4b host-subtask dry-run displays [DRY-RUN] ac-guidance-end" "$out" '^\[DRY-RUN\] ac-guidance-end$'
+wf_assert_contains "T10.4c host-subtask dry-run includes Read-Only Local Memory Context Guidance" "$out" 'Read-Only Local Memory Context Guidance:'
+wf_assert_contains "T10.4d host-subtask dry-run includes search_context, get_context" "$out" 'search_context, get_context'
 wf_assert_eq "T10.5 host-subtask dry-run does not modify prompt file" "$(cat "$PROMPT_FILE")" "$(cat "$HOST_PROMPT_DRY")"
 
 HOST_PROMPT_EXEC="${WF_TEST_TMP}/host-prompt-exec.txt"
@@ -657,7 +717,7 @@ out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_LOG="$CLAUDE_LOG" \
   --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t10-space.md" 2>&1) || rc=$?
 wf_assert_rc "T10.19 spaces in AC paths quoted properly (exit 0)" 0 "$rc" "$out"
 claude_space_log=$(cat "$CLAUDE_LOG")
-wf_assert_contains "T10.20 spaces in AC paths shell-quoted in CLI guidance" "$claude_space_log" "PYTHONPATH='${AC_ROOT_SPACE}/src' '${AC_PY_SPACE}' -B -m agent_context\\.cli workflow auditor --config-dir '${AC_CFG_SPACE}' --local-config '${AC_LOC_SPACE}'"
+wf_assert_contains "T10.20 spaces in AC paths shell-quoted in CLI guidance" "$claude_space_log" "PYTHONPATH='${AC_ROOT_SPACE}/src' '${AC_PY_SPACE}' -B -m agent_context\\.cli workflow auditor --report FILE --config-dir '${AC_CFG_SPACE}' --local-config '${AC_LOC_SPACE}'"
 
 # ============================================================
 # T11: Dispatcher never executes ac_python (verified via sentinel script)
@@ -699,4 +759,4 @@ out=$(PATH="$CLEAN_BIN" AC_SENTINEL_LOG="$SENTINEL_LOG" \
 wf_assert_rc "T11.7 host-subtask dry-run with sentinel ac_python exits 0" 0 "$rc" "$out"
 wf_assert_eq "T11.8 host-subtask dry-run never executed ac_python" "0" "$([ -e "$SENTINEL_LOG" ] && echo 1 || echo 0)"
 
-wf_test_summary 153
+wf_test_summary 170
