@@ -19,6 +19,7 @@ _ir_script_dir() {
 SCRIPT_DIR=$(_ir_script_dir "${BASH_SOURCE[0]}")
 REPO_ROOT=$(cd -P "${SCRIPT_DIR}/../../.." && pwd)
 DISPATCH="${REPO_ROOT}/lib/wf-dispatch.sh"
+COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
 I18N_LIB="${REPO_ROOT}/lib/i18n.sh"
 
 if [ ! -x "$DISPATCH" ]; then
@@ -26,6 +27,8 @@ if [ ! -x "$DISPATCH" ]; then
   exit 2
 fi
 
+# shellcheck disable=SC1090
+source "$COMMON_LIB"
 # shellcheck disable=SC1090
 source "$I18N_LIB"
 
@@ -66,8 +69,9 @@ require_opt_val() {
 }
 
 ir_abspath() {
-  local p="$1"
+  local p
   local dir base prefix=""
+  p=$(wf_norm_path "$1")
   if [ "$p" = "/" ]; then
     printf '/\n'
     return 0
@@ -255,6 +259,21 @@ fi
 if [ -z "$WORKDIR" ] || [ -z "$BASE_SHA" ] || [ -z "$REVIEW_SHA" ] || [ -z "$TOPIC" ] || [ -z "$PHASE" ] || [ -z "$ROUND" ] || [ -z "$OUTPUT" ]; then
   usage >&2
   exit 1
+fi
+
+WORKDIR=$(wf_norm_path "$WORKDIR")
+OUTPUT=$(wf_norm_path "$OUTPUT")
+if [ -n "$HANDOFF" ]; then
+  HANDOFF=$(wf_norm_path "$HANDOFF")
+fi
+if [ -n "$CONFIG_ARG" ]; then
+  CONFIG_ARG=$(wf_norm_path "$CONFIG_ARG")
+fi
+if [ -n "$RAG_DB" ]; then
+  RAG_DB=$(wf_norm_path "$RAG_DB")
+fi
+if [ -n "$RAG_HARNESS_ROOT" ]; then
+  RAG_HARNESS_ROOT=$(wf_norm_path "$RAG_HARNESS_ROOT")
 fi
 
 if [ ! -d "$WORKDIR" ]; then

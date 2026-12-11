@@ -250,6 +250,7 @@ class FixtureProject:
         obj = git_dir / "objects" / sha[:2] / sha[2:]
         if not obj.is_file():
             self.tc.fail("找不到 loose object：%s" % obj)
+        os.chmod(obj, 0o600)
         obj.unlink()
 
     def head(self):

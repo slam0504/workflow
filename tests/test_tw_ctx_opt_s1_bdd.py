@@ -144,7 +144,7 @@ def _write_mock_roles_conf(cfg_path: Path) -> None:
 
 
 def _create_mock_clis(mock_bin: Path) -> None:
-    """Create executable mock codex and claude CLIs that capture prompts after --."""
+    """Create executable mock codex and claude CLIs that capture prompts from stdin."""
     mock_bin.mkdir(parents=True, exist_ok=True)
 
     mock_codex = mock_bin / "codex"
@@ -152,25 +152,16 @@ def _create_mock_clis(mock_bin: Path) -> None:
         "#!/usr/bin/env bash\n"
         "set -euo pipefail\n"
         'out_file=""\n'
-        'last_arg=""\n'
-        "seen_dd=0\n"
         'while [ "$#" -gt 0 ]; do\n'
-        '  if [ "$seen_dd" -eq 0 ]; then\n'
-        '    if [ "$1" = "--" ]; then\n'
-        "      seen_dd=1\n"
-        "      shift\n"
-        "      continue\n"
-        '    elif [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then\n'
-        '      out_file="$2"\n'
-        "      shift 2\n"
-        "      continue\n"
-        "    fi\n"
+        '  if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then\n'
+        '    out_file="$2"\n'
+        "    shift 2\n"
+        "    continue\n"
         "  fi\n"
-        '  last_arg="$1"\n'
         "  shift\n"
         "done\n"
         'if [ -n "${MOCK_CODEX_PROMPT_OUT:-}" ]; then\n'
-        '  printf "%s\\n" "$last_arg" > "$MOCK_CODEX_PROMPT_OUT"\n'
+        '  cat > "$MOCK_CODEX_PROMPT_OUT"\n'
         "fi\n"
         'if [ -n "$out_file" ]; then\n'
         '  mkdir -p "$(dirname "$out_file")"\n'
@@ -185,12 +176,8 @@ def _create_mock_clis(mock_bin: Path) -> None:
     mock_claude.write_text(
         "#!/usr/bin/env bash\n"
         "set -euo pipefail\n"
-        'last_arg=""\n'
-        'for arg in "$@"; do\n'
-        '  last_arg="$arg"\n'
-        "done\n"
         'if [ -n "${MOCK_CLAUDE_PROMPT_OUT:-}" ]; then\n'
-        '  printf "%s\\n" "$last_arg" > "$MOCK_CLAUDE_PROMPT_OUT"\n'
+        '  cat > "$MOCK_CLAUDE_PROMPT_OUT"\n'
         "fi\n"
         'printf "%s\\n" \\\n'
         '  "# Milestones: mock" "" "## 規劃總覽" "Mock overview" "" '

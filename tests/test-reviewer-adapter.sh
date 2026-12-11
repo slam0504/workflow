@@ -68,16 +68,12 @@ printf '%s\n' \
   'if [ -n "${MOCK_CLAUDE_LOG:-}" ]; then' \
   '  {' \
   '    printf '\''PWD=%s\n'\'' "$(pwd)"' \
-  '    seen_dd=0' \
   '    for arg in "$@"; do' \
   '      printf '\''ARG=%s\n'\'' "$arg"' \
-  '      if [ "$seen_dd" -eq 1 ]; then' \
-  '        printf '\''DATA=%s\n'\'' "$arg"' \
-  '      elif [ "$arg" = "--" ]; then' \
-  '        seen_dd=1' \
-  '      else' \
-  '        printf '\''OPT=%s\n'\'' "$arg"' \
-  '      fi' \
+  '      printf '\''OPT=%s\n'\'' "$arg"' \
+  '    done' \
+  '    while IFS= read -r sline || [ -n "$sline" ]; do' \
+  '      printf '\''DATA=%s\n'\'' "$sline"' \
   '    done' \
   '  } > "$MOCK_CLAUDE_LOG"' \
   'fi' \
@@ -104,31 +100,20 @@ printf '%s\n' \
   'if [ -n "${MOCK_CODEX_LOG:-}" ]; then' \
   '  {' \
   '    printf '\''PWD=%s\n'\'' "$(pwd)"' \
-  '    seen_dd=0' \
   '    for arg in "$@"; do' \
   '      printf '\''ARG=%s\n'\'' "$arg"' \
-  '      if [ "$seen_dd" -eq 1 ]; then' \
-  '        printf '\''DATA=%s\n'\'' "$arg"' \
-  '      elif [ "$arg" = "--" ]; then' \
-  '        seen_dd=1' \
-  '      else' \
-  '        printf '\''OPT=%s\n'\'' "$arg"' \
-  '      fi' \
+  '      printf '\''OPT=%s\n'\'' "$arg"' \
+  '    done' \
+  '    while IFS= read -r sline || [ -n "$sline" ]; do' \
+  '      printf '\''DATA=%s\n'\'' "$sline"' \
   '    done' \
   '  } > "$MOCK_CODEX_LOG"' \
   'fi' \
-  'seen_dd=0' \
   'while [ "$#" -gt 0 ]; do' \
-  '  if [ "$seen_dd" -eq 0 ]; then' \
-  '    if [ "$1" = "--" ]; then' \
-  '      seen_dd=1' \
-  '      shift' \
-  '      continue' \
-  '    elif [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then' \
-  '      out_file="$2"' \
-  '      shift 2' \
-  '      continue' \
-  '    fi' \
+  '  if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then' \
+  '    out_file="$2"' \
+  '    shift 2' \
+  '    continue' \
   '  fi' \
   '  shift' \
   'done' \
@@ -237,7 +222,7 @@ fi
 codex_args=$(cat "$CODEX_LOG")
 wf_assert_contains "T1.13 codex invoked with -s" "$codex_args" '^ARG=-s$'
 wf_assert_contains "T1.14 codex invoked with read-only" "$codex_args" '^ARG=read-only$'
-wf_assert_contains "T1.15 codex invoked with -- separator" "$codex_args" '^ARG=--$'
+wf_assert_not_contains "T1.15 codex invoked without -- separator (stdin mode)" "$codex_args" '^ARG=--$'
 assert_no_continuation_flags "T1.16 3-agent codex reviewer" "$codex_args"
 
 prompt_data=$(sed -n '/^DATA=/,$p' "$CODEX_LOG")
@@ -273,7 +258,7 @@ claude_args=$(cat "$CLAUDE_LOG")
 wf_assert_contains "T1.26 claude uses --permission-mode" "$claude_args" '^ARG=--permission-mode$'
 wf_assert_contains "T1.27 claude uses plan" "$claude_args" '^ARG=plan$'
 wf_assert_contains "T1.28 claude uses --no-session-persistence" "$claude_args" '^ARG=--no-session-persistence$'
-wf_assert_contains "T1.29 claude uses -- separator" "$claude_args" '^ARG=--$'
+wf_assert_not_contains "T1.29 claude uses stdin without -- separator" "$claude_args" '^ARG=--$'
 assert_no_continuation_flags "T1.30 explicit claude reviewer" "$claude_args"
 
 # ============================================================
