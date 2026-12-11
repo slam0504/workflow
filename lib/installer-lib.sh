@@ -11,6 +11,57 @@ if [ "$(type -t wf_agent_skills_dir 2>/dev/null || true)" != "function" ]; then
   unset _wf_installer_lib_dir
 fi
 
+_wf_is_windows() {
+  case "$(uname -s 2>/dev/null || true)" in
+    MINGW*|MSYS*|CYGWIN*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+_wf_to_win_path() {
+  local p="${1:-}"
+  local drive rest
+  if command -v cygpath >/dev/null 2>&1; then
+    cygpath -w "$p"
+    return $?
+  fi
+  case "$p" in
+    /[A-Za-z]/*)
+      drive=$(printf '%s' "${p#/}" | cut -c1 | tr '[:lower:]' '[:upper:]')
+      rest="${p#/?/}"
+      rest=$(printf '%s' "$rest" | tr '/' '\\')
+      printf '%s:\\%s\n' "$drive" "$rest"
+      ;;
+    /[A-Za-z])
+      drive=$(printf '%s' "${p#/}" | tr '[:lower:]' '[:upper:]')
+      printf '%s:\\\n' "$drive"
+      ;;
+    *)
+      printf '%s\n' "$p" | tr '/' '\\'
+      ;;
+  esac
+}
+
+wf_create_dir_link() {
+  local source_dir="${1:-}"
+  local target_path="${2:-}"
+  local win_source win_target
+
+  if [ -z "$source_dir" ] || [ -z "$target_path" ]; then
+    printf 'Error: wf_create_dir_link requires source_dir and target_path\n' >&2
+    return 1
+  fi
+
+  if _wf_is_windows; then
+    win_target=$(_wf_to_win_path "$target_path") || return 1
+    win_source=$(_wf_to_win_path "$source_dir") || return 1
+    MSYS2_ARG_CONV_EXCL="/J" cmd //c mklink /J "$win_target" "$win_source" >/dev/null
+    return $?
+  fi
+
+  ln -s "$source_dir" "$target_path"
+}
+
 _wf_strip_trailing_slash() {
   local p="${1:-}"
   while [ "${#p}" -gt 1 ]; do
@@ -354,7 +405,7 @@ wf_install_skill_link() {
       fi
       parent_dir=$(dirname "$target_path")
       mkdir -p "$parent_dir" || return 1
-      ln -s "$source_dir" "$target_path" || return 1
+      wf_create_dir_link "$source_dir" "$target_path" || return 1
       printf '[OK] ln -s %s %s\n' "$source_dir" "$target_path"
       return 0
       ;;
@@ -373,7 +424,7 @@ wf_install_skill_link() {
       printf '[BACKUP] mv %s %s\n' "$target_path" "$bak_dest"
       parent_dir=$(dirname "$target_path")
       mkdir -p "$parent_dir" || return 1
-      ln -s "$source_dir" "$target_path" || return 1
+      wf_create_dir_link "$source_dir" "$target_path" || return 1
       printf '[OK] ln -s %s %s\n' "$source_dir" "$target_path"
       return 0
       ;;
@@ -425,6 +476,7 @@ wf_config_state() {
   local skills_csv="${8:-}"
   local rag_root="${9:-}"
   local rag_db="${10:-}"
+  local expected_content actual_content
 
   cfg_path=$(_wf_strip_trailing_slash "$cfg_path")
   if [ -z "$cfg_path" ]; then
@@ -447,7 +499,9 @@ wf_config_state() {
     return 0
   fi
 
-  if wf_format_cfg_content "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db" | cmp -s - "$cfg_path" \
+  if expected_content=$(wf_format_cfg_content "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db" && printf 'X') \
+    && actual_content=$(tr -d '\r' < "$cfg_path" && printf 'X') \
+    && [ "$expected_content" = "$actual_content" ] \
     && wf_cfg_validate "$cfg_path" >/dev/null 2>&1; then
     printf '%s\n' "ok"
   else

@@ -74,6 +74,60 @@ _wf_csv_contains() {
   esac
 }
 
+wf_norm_path() {
+  local p="${1:-}"
+  local drive rest
+  case "$p" in
+    [A-Za-z]:/*|[A-Za-z]:\\*)
+      drive=$(printf '%s' "${p%%:*}" | tr '[:upper:]' '[:lower:]')
+      rest="${p#?:}"
+      rest=$(printf '%s' "$rest" | tr '\\' '/')
+      printf '/%s%s\n' "$drive" "$rest"
+      ;;
+    [A-Za-z]:)
+      drive=$(printf '%s' "${p%%:*}" | tr '[:upper:]' '[:lower:]')
+      printf '/%s\n' "$drive"
+      ;;
+    *)
+      printf '%s\n' "$p"
+      ;;
+  esac
+}
+
+wf_python_bin() {
+  local name cand
+  for name in python3 python; do
+    cand=$(command -v "$name" 2>/dev/null || true)
+    if [ -n "$cand" ] && "$cand" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  printf 'Error: Python 3.9+ not found (tried python3, python)\n' >&2
+  return 1
+}
+
+wf_resolve_cli_bin() {
+  local bin="${1:-}"
+  local resolved=""
+  if [ -z "$bin" ]; then
+    return 1
+  fi
+  if resolved=$(command -v "$bin" 2>/dev/null) && [ -n "$resolved" ]; then
+    printf '%s\n' "$resolved"
+    return 0
+  fi
+  case "$(uname -s 2>/dev/null || true)" in
+    MINGW*|MSYS*|CYGWIN*)
+      if resolved=$(command -v "${bin}.cmd" 2>/dev/null) && [ -n "$resolved" ]; then
+        printf '%s\n' "$resolved"
+        return 0
+      fi
+      ;;
+  esac
+  return 1
+}
+
 wf_config_path() {
   local override="${1:-}"
   local effective_home base_cfg_dir
@@ -300,7 +354,7 @@ _wf_rag_path_is_valid() {
   fi
 
   case "$val" in
-    /*) ;;
+    /*|[A-Za-z]:/*) ;;
     *)
       printf 'Error: %s must be an absolute path (got "%s")\n' "$key" "$val" >&2
       return 2
@@ -332,6 +386,7 @@ wf_cfg_validate() {
   fi
 
   while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
     if printf '%s\n' "$line" | grep -qE '^[[:space:]]*(#|$)'; then
       continue
     fi
@@ -375,7 +430,7 @@ wf_cfg_validate() {
   fi
 
   case "$repo_root" in
-    /*) ;;
+    /*|[A-Za-z]:/*) ;;
     *)
       printf 'Error: repo_root must be a non-empty absolute path (got "%s")\n' "$repo_root" >&2
       return 2

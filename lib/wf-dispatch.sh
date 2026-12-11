@@ -65,8 +65,9 @@ require_opt_val() {
 }
 
 wf_abspath() {
-  local p="$1"
+  local p
   local dir base prefix=""
+  p=$(wf_norm_path "$1")
   if [ "$p" = "/" ]; then
     printf '/\n'
     return 0
@@ -254,19 +255,21 @@ _wf_build_rag_guidance() {
   local rag_root="$2"
   local rag_db="${3:-}"
   local rag_role="$role"
-  local adapter_path="" quoted_adapter="" quoted_db="" rag_cli_cmd=""
+  local py_bin="" quoted_py="" adapter_path="" quoted_adapter="" quoted_db="" rag_cli_cmd=""
 
   if [ "$rag_role" = "reviewer" ]; then
     rag_role="auditor"
   fi
 
+  py_bin=$(wf_python_bin 2>/dev/null || printf 'python3\n')
+  quoted_py=$(_wf_shell_quote "$py_bin")
   adapter_path="${rag_root}/setup/rag-lib/teamwork/tw_adapter.py"
   quoted_adapter=$(_wf_shell_quote "$adapter_path")
   if [ -n "$rag_db" ]; then
     quoted_db=$(_wf_shell_quote "$rag_db")
-    rag_cli_cmd="python3 ${quoted_adapter} ${rag_role} --db ${quoted_db}"
+    rag_cli_cmd="${quoted_py} ${quoted_adapter} ${rag_role} --db ${quoted_db}"
   else
-    rag_cli_cmd="python3 ${quoted_adapter} ${rag_role}"
+    rag_cli_cmd="${quoted_py} ${quoted_adapter} ${rag_role}"
   fi
 
   printf '%s\n' 'Read-Only RAG Context Guidance:'
@@ -409,6 +412,19 @@ if [ -z "$ROLE" ] || [ -z "$WORKDIR" ] || [ -z "$PROMPT_FILE" ] || [ -z "$OUTPUT
   exit 1
 fi
 
+WORKDIR=$(wf_norm_path "$WORKDIR")
+PROMPT_FILE=$(wf_norm_path "$PROMPT_FILE")
+OUTPUT=$(wf_norm_path "$OUTPUT")
+if [ -n "$CONFIG_ARG" ]; then
+  CONFIG_ARG=$(wf_norm_path "$CONFIG_ARG")
+fi
+if [ -n "$RAG_ROOT_ARG" ]; then
+  RAG_ROOT_ARG=$(wf_norm_path "$RAG_ROOT_ARG")
+fi
+if [ -n "$RAG_DB_ARG" ]; then
+  RAG_DB_ARG=$(wf_norm_path "$RAG_DB_ARG")
+fi
+
 case "$ROLE" in
   planner|auditor|reviewer) ;;
   *)
@@ -524,6 +540,7 @@ elif [ -n "$CFG_RAG_DB" ]; then
 fi
 
 if [ -n "$RESOLVED_RAG_ROOT" ]; then
+  RESOLVED_RAG_ROOT=$(wf_norm_path "$RESOLVED_RAG_ROOT")
   _wf_validate_rag_value "rag_harness_root" "$RESOLVED_RAG_ROOT" || exit 4
   while [ "${#RESOLVED_RAG_ROOT}" -gt 1 ]; do
     case "$RESOLVED_RAG_ROOT" in
@@ -534,6 +551,7 @@ if [ -n "$RESOLVED_RAG_ROOT" ]; then
 fi
 
 if [ -n "$RESOLVED_RAG_DB" ]; then
+  RESOLVED_RAG_DB=$(wf_norm_path "$RESOLVED_RAG_DB")
   _wf_validate_rag_value "rag_db" "$RESOLVED_RAG_DB" || exit 4
   if [ -z "$RESOLVED_RAG_ROOT" ]; then
     printf 'Error: guardrail violation: rag_db is configured without rag_harness_root\n' >&2
@@ -687,26 +705,50 @@ if [ "$DRY_RUN" -eq 1 ]; then
   printf '[DRY-RUN] output: %s\n' "$OUTPUT"
   printf '[DRY-RUN] command:'
   printf ' %q' "${CMD[@]}"
-  printf ' -- <prompt>\n'
+  printf ' < <prompt>\n'
   if [ "$RAG_ACTIVE" -eq 1 ]; then
     printf '[DRY-RUN] rag: %s\n' "$RAG_SUMMARY"
   fi
   exit 0
 fi
 
-if ! command -v "$CLI_BIN" >/dev/null 2>&1; then
+RESOLVED_CLI_BIN=""
+if ! RESOLVED_CLI_BIN=$(wf_resolve_cli_bin "$CLI_BIN"); then
   printf 'Error: required CLI "%s" for agent "%s" not found in PATH\n' "$CLI_BIN" "$AGENT" >&2
   exit 3
 fi
+CMD[0]="$RESOLVED_CLI_BIN"
 
 OUTPUT_MODE=$(wf_agent_output_mode "$AGENT" || true)
-PROMPT_TEXT=$(cat "$PROMPT_FILE")
-if [ "$RAG_ACTIVE" -eq 1 ]; then
-  RAG_GUIDANCE=$(_wf_build_rag_guidance "$ROLE" "$RESOLVED_RAG_ROOT" "$RESOLVED_RAG_DB")
-  PROMPT_TEXT="${PROMPT_TEXT}${NL}${NL}${RAG_GUIDANCE}"
-fi
+case "$OUTPUT_MODE" in
+  stdout|file) ;;
+  *)
+    printf 'Error: guardrail violation: unsupported output_mode "%s" for agent "%s"\n' "$OUTPUT_MODE" "$AGENT" >&2
+    exit 4
+    ;;
+esac
+
 OUT_PARENT=$(dirname "$OUTPUT")
 mkdir -p "$OUT_PARENT"
+
+PROMPT_TMP=""
+TMP_OUT=""
+_wf_dispatch_cleanup() {
+  if [ -n "${PROMPT_TMP:-}" ]; then
+    rm -f "$PROMPT_TMP"
+  fi
+  if [ -n "${TMP_OUT:-}" ]; then
+    rm -f "$TMP_OUT"
+  fi
+}
+trap _wf_dispatch_cleanup EXIT
+
+PROMPT_TMP=$(mktemp "${OUT_PARENT}/.wf-prompt.tmp.XXXXXX")
+cat "$PROMPT_FILE" > "$PROMPT_TMP"
+if [ "$RAG_ACTIVE" -eq 1 ]; then
+  RAG_GUIDANCE=$(_wf_build_rag_guidance "$ROLE" "$RESOLVED_RAG_ROOT" "$RESOLVED_RAG_DB")
+  printf '\n\n%s\n' "$RAG_GUIDANCE" >> "$PROMPT_TMP"
+fi
 
 case "$OUTPUT_MODE" in
   stdout)
@@ -714,23 +756,30 @@ case "$OUTPUT_MODE" in
     rc=0
     (
       cd "$WORKDIR" || exit 1
-      "${CMD[@]}" -- "$PROMPT_TEXT" > "$TMP_OUT"
+      "${CMD[@]}" < "$PROMPT_TMP" > "$TMP_OUT"
     ) || rc=$?
+    rm -f "$PROMPT_TMP"
+    PROMPT_TMP=""
     if [ "$rc" -ne 0 ]; then
       rm -f "$TMP_OUT"
+      TMP_OUT=""
       exit "$rc"
     fi
     if [ ! -s "$TMP_OUT" ]; then
       rm -f "$TMP_OUT"
+      TMP_OUT=""
       printf 'Error: agent "%s" (%s) produced empty output\n' "$AGENT" "$CLI_BIN" >&2
       exit 1
     fi
     mv "$TMP_OUT" "$OUTPUT"
+    TMP_OUT=""
     ;;
   file)
     rm -f "$OUTPUT"
     rc=0
-    "${CMD[@]}" -- "$PROMPT_TEXT" || rc=$?
+    ("${CMD[@]}" < "$PROMPT_TMP") || rc=$?
+    rm -f "$PROMPT_TMP"
+    PROMPT_TMP=""
     if [ "$rc" -ne 0 ]; then
       exit "$rc"
     fi
@@ -741,9 +790,5 @@ case "$OUTPUT_MODE" in
       printf 'Error: agent "%s" (%s) produced missing or empty output file: %s\n' "$AGENT" "$CLI_BIN" "$OUTPUT" >&2
       exit 1
     fi
-    ;;
-  *)
-    printf 'Error: guardrail violation: unsupported output_mode "%s" for agent "%s"\n' "$OUTPUT_MODE" "$AGENT" >&2
-    exit 4
     ;;
 esac

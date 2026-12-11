@@ -551,7 +551,7 @@ else
     wf_load_agent "$id" || exit 2
     label=$("agent_${id}_label")
     cli_bin=$("agent_${id}_cli_bin")
-    if command -v "$cli_bin" >/dev/null 2>&1; then
+    if wf_resolve_cli_bin "$cli_bin" >/dev/null 2>&1; then
       cli_state=$(wf_msg install.prompt.cli_found)
     else
       cli_state=$(wf_msg install.prompt.cli_not_found)

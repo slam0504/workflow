@@ -128,7 +128,6 @@ done
 printf '%s\n' \
   '#!/usr/bin/env bash' \
   'set -euo pipefail' \
-  'last_arg=""' \
   'if [ -n "${MOCK_CLAUDE_LOG:-}" ]; then' \
   '  {' \
   '    printf '\''PWD=%s\n'\'' "$(pwd)"' \
@@ -137,11 +136,10 @@ printf '%s\n' \
   '    done' \
   '  } > "$MOCK_CLAUDE_LOG"' \
   'fi' \
-  'for arg in "$@"; do' \
-  '  last_arg="$arg"' \
-  'done' \
   'if [ -n "${MOCK_CLAUDE_PROMPT_OUT:-}" ]; then' \
-  '  printf '\''%s\n'\'' "$last_arg" > "$MOCK_CLAUDE_PROMPT_OUT"' \
+  '  cat > "$MOCK_CLAUDE_PROMPT_OUT"' \
+  'else' \
+  '  cat >/dev/null' \
   'fi' \
   'if [ -n "${MOCK_CLAUDE_EXIT:-}" ] && [ "$MOCK_CLAUDE_EXIT" -ne 0 ]; then' \
   '  printf '\''mock claude error\n'\'' >&2' \
@@ -170,7 +168,6 @@ printf '%s\n' \
   '#!/usr/bin/env bash' \
   'set -euo pipefail' \
   'out_file=""' \
-  'last_arg=""' \
   'if [ -n "${MOCK_CODEX_LOG:-}" ]; then' \
   '  {' \
   '    printf '\''PWD=%s\n'\'' "$(pwd)"' \
@@ -179,24 +176,18 @@ printf '%s\n' \
   '    done' \
   '  } > "$MOCK_CODEX_LOG"' \
   'fi' \
-  'seen_dd=0' \
   'while [ "$#" -gt 0 ]; do' \
-  '  if [ "$seen_dd" -eq 0 ]; then' \
-  '    if [ "$1" = "--" ]; then' \
-  '      seen_dd=1' \
-  '      shift' \
-  '      continue' \
-  '    elif [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then' \
-  '      out_file="$2"' \
-  '      shift 2' \
-  '      continue' \
-  '    fi' \
+  '  if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then' \
+  '    out_file="$2"' \
+  '    shift 2' \
+  '    continue' \
   '  fi' \
-  '  last_arg="$1"' \
   '  shift' \
   'done' \
   'if [ -n "${MOCK_CODEX_PROMPT_OUT:-}" ]; then' \
-  '  printf '\''%s\n'\'' "$last_arg" > "$MOCK_CODEX_PROMPT_OUT"' \
+  '  cat > "$MOCK_CODEX_PROMPT_OUT"' \
+  'else' \
+  '  cat >/dev/null' \
   'fi' \
   'if [ -n "${MOCK_CODEX_EXIT:-}" ] && [ "$MOCK_CODEX_EXIT" -ne 0 ]; then' \
   '  printf '\''mock codex error\n'\'' >&2' \
