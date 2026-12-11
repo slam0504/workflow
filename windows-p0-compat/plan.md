@@ -12,7 +12,8 @@
   - `lib/workflow-common.sh`（`wf_cfg_validate` 去 `\r` 與接受安全磁碟機前綴路徑、`wf_norm_path()`、`wf_python_bin()`）
   - `lib/wf-dispatch.sh`、`lib/rag-mcp-config.sh`、`teamwork-workflow/skill/scripts/{invoke-planner.sh,invoke-auditor.sh}`、`git-branch-workflow/skill/scripts/invoke-reviewer.sh`（`stdin` 傳遞提示詞、路徑正規化、`wf_python_bin()`）
   - `bdd-acceptance/tools/tests/helpers.py`（`remove_loose_object` 先 `chmod 0o600` 再 `unlink`）
-  - `tests/run-all.sh`、既有受 `stdin` 傳遞影響之 shell 測試（`tests/test-adapter.sh`、`tests/test-rag-dispatch.sh`、`tests/test-reviewer-adapter.sh`、`teamwork-workflow/tests/test-entries.sh`）
+  - `tests/run-all.sh`、既有受 `stdin` 傳遞影響之 shell 測試（`tests/test-adapter.sh`、`tests/test-rag-dispatch.sh`、`tests/test-reviewer-adapter.sh`、`teamwork-workflow/tests/test-entries.sh`、`teamwork-workflow/tests/selftest.sh`）
+  - （R1 審查補齊範圍核准：`teamwork-workflow/tests/selftest.sh` 內含 `invoke-planner.sh`／`invoke-auditor.sh` 之 `claude`/`codex` mock，配合 P0-2 `stdin` 傳遞改造同步納入 p1 允許清單）
   - `docs/acceptance/windows-p0-compat.tests.md`、`tests/test_windows_p0_bdd.py`
 - **前置階段**：無
 - **共用檔案負責者**：p1 單階段獨占
