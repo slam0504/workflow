@@ -72,16 +72,28 @@ description: >-
 ### 1. 巡檢與編排啟動（Sentinel）
 - **支援主動排程的宿主**：啟動週期性巡檢（每 10 分鐘執行 `bash ./scripts/check-stale.sh <run-dir>/progress.md` 並檢查子代理狀態）。
 - **不支援排程的宿主**：改為在每次里程碑交接點執行 `check-stale.sh`。
-- 若宿主支援 subagent，派發 `Orchestrator`（`default` 或 `high`）；否則由主 session 兼任編排，依序推進里程碑。
+- **輕量內聯編排**：里程碑數 ≤ 2 且無平行工作軌時，由 **Sentinel** 直接兼任編排（不另派獨立 Orchestrator）；僅當里程碑數 > 2 或存在平行軌且宿主支援 subagent 時，派發 `Orchestrator`（`default` 或 `high`）。
 
-### 2. 里程碑迴圈（Orchestrator）
+### 2. 里程碑迴圈（Orchestrator / Sentinel）
 對每個可執行的里程碑 `M<N>`（無相依衝突且宿主支援平行時可並行）：
-1. **執行／派發 Builder**：依 `milestones.md` 指定的檔案邊界與模型等級（預設 `fast`）實作並跑自動化測試；平行寫檔必使用隔離工作區（原生 worktree 或標準 `git worktree`）。派工顯式附上檔案路徑與總行數，回報遵守「1 行結論＋最多 5 行事實＋長 log 存檔」。
-2. **整合結果**：收集實測輸出與 diff 整合進目標分支／工作樹，必要時產出 `<run-dir>/review-pack.md`。
-3. **純文件／微改動 `SKIP` 留痕（僅限白名單）**：
+1. **里程碑精準切片**：執行 `bash ./scripts/slice-milestone.sh --milestones <run-dir>/milestones.md --milestone M<N> --request <run-dir>/request.md --output <run-dir>/slice-m<N>.md`，僅將共用契約、目標里程碑與對應 AC 交給 Builder／Auditor，降低無關上下文。
+2. **執行／派發 Builder**：依 `slice-m<N>.md` 指定的檔案邊界與模型等級（預設 `fast`）實作並跑自動化測試；平行寫檔必使用隔離工作區（原生 worktree 或標準 `git worktree`）。派工顯式附上檔案路徑與總行數，回報遵守「1 行結論＋最多 5 行事實＋長 log 存檔」。
+3. **零 Token 前置機械閘門（`pre-audit.sh`）**：收集實測輸出與 diff 後、送審前先執行：
+   ```bash
+   bash ./scripts/pre-audit.sh \
+     --workdir <target-repo-dir> --milestones <run-dir>/milestones.md \
+     --milestone M<N> --round <R> --request <run-dir>/request.md \
+     --base-ref <milestone-base-sha> \
+     --verify-cmd "<cmd>" --output <run-dir>/review-pack.md
+   ```
+   - 若 Builder 已 commit 變更，須傳入 `--base-ref <milestone-base-sha>`（該里程碑起點 SHA）；否則預設僅比對 `HEAD` 未提交變動。
+   - 若回傳 **exit 2**（越界改檔、範圍外未追蹤殘留檔、驗收指令失敗或污染工作樹），直接依 `review-pack.md` 退回 Builder 修正，不消耗 Auditor 輪次；通過（exit 0）再送審。
+4. **純文件／微改動 `SKIP` 留痕（僅限白名單）**：
    - 白名單僅限純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；**排除**程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；**嚴禁以改動行數少跳過程式碼審查**。
    - 跳審須寫出 `<run-dir>/audit-m<N>-skip.md` 並執行 `bash ./scripts/check-artifacts.sh skip <run-dir>/audit-m<N>-skip.md`，將 `progress.md` 記為 `skipped-audit`（**Final Success Audit 不可免除**）。
-4. **交給 Auditor 做 Milestone Audit**（即使 `role.auditor` 與 `role.host` 同為一個 Agent，仍必走本腳本開全新獨立唯讀程序或 `host-subtask` 隔離子任務，禁止同對話自我審查）：
+5. **單里程碑審計合併與交給 Auditor 做 Milestone Audit**：
+   - **單里程碑審計合併**：若全程僅 **1 個非 skip 里程碑**，免跑重複的 Milestone Audit，於 `pre-audit.sh` 通過後直接執行下節 `invoke-auditor.sh --mode final`（須附 `--slice` 與 `--review-pack`）。
+   - 多里程碑時，即使 `role.auditor` 與 `role.host` 同為一個 Agent，仍必走本腳本開**獨立唯讀**程序或 `host-subtask` 隔離子任務，**禁止同對話自我審查**：
    ```bash
    bash ./scripts/invoke-auditor.sh \
      --mode milestone \
@@ -90,11 +102,14 @@ description: >-
      --workdir <target-repo-dir> \
      --request <run-dir>/request.md \
      --milestones <run-dir>/milestones.md \
+     --slice <run-dir>/slice-m<N>.md \
+     --review-pack <run-dir>/review-pack.md \
      --checklist ./references/audit-checklist.md \
      --output <run-dir>/audit-m<N>-r<R>.md
    ```
+   - 僅修正輪次（`R >= 2`）且已有前輪審計報告時，才帶入 `--prev-audit <run-dir>/audit-m<N>-r<R-1>.md`（首輪 `R = 1` 不得傳入不存在的 `r0`）。
    - 若回傳 **exit 5**（`host-subtask` 隔離模式），由 Host 依印出的提示檔開**全新獨立唯讀子任務**寫出審計報告後，補跑 `bash ./scripts/check-artifacts.sh audit <run-dir>/audit-m<N>-r<R>.md`。
-5. **依雙層阻塞與審計結論決策**（細節見 [references/audit-checklist.md](./references/audit-checklist.md)）：
+6. **依雙層阻塞與審計結論決策**（細節見 [references/audit-checklist.md](./references/audit-checklist.md)）：
    - 第一層硬阻塞（測試／AC 失敗、假測試、越界修改、stub、安全／權限／資料損毀）必判 `需修正`；第二層發現僅同時滿足重大三條件才列 `[阻塞]`。
    - `審計結論：通過` → 更新 `progress.md`（含最新 `Updated-At`），進入下一里程碑。
    - `審計結論：需修正` → 先對抗查證（預設批評可能是錯的、不表決），確認後以乾淨上下文派新 Builder 修正；連續 **2 輪**未過升級模型等級（`fast -> default -> high`）；連續 **3 輪**仍未過且**已無第一層硬阻塞**時，由使用者決定是否加上 `--confirm-round --confirm-scope <diff-range-or-file>`（明確綁定受審範圍）進入單次確認輪 `3C`（僅審修正 diff）。
@@ -121,6 +136,7 @@ description: >-
      --workdir <target-repo-dir> \
      --request <run-dir>/request.md \
      --milestones <run-dir>/milestones.md \
+     --review-pack <run-dir>/review-pack.md \
      --checklist ./references/audit-checklist.md \
      --output <run-dir>/audit-final.md
    ```

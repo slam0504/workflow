@@ -123,6 +123,7 @@ wf_locale_lookup_en() {
     planner.usage.opt_request) printf '%s' '  --request <request.md>              Request specification file (required)' ;;
     planner.usage.opt_output) printf '%s' '  --output <milestones.md>            Output milestones file (required)' ;;
     planner.usage.opt_context) printf '%s' '  --context <context-map.md>          Optional codebase context map file' ;;
+    planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             Max inline prompt budget in bytes (default: 8192, 0 disables)' ;;
     planner.usage.opt_model) printf '%s' '  --model <model>                     Explicit model override' ;;
     planner.usage.opt_agent) printf '%s' '  --agent <id>                        Override configured planner agent ID' ;;
     planner.usage.opt_tier) printf '%s' '  --tier <tier>                       Relative reasoning tier' ;;
@@ -145,6 +146,10 @@ wf_locale_lookup_en() {
     auditor.usage.opt_confirm_round) printf '%s' '  --confirm-round                     Enable 3C confirmation-round scope' ;;
     auditor.usage.opt_confirm_scope) printf '%s' '  --confirm-scope <diff-range-or-file> Diff range or file for 3C confirm round' ;;
     auditor.usage.opt_checklist) printf '%s' '  --checklist <audit-checklist.md>    Override audit checklist path' ;;
+    auditor.usage.opt_slice) printf '%s' '  --slice <slice.md>                  Optional milestone slice file' ;;
+    auditor.usage.opt_review_pack) printf '%s' '  --review-pack <review-pack.md>      Optional factual review pack file' ;;
+    auditor.usage.opt_prev_audit) printf '%s' '  --prev-audit <audit.md>             Optional previous-round audit report' ;;
+    auditor.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             Max inline prompt budget in bytes (default: 8192, 0 disables)' ;;
     auditor.usage.opt_model) printf '%s' '  --model <model>                     Explicit model override' ;;
     auditor.usage.opt_agent) printf '%s' '  --agent <id>                        Override configured auditor agent ID' ;;
     auditor.usage.opt_tier) printf '%s' '  --tier <tier>                       Relative reasoning tier' ;;

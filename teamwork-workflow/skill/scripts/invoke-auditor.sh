@@ -42,6 +42,10 @@ RAG_DB=""
 RAG_HARNESS_ROOT=""
 CONFIRM_ROUND=0
 CONFIRM_SCOPE=""
+SLICE=""
+REVIEW_PACK=""
+PREV_AUDIT=""
+INLINE_BUDGET="8192"
 DRY_RUN=0
 
 usage() {
@@ -60,6 +64,10 @@ usage() {
   wf_msgln auditor.usage.opt_confirm_round
   wf_msgln auditor.usage.opt_confirm_scope
   wf_msgln auditor.usage.opt_checklist
+  wf_msgln auditor.usage.opt_slice
+  wf_msgln auditor.usage.opt_review_pack
+  wf_msgln auditor.usage.opt_prev_audit
+  wf_msgln auditor.usage.opt_inline_budget
   wf_msgln auditor.usage.opt_model
   wf_msgln auditor.usage.opt_agent
   wf_msgln auditor.usage.opt_tier
@@ -115,6 +123,26 @@ while [ "$#" -gt 0 ]; do
     --checklist)
       require_opt_val "$1" "$#" "${2:-}"
       CHECKLIST="$2"
+      shift 2
+      ;;
+    --slice)
+      require_opt_val "$1" "$#" "${2:-}"
+      SLICE="$2"
+      shift 2
+      ;;
+    --review-pack)
+      require_opt_val "$1" "$#" "${2:-}"
+      REVIEW_PACK="$2"
+      shift 2
+      ;;
+    --prev-audit)
+      require_opt_val "$1" "$#" "${2:-}"
+      PREV_AUDIT="$2"
+      shift 2
+      ;;
+    --inline-budget)
+      require_opt_val "$1" "$#" "${2:-}"
+      INLINE_BUDGET="$2"
       shift 2
       ;;
     --output)
@@ -218,6 +246,24 @@ if [ ! -f "$CHECKLIST" ]; then
   printf 'Error: checklist file not found: %s\n' "$CHECKLIST" >&2
   exit 1
 fi
+if [ -n "$SLICE" ] && [ ! -f "$SLICE" ]; then
+  printf 'Error: slice file not found: %s\n' "$SLICE" >&2
+  exit 1
+fi
+if [ -n "$REVIEW_PACK" ] && [ ! -f "$REVIEW_PACK" ]; then
+  printf 'Error: review-pack file not found: %s\n' "$REVIEW_PACK" >&2
+  exit 1
+fi
+if [ -n "$PREV_AUDIT" ] && [ ! -f "$PREV_AUDIT" ]; then
+  printf 'Error: prev-audit file not found: %s\n' "$PREV_AUDIT" >&2
+  exit 1
+fi
+case "$INLINE_BUDGET" in
+  ""|*[!0-9]*)
+    printf 'Error: --inline-budget must be a non-negative integer (got "%s")\n' "$INLINE_BUDGET" >&2
+    exit 1
+    ;;
+esac
 
 abspath() {
   local p="$1"
@@ -259,10 +305,59 @@ abspath() {
   esac
 }
 
+abspath_phys() {
+  local p="$1"
+  local dir base prefix=""
+  if [ "$p" = "/" ]; then
+    printf '/\n'
+    return 0
+  fi
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do
+    p="${p%/}"
+  done
+  case "$p" in
+    /*) ;;
+    *) p="${PWD}/${p}" ;;
+  esac
+  dir=$(dirname "$p")
+  base=$(basename "$p")
+  if [ -d "$dir" ]; then
+    prefix=$(cd -P "$dir" && pwd)
+  else
+    prefix=$(abspath_phys "$dir")
+  fi
+  case "$base" in
+    .|"") printf '%s\n' "$prefix" ;;
+    ..)
+      if [ "$prefix" = "/" ]; then
+        printf '/\n'
+      else
+        dirname "$prefix"
+      fi
+      ;;
+    *)
+      if [ "$prefix" = "/" ]; then
+        printf '/%s\n' "$base"
+      else
+        printf '%s/%s\n' "$prefix" "$base"
+      fi
+      ;;
+  esac
+}
+
 WORKDIR=$(cd "$WORKDIR" && pwd)
 REQUEST=$(abspath "$REQUEST")
 MILESTONES=$(abspath "$MILESTONES")
 CHECKLIST=$(abspath "$CHECKLIST")
+if [ -n "$SLICE" ]; then
+  SLICE=$(abspath "$SLICE")
+fi
+if [ -n "$REVIEW_PACK" ]; then
+  REVIEW_PACK=$(abspath "$REVIEW_PACK")
+fi
+if [ -n "$PREV_AUDIT" ]; then
+  PREV_AUDIT=$(abspath "$PREV_AUDIT")
+fi
 OUTPUT=$(abspath "$OUTPUT")
 
 if [ ! -x "$DISPATCH" ]; then
@@ -305,6 +400,16 @@ if [ "$DRY_RUN" -eq 1 ]; then
   printf '[DRY-RUN] request:    %s\n' "$REQUEST"
   printf '[DRY-RUN] milestones: %s\n' "$MILESTONES"
   printf '[DRY-RUN] checklist:  %s\n' "$CHECKLIST"
+  if [ -n "$SLICE" ]; then
+    printf '[DRY-RUN] slice:      %s\n' "$SLICE"
+  fi
+  if [ -n "$REVIEW_PACK" ]; then
+    printf '[DRY-RUN] review-pack: %s\n' "$REVIEW_PACK"
+  fi
+  if [ -n "$PREV_AUDIT" ]; then
+    printf '[DRY-RUN] prev-audit: %s\n' "$PREV_AUDIT"
+  fi
+  printf '[DRY-RUN] inline-budget: %s\n' "$INLINE_BUDGET"
   printf '[DRY-RUN] output:     %s\n' "$OUTPUT"
   printf '%s\n' "$dispatch_out"
   exit 0
@@ -320,18 +425,82 @@ else
   SCOPE_DESC="端到端 Final Success Audit（對應 request.md 全部驗收標準）"
 fi
 
+count_lines() {
+  LC_ALL=C awk 'END { print NR + 0 }' "$1"
+}
+
+count_bytes() {
+  LC_ALL=C awk '{ b += length($0) + 1 } END { print b + 0 }' "$1"
+}
+
+INLINE_USED=0
+append_inline_if_fits() {
+  local label="$1"
+  local fpath="$2"
+  local flines="$3"
+  local fbytes=0 next_used=0
+  if [ "$INLINE_BUDGET" -le 0 ]; then
+    return 0
+  fi
+  fbytes=$(count_bytes "$fpath")
+  next_used=$((INLINE_USED + fbytes))
+  if [ "$next_used" -le "$INLINE_BUDGET" ]; then
+    INLINE_USED="$next_used"
+    printf '\n--- BEGIN %s: %s (%s 行) ---\n' "$label" "$fpath" "$flines"
+    cat "$fpath"
+    printf '\n--- END %s ---\n' "$label"
+  fi
+}
+
 write_auditor_prompt() {
   local prompt_file="$1"
+  local req_p ms_p chk_p slc_p rp_p prev_p
+  local req_lines ms_lines chk_lines slice_lines rp_lines prev_lines
+  req_p=$(abspath_phys "$REQUEST")
+  ms_p=$(abspath_phys "$MILESTONES")
+  chk_p=$(abspath_phys "$CHECKLIST")
+  slc_p=""
+  rp_p=""
+  prev_p=""
+  req_lines=$(count_lines "$REQUEST")
+  ms_lines=$(count_lines "$MILESTONES")
+  chk_lines=$(count_lines "$CHECKLIST")
+  slice_lines=0
+  rp_lines=0
+  prev_lines=0
+  if [ -n "$SLICE" ]; then
+    slc_p=$(abspath_phys "$SLICE")
+    slice_lines=$(count_lines "$SLICE")
+  fi
+  if [ -n "$REVIEW_PACK" ]; then
+    rp_p=$(abspath_phys "$REVIEW_PACK")
+    rp_lines=$(count_lines "$REVIEW_PACK")
+  fi
+  if [ -n "$PREV_AUDIT" ]; then
+    prev_p=$(abspath_phys "$PREV_AUDIT")
+    prev_lines=$(count_lines "$PREV_AUDIT")
+  fi
+  INLINE_USED=0
   {
     printf '%s\n' \
       "你是 Teamwork 工作流的獨立審計者（Auditor，嚴格唯讀）。" \
       "本次審計範圍：${SCOPE_DESC}" \
       "目標工作目錄：${WORKDIR}" \
       "" \
-      "請閱讀下列依據後，對目標工作目錄的程式碼、測試與執行結果進行獨立審計：" \
-      "- 需求規格：${REQUEST}" \
-      "- 里程碑規劃：${MILESTONES}" \
-      "- 反偷懶檢查清單：${CHECKLIST}" \
+      "請閱讀下列依據後，對目標工作目錄的程式碼、測試與執行結果進行獨立審計（檔案路徑皆附總行數，未內嵌者請依路徑分段讀完全文）：" \
+      "- 需求規格：${req_p} (${req_lines} 行)" \
+      "- 里程碑規劃：${ms_p} (${ms_lines} 行)" \
+      "- 反偷懶檢查清單：${chk_p} (${chk_lines} 行)"
+    if [ -n "$SLICE" ]; then
+      printf '%s\n' "- 里程碑切片：${slc_p} (${slice_lines} 行)"
+    fi
+    if [ -n "$REVIEW_PACK" ]; then
+      printf '%s\n' "- 純事實審查包：${rp_p} (${rp_lines} 行)"
+    fi
+    if [ -n "$PREV_AUDIT" ]; then
+      printf '%s\n' "- 前輪審計報告：${prev_p} (${prev_lines} 行)"
+    fi
+    printf '%s\n' \
       "" \
       "你的最終回覆即為完整審計報告，必須包含：" \
       "1. 審查範圍與依據" \
@@ -352,6 +521,20 @@ write_auditor_prompt() {
     fi
     printf '%s\n' \
       "- 回覆的最後一行必須嚴格只寫「審計結論：通過」或「審計結論：需修正」（不要加標點、反引號或其他字元）。"
+
+    if [ -n "$REVIEW_PACK" ]; then
+      append_inline_if_fits "REVIEW-PACK" "$rp_p" "$rp_lines"
+    fi
+    if [ -n "$SLICE" ]; then
+      append_inline_if_fits "SLICE" "$slc_p" "$slice_lines"
+    fi
+    if [ -n "$PREV_AUDIT" ]; then
+      append_inline_if_fits "PREV-AUDIT" "$prev_p" "$prev_lines"
+    fi
+    append_inline_if_fits "REQUEST" "$req_p" "$req_lines"
+    if [ -z "$SLICE" ]; then
+      append_inline_if_fits "MILESTONES" "$ms_p" "$ms_lines"
+    fi
   } > "$prompt_file"
 }
 
