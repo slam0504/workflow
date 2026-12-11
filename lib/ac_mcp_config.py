@@ -1030,8 +1030,13 @@ def _format_toml_inline_entry(server_name: str, expected_entry: dict) -> str:
 
 
 def _apply_pos_edits(text: str, edits: list) -> str:
-    for start, end, repl in sorted(edits, key=lambda e: (e[0], e[1]), reverse=True):
+    ordered = sorted(edits, key=lambda e: (e[0], e[1]), reverse=True)
+    prev_start = None
+    for start, end, repl in ordered:
+        if start > end or (prev_start is not None and end > prev_start):
+            raise ConfigParseError(f"overlapping text edits in inline table: {(start, end)}")
         text = text[:start] + repl + text[end:]
+        prev_start = start
     return text
 
 
@@ -1094,32 +1099,32 @@ def _edit_inline_mcp_servers(
     surviving_indices = [i for i in range(len(entries)) if i not in remove_set]
     last_surviving_idx = surviving_indices[-1]
 
+    if any(idx > last_surviving_idx for idx in remove_set):
+        prev_e = entries[last_surviving_idx]
+        if prev_e.comma_pos is not None:
+            edits.append((prev_e.comma_pos, prev_e.comma_pos + 1, ""))
+
     for idx in sorted(remove_set, reverse=True):
         m = entries[idx]
-        if idx > last_surviving_idx:
-            prev_e = entries[last_surviving_idx]
-            if prev_e.comma_pos is not None and "#" not in raw[prev_e.comma_pos : m.start_pos]:
-                edits.append((prev_e.comma_pos, prev_e.comma_pos + 1, ""))
-            end_del = (m.comma_pos + 1) if m.comma_pos is not None else m.val_end_pos
-            prev_nl = raw.rfind("\n", 0, m.start_pos)
-            next_nl = raw.find("\n", end_del, span.close_pos)
-            if prev_nl != -1 and raw[prev_nl + 1 : m.start_pos].strip() == "" and next_nl != -1 and raw[end_del:next_nl].strip() == "":
-                edits.append((prev_nl + 1, next_nl + 1, ""))
-            else:
-                del_start = m.start_pos
-                while del_start > 0 and raw[del_start - 1] in (" ", "\t"):
-                    del_start -= 1
-                edits.append((del_start, end_del, ""))
+        end_del = (m.comma_pos + 1) if m.comma_pos is not None else m.val_end_pos
+        prev_nl = raw.rfind("\n", 0, m.start_pos)
+        next_nl = raw.find("\n", end_del, span.close_pos)
+        if (
+            prev_nl != -1
+            and raw[prev_nl + 1 : m.start_pos].strip() == ""
+            and next_nl != -1
+            and raw[end_del:next_nl].strip() == ""
+        ):
+            edits.append((prev_nl + 1, next_nl + 1, ""))
+        elif idx > last_surviving_idx:
+            del_start = m.start_pos
+            while del_start > 0 and raw[del_start - 1] in (" ", "\t"):
+                del_start -= 1
+            edits.append((del_start, end_del, ""))
         else:
-            end_del = (m.comma_pos + 1) if m.comma_pos is not None else m.val_end_pos
-            prev_nl = raw.rfind("\n", 0, m.start_pos)
-            next_nl = raw.find("\n", end_del, span.close_pos)
-            if prev_nl != -1 and raw[prev_nl + 1 : m.start_pos].strip() == "" and next_nl != -1 and raw[end_del:next_nl].strip() == "":
-                edits.append((prev_nl + 1, next_nl + 1, ""))
-            else:
-                while end_del < span.close_pos and raw[end_del] in (" ", "\t"):
-                    end_del += 1
-                edits.append((m.start_pos, end_del, ""))
+            while end_del < span.close_pos and raw[end_del] in (" ", "\t"):
+                end_del += 1
+            edits.append((m.start_pos, end_del, ""))
 
     return _apply_pos_edits(raw, edits)
 

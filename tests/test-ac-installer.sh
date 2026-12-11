@@ -327,19 +327,6 @@ out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --backup --agents agy,cla
   --home "$c5_home" --config "$c5_cfg" 2>&1) || rc=$?
 wf_assert_rc "T5.2 adding AC alongside RAG exits 0" 0 "$rc" "$out"
 
-rc=0
-py_ok=$(_py_eval 'import json, sys
-rag_exp = {"command": "python3", "args": [sys.argv[2] + "/setup/rag-lib/rag_mcp.py", "--db", sys.argv[3]]}
-ac_exp = {
-    "command": sys.argv[4],
-    "args": ["-B", "-m", "agent_context.cli", "mcp", "--config-dir", sys.argv[5] + "/config"],
-    "env": {"PYTHONPATH": sys.argv[5] + "/src"},
-}
-for p in (sys.argv[1], sys.argv[6]):
-    d = json.load(open(p, encoding="utf-8"))
-    assert d["mcpServers"]["ai-harness-rag"] == rag_exp, (p, d)
-    assert d["mcpServers"]["agent-context"] == ac_exp, (p, d)
-print("ok")' "${c5_home}/.agy-missing-unused" "$c5_rag_root" "$c5_rag_db" "$c5_ac_py" "$c5_ac_root" "${c5_home}/.claude.json" 2>&1 || true)
 # Validate agy and claude specifically
 rc=0
 py_ok=$(_py_eval 'import json, sys

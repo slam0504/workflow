@@ -493,6 +493,69 @@ out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_inline" -
 wf_assert_rc "T7.17 toml inline conflict --backup exits 0" 0 "$rc" "$out"
 wf_assert_eq "T7.18 toml inline conflict post-backup --check unchanged" "unchanged" "$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_inline" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
 
+# TOML inline table multiple dotted keys (keep at start/middle/end/interleaved/none)
+_assert_inline_multi_case() {
+  local tag="$1"
+  local content="$2"
+  local expect_keep="$3"
+  local cfg="${WF_TEST_TMP}/conflict/${tag}.toml"
+  local out rc
+
+  printf '%s\n' "$content" > "$cfg"
+
+  rc=0
+  out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+  wf_assert_eq "${tag} --check outputs conflict" "conflict" "$out"
+
+  rc=0
+  out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+  wf_assert_rc "${tag} without --backup exits 4" 4 "$rc" "$out"
+
+  rc=0
+  out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+  wf_assert_rc "${tag} --backup exits 0" 0 "$rc" "$out"
+  wf_assert_eq "${tag} --backup outputs updated" "updated" "$out"
+
+  rc=0
+  out=$(_py_eval 'import importlib.util, sys
+try:
+    import tomllib
+except ImportError:
+    tomllib = None
+raw = open(sys.argv[2], encoding="utf-8").read()
+spec = importlib.util.spec_from_file_location("amc", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+p = mod._TomlParser(raw)
+p.parse()
+roots = [p.root]
+if tomllib is not None:
+    roots.append(tomllib.loads(raw))
+exp_ac = {
+    "command": sys.argv[3],
+    "args": ["-B", "-m", "agent_context.cli", "mcp", "--config-dir", sys.argv[4] + "/config"],
+    "env": {"PYTHONPATH": sys.argv[4] + "/src"},
+}
+for r in roots:
+    ms = r["mcp_servers"]
+    assert ms["agent-context"] == exp_ac, ms
+    if sys.argv[5] == "1":
+        assert ms["keep"] == {"command": "rag"}, ms
+    else:
+        assert list(ms.keys()) == ["agent-context"], ms
+print("ok")' "$PY_TOOL" "$cfg" "$AC_PYTHON" "$AC_ROOT" "$expect_keep" 2>&1) || rc=$?
+  wf_assert_rc "${tag} produces valid TOML preserving keep" 0 "$rc" "$out"
+
+  out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || true
+  wf_assert_eq "${tag} post-backup --check unchanged" "unchanged" "$out"
+}
+
+_assert_inline_multi_case "T7.19_keep_start" 'mcp_servers = {keep={command="rag"}, agent-context.command="old", agent-context.args=["mcp"], agent-context.env.PYTHONPATH="/old/src"}' "1"
+_assert_inline_multi_case "T7.20_keep_middle" 'mcp_servers = {agent-context.command="old", keep={command="rag"}, agent-context.args=["mcp"]}' "1"
+_assert_inline_multi_case "T7.21_keep_end" 'mcp_servers = {agent-context.command="old", agent-context.args=["mcp"], keep={command="rag"}}' "1"
+_assert_inline_multi_case "T7.22_all_removed" 'mcp_servers = {agent-context.command="old", agent-context.args=["mcp"]}' "0"
+_assert_inline_multi_case "T7.23_interleaved" 'mcp_servers = {agent-context.command="old", agent-context.args=["mcp"], keep={command="rag"}, agent-context.env.PYTHONPATH="/old/src"}' "1"
+
 # =============================================================================
 # 8. Invalid existing config files -> exit 2, untouched
 # =============================================================================
@@ -721,4 +784,4 @@ export HOME="$OLD_HOME"
 REAL_HOME_AFTER=$(_real_home_snapshot "$REAL_HOME_ORIG")
 wf_assert_eq "T10.36 real HOME completely untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 165
+wf_test_summary 195
