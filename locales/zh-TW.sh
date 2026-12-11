@@ -21,6 +21,10 @@ wf_locale_lookup_zh_TW() {
     install.usage.opt_with_rag) printf '%s' '  --with-rag <path>    啟用 ai-harness RAG 整合（指定 <path> 路徑）' ;;
     install.usage.opt_rag_db) printf '%s' '  --rag-db <path>      SQLite RAG 資料庫路徑（需搭配 --with-rag）' ;;
     install.usage.opt_rag_repo_url) printf '%s' '  --rag-repo-url <url> 覆寫自動 clone 使用的 ai-harness git 儲存庫 URL' ;;
+    install.usage.opt_ac_root) printf '%s' '  --ac-root <path>     啟用 agent-context 本機記憶整合（指定 <path> 路徑）' ;;
+    install.usage.opt_ac_python) printf '%s' '  --ac-python <path>   agent-context 使用的 Python >=3.13 直譯器路徑（需搭配 --ac-root）' ;;
+    install.usage.opt_ac_config_dir) printf '%s' '  --ac-config-dir <path> 可選，agent-context 設定目錄路徑（需搭配 --ac-root）' ;;
+    install.usage.opt_ac_local_config) printf '%s' '  --ac-local-config <path> 可選，agent-context 本機設定檔路徑（需搭配 --ac-root）' ;;
     install.usage.opt_help) printf '%s' '  -h, --help           顯示此說明訊息' ;;
 
     install.prompt.available_agents) printf '%s' '可用的 AI Agent：' ;;
@@ -48,6 +52,10 @@ wf_locale_lookup_zh_TW() {
     install.rag.harness_missing) printf '%s' '錯誤：%s 下缺少 ai-harness 必要檔案（預期存在 setup/rag-lib/rag_mcp.py 與 setup/rag-lib/teamwork/tw_adapter.py）' ;;
     install.rag.cli_fallback) printf '%s' '[INFO] %s 的 RAG 使用 CLI 模式（不寫入 MCP 設定檔）。' ;;
     install.rag.status_header) printf '%s' 'RAG 整合狀態：' ;;
+    install.ac.status_header) printf '%s' 'agent-context 整合狀態：' ;;
+    install.ac.empty_flag) printf '%s' '錯誤：%s 不可為空' ;;
+    install.ac.invalid_path) printf '%s' '錯誤：%s 的值無效：%s' ;;
+    install.ac.missing_root) printf '%s' '錯誤：設定 --ac-python、--ac-config-dir 或 --ac-local-config 時必須提供 --ac-root（或既有 roles.conf 已設 ac_root）' ;;
 
     install.conflict.rerun_hint) printf '%s' '提示：若要使用 --backup 自動備份舊檔並繼續安裝，請重跑：%s' ;;
 
@@ -115,6 +123,7 @@ wf_locale_lookup_zh_TW() {
     planner.usage.opt_request) printf '%s' '  --request <request.md>              需求規格檔案（必填）' ;;
     planner.usage.opt_output) printf '%s' '  --output <milestones.md>            里程碑輸出檔案（必填）' ;;
     planner.usage.opt_context) printf '%s' '  --context <context-map.md>          可選，程式碼庫現況盤點檔案' ;;
+    planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             安全內嵌檔案的位元組預算上限（預設：8192，0 表示不內嵌）' ;;
     planner.usage.opt_model) printf '%s' '  --model <model>                     明確指定模型名稱' ;;
     planner.usage.opt_agent) printf '%s' '  --agent <id>                        覆寫設定的 planner Agent ID' ;;
     planner.usage.opt_tier) printf '%s' '  --tier <tier>                       相對模型等級' ;;
@@ -137,6 +146,10 @@ wf_locale_lookup_zh_TW() {
     auditor.usage.opt_confirm_round) printf '%s' '  --confirm-round                     啟用 3C 確認輪審計範圍' ;;
     auditor.usage.opt_confirm_scope) printf '%s' '  --confirm-scope <diff-range-or-file> 3C 確認輪的 diff 區間或檔案範圍' ;;
     auditor.usage.opt_checklist) printf '%s' '  --checklist <audit-checklist.md>    覆寫審計檢查清單路徑' ;;
+    auditor.usage.opt_slice) printf '%s' '  --slice <slice.md>                  可選，單一里程碑切片檔案' ;;
+    auditor.usage.opt_review_pack) printf '%s' '  --review-pack <review-pack.md>      可選，純事實審查包檔案' ;;
+    auditor.usage.opt_prev_audit) printf '%s' '  --prev-audit <audit.md>             可選，前一輪審計報告檔案' ;;
+    auditor.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             安全內嵌檔案的位元組預算上限（預設：8192，0 表示不內嵌）' ;;
     auditor.usage.opt_model) printf '%s' '  --model <model>                     明確指定模型名稱' ;;
     auditor.usage.opt_agent) printf '%s' '  --agent <id>                        覆寫設定的 auditor Agent ID' ;;
     auditor.usage.opt_tier) printf '%s' '  --tier <tier>                       相對模型等級' ;;

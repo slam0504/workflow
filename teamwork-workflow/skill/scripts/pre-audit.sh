@@ -1,0 +1,1039 @@
+#!/usr/bin/env bash
+# Zero-token mechanical pre-audit gate & factual review-pack generator
+# Compatible with macOS /bin/bash 3.2 and ShellCheck -S warning
+set -euo pipefail
+
+export LC_ALL=C
+export GIT_OPTIONAL_LOCKS=0
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+
+WORKDIR=""
+MILESTONES=""
+MILESTONE=""
+ROUND=""
+OUTPUT=""
+REQUEST=""
+CONSTRAINTS=""
+LOG_DIR=""
+LOG_DIR_EXPLICIT=0
+BASE_REF=""
+VERIFY_CMD=""
+MAX_LOG_LINES="30"
+
+usage() {
+  printf '%s\n' \
+    'Usage: pre-audit.sh [OPTIONS]' \
+    '' \
+    'Run zero-token mechanical boundary, worktree red-flag, and verify-cmd checks and output review-pack.md.' \
+    '' \
+    'Options:' \
+    '  --workdir <dir>           Target git repository directory (required)' \
+    '  --milestones <file>       Milestones plan file (required)' \
+    '  --milestone <M<N>>        Target milestone ID, e.g. M1 or M2.5 (required)' \
+    '  --round <R>               Audit round number (required)' \
+    '  --output <review-pack.md> Output review-pack file path (required)' \
+    '  --request <file>          Optional request.md path' \
+    '  --constraints <file>      Optional constraints.md cache filtered by changed paths' \
+    '  --log-dir <dir>           Optional log directory (default: <output-dir>/logs)' \
+    '  --base-ref <ref>          Optional git base ref for diff (default: HEAD)' \
+    '  --verify-cmd <cmd>        Optional verification command to run in workdir' \
+    '  --max-log-lines <N>       Max tail lines embedded in review-pack (default: 30)' \
+    '  -h, --help                Show this help message'
+}
+
+require_opt_val() {
+  local opt="$1"
+  local argc="$2"
+  local val="${3:-}"
+  if [ "$argc" -lt 2 ] || [ -z "$val" ]; then
+    printf 'Error: %s requires a non-empty value\n' "$opt" >&2
+    exit 1
+  fi
+}
+
+abspath() {
+  local p="$1"
+  local dir base prefix=""
+  if [ "$p" = "/" ]; then
+    printf '/\n'
+    return 0
+  fi
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do
+    p="${p%/}"
+  done
+  if [ "$p" = "/" ]; then
+    printf '/\n'
+    return 0
+  fi
+  case "$p" in
+    /*) ;;
+    *) p="${PWD}/${p}" ;;
+  esac
+  dir=$(dirname "$p")
+  base=$(basename "$p")
+  if [ -d "$dir" ]; then
+    prefix=$(cd -P "$dir" && pwd)
+  else
+    prefix=$(abspath "$dir")
+  fi
+  case "$base" in
+    .|"") printf '%s\n' "$prefix" ;;
+    ..)
+      if [ "$prefix" = "/" ]; then
+        printf '/\n'
+      else
+        dirname "$prefix"
+      fi
+      ;;
+    *)
+      if [ "$prefix" = "/" ]; then
+        printf '/%s\n' "$base"
+      else
+        printf '%s/%s\n' "$prefix" "$base"
+      fi
+      ;;
+  esac
+}
+
+count_lines() {
+  LC_ALL=C awk 'END { print NR + 0 }' "$1"
+}
+
+is_same_or_inside() {
+  local target="$1"
+  local base="$2"
+  if [ "$base" = "/" ]; then
+    return 0
+  fi
+  [ "$target" = "$base" ] && return 0
+  case "$target" in
+    "${base}/"*) return 0 ;;
+  esac
+  return 1
+}
+
+create_verify_sandbox() {
+  local workdir="$1"
+  local sandbox="$2"
+  local git_common_dir=""
+  local git_abs_dir=""
+  local item=""
+
+  cp -Rp "${workdir}/." "${sandbox}/"
+  if [ -L "${workdir}/.git" ] || [ ! -d "${workdir}/.git" ]; then
+    rm -rf "${sandbox}/.git"
+    mkdir -p "${sandbox}/.git"
+    git_common_dir=$(git -C "$workdir" rev-parse --git-common-dir)
+    case "$git_common_dir" in
+      /*) ;;
+      *) git_common_dir="${workdir}/${git_common_dir}" ;;
+    esac
+    git_common_dir=$(cd -P "$git_common_dir" && pwd)
+    git_abs_dir=$(git -C "$workdir" rev-parse --absolute-git-dir)
+    git_abs_dir=$(cd -P "$git_abs_dir" && pwd)
+    for item in objects refs packed-refs info; do
+      if [ -e "${git_common_dir}/${item}" ]; then
+        cp -Rp "${git_common_dir}/${item}" "${sandbox}/.git/"
+      fi
+    done
+    for item in HEAD index logs; do
+      if [ -e "${git_abs_dir}/${item}" ]; then
+        cp -Rp "${git_abs_dir}/${item}" "${sandbox}/.git/"
+      fi
+    done
+  fi
+  rm -rf "${sandbox}/.git/hooks"
+  rm -f "${sandbox}/.git/config"
+  printf '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n' > "${sandbox}/.git/config"
+}
+
+capture_worktree_snapshot() {
+  local dir="$1"
+  local out_file="$2"
+  local uf=""
+  local target=""
+  local blob=""
+  {
+    printf '===HEAD===\n'
+    git -C "$dir" rev-parse --verify HEAD 2>/dev/null || printf 'NO_HEAD\n'
+    printf '===STATUS===\n'
+    git -C "$dir" -c core.quotePath=false status --porcelain --untracked-files=all
+    printf '===DIFF_CACHED===\n'
+    git -C "$dir" -c core.quotePath=false diff --cached --binary --no-ext-diff
+    printf '===DIFF_WORK===\n'
+    git -C "$dir" -c core.quotePath=false diff --binary --no-ext-diff
+    printf '===UNTRACKED===\n'
+    git -C "$dir" -c core.quotePath=false ls-files --others --exclude-standard | while IFS= read -r uf || [ -n "$uf" ]; do
+      [ -z "$uf" ] && continue
+      if [ -L "${dir}/${uf}" ]; then
+        target=$(readlink "${dir}/${uf}" 2>/dev/null || true)
+        printf 'L\t%s\t%s\n' "$uf" "$target"
+      elif [ -f "${dir}/${uf}" ]; then
+        blob=$(git -C "$dir" hash-object -- "${dir}/${uf}" 2>/dev/null || printf 'ERR')
+        printf 'F\t%s\t%s\n' "$uf" "$blob"
+      else
+        printf 'O\t%s\n' "$uf"
+      fi
+    done
+  } > "$out_file"
+}
+
+path_matches_any() {
+  local p="$1"
+  local pat_file="$2"
+  local pat=""
+  p="${p#./}"
+  if [ ! -s "$pat_file" ]; then
+    return 1
+  fi
+  while IFS= read -r pat || [ -n "$pat" ]; do
+    [ -z "$pat" ] && continue
+    pat="${pat#./}"
+    if [ "$p" = "$pat" ]; then
+      return 0
+    fi
+    case "$pat" in
+      */)
+        case "$p" in
+          "${pat}"*) return 0 ;;
+        esac
+        ;;
+      *\**|*\?*|*\[*)
+        # shellcheck disable=SC2254
+        case "$p" in
+          $pat) return 0 ;;
+        esac
+        ;;
+    esac
+  done < "$pat_file"
+  return 1
+}
+
+is_safe_sandbox_path() {
+  local p="$1"
+  local sandbox_dir="$2"
+  local orig_workdir="$3"
+  if ! is_same_or_inside "$p" "$sandbox_dir"; then
+    return 1
+  fi
+  if is_same_or_inside "$p" "$orig_workdir"; then
+    return 1
+  fi
+  if is_same_or_inside "$p" "${sandbox_dir}/.git"; then
+    return 1
+  fi
+  return 0
+}
+
+check_sandbox_symlinks() {
+  local sandbox_dir orig_workdir out_file sandbox_prefix
+  local sym relpath initial_target cur raw_target resolved_target
+  local phys_target parent_dir base_name phys_parent hops is_unsafe
+
+  sandbox_dir=$(cd -P "$1" && pwd)
+  orig_workdir=$(cd -P "$2" && pwd)
+  out_file="$3"
+  sandbox_prefix="${sandbox_dir}/"
+
+  : > "$out_file"
+  find "$sandbox_dir" -type l -print | while IFS= read -r sym || [ -n "$sym" ]; do
+    [ -z "$sym" ] && continue
+    relpath="${sym#"$sandbox_prefix"}"
+    initial_target=$(readlink "$sym" 2>/dev/null || true)
+    is_unsafe=0
+    if [ -z "$initial_target" ]; then
+      is_unsafe=1
+    fi
+    cur="$sym"
+    hops=0
+    while [ "$is_unsafe" -eq 0 ] && [ -L "$cur" ]; do
+      hops=$((hops + 1))
+      if [ "$hops" -gt 40 ]; then
+        is_unsafe=1
+        break
+      fi
+      raw_target=$(readlink "$cur" 2>/dev/null || true)
+      if [ -z "$raw_target" ]; then
+        is_unsafe=1
+        break
+      fi
+      case "$raw_target" in
+        /*)
+          resolved_target=$(abspath "$raw_target")
+          ;;
+        *)
+          resolved_target=$(abspath "$(dirname "$cur")/${raw_target}")
+          ;;
+      esac
+      if ! is_safe_sandbox_path "$resolved_target" "$sandbox_dir" "$orig_workdir"; then
+        is_unsafe=1
+        break
+      fi
+      if [ -d "$resolved_target" ]; then
+        phys_target=$(cd -P "$resolved_target" 2>/dev/null && pwd || true)
+        if [ -z "$phys_target" ] || ! is_safe_sandbox_path "$phys_target" "$sandbox_dir" "$orig_workdir"; then
+          is_unsafe=1
+          break
+        fi
+      else
+        parent_dir=$(dirname "$resolved_target")
+        base_name=$(basename "$resolved_target")
+        if [ -d "$parent_dir" ]; then
+          phys_parent=$(cd -P "$parent_dir" 2>/dev/null && pwd || true)
+          if [ -z "$phys_parent" ]; then
+            is_unsafe=1
+            break
+          fi
+          if [ "$phys_parent" = "/" ]; then
+            phys_target="/${base_name}"
+          else
+            phys_target="${phys_parent}/${base_name}"
+          fi
+          if ! is_safe_sandbox_path "$phys_target" "$sandbox_dir" "$orig_workdir"; then
+            is_unsafe=1
+            break
+          fi
+        fi
+      fi
+      cur="$resolved_target"
+    done
+    if [ "$is_unsafe" -eq 1 ]; then
+      printf '%s -> %s\n' "$relpath" "$initial_target" >> "$out_file"
+    fi
+  done
+
+  if [ -s "$out_file" ]; then
+    return 1
+  fi
+  return 0
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --workdir)
+      require_opt_val "$1" "$#" "${2:-}"
+      WORKDIR="$2"
+      shift 2
+      ;;
+    --milestones)
+      require_opt_val "$1" "$#" "${2:-}"
+      MILESTONES="$2"
+      shift 2
+      ;;
+    --milestone)
+      require_opt_val "$1" "$#" "${2:-}"
+      MILESTONE="$2"
+      shift 2
+      ;;
+    --round)
+      require_opt_val "$1" "$#" "${2:-}"
+      ROUND="$2"
+      shift 2
+      ;;
+    --output)
+      require_opt_val "$1" "$#" "${2:-}"
+      OUTPUT="$2"
+      shift 2
+      ;;
+    --request)
+      require_opt_val "$1" "$#" "${2:-}"
+      REQUEST="$2"
+      shift 2
+      ;;
+    --constraints)
+      require_opt_val "$1" "$#" "${2:-}"
+      CONSTRAINTS="$2"
+      shift 2
+      ;;
+    --log-dir)
+      require_opt_val "$1" "$#" "${2:-}"
+      LOG_DIR="$2"
+      LOG_DIR_EXPLICIT=1
+      shift 2
+      ;;
+    --base-ref)
+      require_opt_val "$1" "$#" "${2:-}"
+      BASE_REF="$2"
+      shift 2
+      ;;
+    --verify-cmd)
+      require_opt_val "$1" "$#" "${2:-}"
+      VERIFY_CMD="$2"
+      shift 2
+      ;;
+    --max-log-lines)
+      require_opt_val "$1" "$#" "${2:-}"
+      MAX_LOG_LINES="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      printf 'Unknown option: %s\n' "$1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [ -z "$WORKDIR" ] || [ -z "$MILESTONES" ] || [ -z "$MILESTONE" ] || [ -z "$ROUND" ] || [ -z "$OUTPUT" ]; then
+  printf 'Error: --workdir, --milestones, --milestone, --round, and --output are required\n' >&2
+  usage >&2
+  exit 1
+fi
+
+case "$ROUND" in
+  ""|*[!0-9]*)
+    printf 'Error: --round must be a non-negative integer (got "%s")\n' "$ROUND" >&2
+    exit 1
+    ;;
+esac
+
+case "$MAX_LOG_LINES" in
+  ""|*[!0-9]*)
+    printf 'Error: --max-log-lines must be a non-negative integer (got "%s")\n' "$MAX_LOG_LINES" >&2
+    exit 1
+    ;;
+esac
+
+if [ ! -d "$WORKDIR" ]; then
+  printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
+  exit 1
+fi
+WORKDIR=$(cd -P "$WORKDIR" && pwd)
+
+if ! git -C "$WORKDIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  printf 'Error: workdir is not a git repository: %s\n' "$WORKDIR" >&2
+  exit 1
+fi
+
+if [ ! -f "$MILESTONES" ] || [ ! -r "$MILESTONES" ]; then
+  printf 'Error: milestones file not found: %s\n' "$MILESTONES" >&2
+  exit 1
+fi
+MILESTONES=$(abspath "$MILESTONES")
+
+if [ -n "$REQUEST" ]; then
+  if [ ! -f "$REQUEST" ] || [ ! -r "$REQUEST" ]; then
+    printf 'Error: request file not found: %s\n' "$REQUEST" >&2
+    exit 1
+  fi
+  REQUEST=$(abspath "$REQUEST")
+fi
+
+if [ -n "$CONSTRAINTS" ]; then
+  if [ ! -f "$CONSTRAINTS" ] || [ ! -r "$CONSTRAINTS" ]; then
+    printf 'Error: constraints file not found: %s\n' "$CONSTRAINTS" >&2
+    exit 1
+  fi
+  CONSTRAINTS=$(abspath "$CONSTRAINTS")
+fi
+
+OUTPUT=$(abspath "$OUTPUT")
+if [ -d "$OUTPUT" ]; then
+  OUTPUT=$(cd -P "$OUTPUT" && pwd)
+fi
+OUT_DIR=$(dirname "$OUTPUT")
+if [ -z "$LOG_DIR" ]; then
+  LOG_DIR="${OUT_DIR}/logs"
+fi
+LOG_DIR=$(abspath "$LOG_DIR")
+if [ -d "$LOG_DIR" ]; then
+  LOG_DIR=$(cd -P "$LOG_DIR" && pwd)
+fi
+
+if is_same_or_inside "$OUTPUT" "$WORKDIR"; then
+  printf 'Error: --output must be outside --workdir (%s): %s\n' "$WORKDIR" "$OUTPUT" >&2
+  exit 1
+fi
+if { [ -n "$VERIFY_CMD" ] || [ "$LOG_DIR_EXPLICIT" -eq 1 ]; } && is_same_or_inside "$LOG_DIR" "$WORKDIR"; then
+  printf 'Error: --log-dir must be outside --workdir (%s): %s\n' "$WORKDIR" "$LOG_DIR" >&2
+  exit 1
+fi
+
+RESOLVED_BASE=""
+HAS_HEAD=0
+if git -C "$WORKDIR" rev-parse --verify HEAD >/dev/null 2>&1; then
+  HAS_HEAD=1
+fi
+if [ -n "$BASE_REF" ]; then
+  if ! git -C "$WORKDIR" rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
+    printf 'Error: --base-ref cannot be resolved in %s: %s\n' "$WORKDIR" "$BASE_REF" >&2
+    exit 1
+  fi
+  RESOLVED_BASE="$BASE_REF"
+elif [ "$HAS_HEAD" -eq 1 ]; then
+  RESOLVED_BASE="HEAD"
+fi
+
+TMP_DIR=""
+SANDBOX_WORK=""
+INSPECT_DIR="$WORKDIR"
+TARGET_MS_FILE=""
+ALLOW_FILE=""
+ALLOW_META_FILE=""
+FORBID_FILE=""
+CHANGED_FILE=""
+UNTRACKED_FILE=""
+DIFF_STAT_FILE=""
+DIFF_RAW_FILE=""
+PRE_SNAP_FILE=""
+POST_SNAP_FILE=""
+ORIG_PRE_SNAP_FILE=""
+ORIG_POST_SNAP_FILE=""
+SYMLINK_ESCAPES_FILE=""
+RED_FLAGS_FILE=""
+HARD_BLOCKS_FILE=""
+CONSTRAINTS_IDX_FILE=""
+CONSTRAINTS_MATCH_NR_FILE=""
+MATCHED_CONSTRAINTS_FILE=""
+TOUCHED_FILES_FILE=""
+RP_TMP=""
+OUT_TMP=""
+
+cleanup() {
+  rm -f \
+    "${TARGET_MS_FILE:-}" \
+    "${ALLOW_FILE:-}" \
+    "${ALLOW_META_FILE:-}" \
+    "${FORBID_FILE:-}" \
+    "${CHANGED_FILE:-}" \
+    "${UNTRACKED_FILE:-}" \
+    "${DIFF_STAT_FILE:-}" \
+    "${DIFF_RAW_FILE:-}" \
+    "${PRE_SNAP_FILE:-}" \
+    "${POST_SNAP_FILE:-}" \
+    "${ORIG_PRE_SNAP_FILE:-}" \
+    "${ORIG_POST_SNAP_FILE:-}" \
+    "${SYMLINK_ESCAPES_FILE:-}" \
+    "${RED_FLAGS_FILE:-}" \
+    "${HARD_BLOCKS_FILE:-}" \
+    "${CONSTRAINTS_IDX_FILE:-}" \
+    "${CONSTRAINTS_MATCH_NR_FILE:-}" \
+    "${MATCHED_CONSTRAINTS_FILE:-}" \
+    "${TOUCHED_FILES_FILE:-}" \
+    "${RP_TMP:-}" \
+    "${OUT_TMP:-}"
+  if [ -n "${TMP_DIR:-}" ] && [ -d "${TMP_DIR:-}" ]; then
+    rm -rf "$TMP_DIR"
+  fi
+}
+trap cleanup EXIT
+
+TARGET_MS_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-ms.XXXXXX") || exit 1
+ALLOW_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-allow.XXXXXX") || exit 1
+ALLOW_META_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-allowmeta.XXXXXX") || exit 1
+FORBID_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-forbid.XXXXXX") || exit 1
+CHANGED_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-chg.XXXXXX") || exit 1
+UNTRACKED_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-unt.XXXXXX") || exit 1
+DIFF_STAT_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-stat.XXXXXX") || exit 1
+DIFF_RAW_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-diff.XXXXXX") || exit 1
+PRE_SNAP_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-presnap.XXXXXX") || exit 1
+POST_SNAP_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-postsnap.XXXXXX") || exit 1
+ORIG_PRE_SNAP_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-origpre.XXXXXX") || exit 1
+ORIG_POST_SNAP_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-origpost.XXXXXX") || exit 1
+SYMLINK_ESCAPES_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-symesc.XXXXXX") || exit 1
+RED_FLAGS_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-rf.XXXXXX") || exit 1
+HARD_BLOCKS_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-hb.XXXXXX") || exit 1
+CONSTRAINTS_IDX_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-cidx.XXXXXX") || exit 1
+CONSTRAINTS_MATCH_NR_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-cnr.XXXXXX") || exit 1
+MATCHED_CONSTRAINTS_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-cmatched.XXXXXX") || exit 1
+TOUCHED_FILES_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-touched.XXXXXX") || exit 1
+RP_TMP=$(mktemp "${TMPDIR:-/tmp}/preaudit-rp.XXXXXX") || exit 1
+
+# Extract exact target milestone section
+rc=0
+awk -v target="$MILESTONE" '
+  function is_target_milestone(line, t,    prefix, rest) {
+    prefix = "### " t
+    if (substr(line, 1, length(prefix)) != prefix) return 0
+    rest = substr(line, length(prefix) + 1)
+    return (rest ~ /^[[:space:]]*:/)
+  }
+  {
+    sub(/\r$/, "")
+    if (is_target_milestone($0, target)) {
+      found = 1
+      in_m = 1
+      print $0
+      next
+    }
+    if (in_m) {
+      if ($0 ~ /^## / || $0 ~ /^### /) {
+        exit
+      }
+      print $0
+    }
+  }
+  END {
+    if (!found) exit 2
+  }
+' "$MILESTONES" > "$TARGET_MS_FILE" || rc=$?
+
+if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -eq 2 ]; then
+    printf 'Error: milestone %s not found in %s\n' "$MILESTONE" "$MILESTONES" >&2
+  else
+    printf 'Error: failed to parse milestones file %s\n' "$MILESTONES" >&2
+  fi
+  exit 1
+fi
+
+extract_boundary_patterns() {
+  local field_name="$1"
+  local out_file="$2"
+  local meta_file="${3:-}"
+  awk -v fname="$field_name" -v meta_file="$meta_file" '
+    BEGIN {
+      declared = 0
+      explicit_none = 0
+      in_field = 0
+    }
+    function is_none_token(tok,    lt) {
+      lt = tolower(tok)
+      return (lt == "" || lt == "-" || lt == "無" || lt == "無。" || lt == "(無)" || lt == "（無）" || lt == "none" || lt == "n/a")
+    }
+    function emit_tokens(raw,    i, n, arr, tok) {
+      gsub(/`/, "", raw)
+      gsub(/、/, " ", raw)
+      gsub(/[,;]/, " ", raw)
+      n = split(raw, arr, /[[:space:]]+/)
+      for (i = 1; i <= n; i++) {
+        tok = arr[i]
+        sub(/^[[:space:]]+/, "", tok)
+        sub(/[[:space:]]+$/, "", tok)
+        sub(/^\.\//, "", tok)
+        if (tok == "" || tok == "-" || tok == "*" || tok == "。") continue
+        if (is_none_token(tok)) {
+          explicit_none = 1
+          continue
+        }
+        if (!seen[tok]++) {
+          print tok
+        }
+      }
+    }
+    {
+      sub(/\r$/, "")
+      if ($0 ~ ("^[[:space:]]*-[[:space:]]*\\*\\*" fname "\\*\\*(：|:)")) {
+        declared = 1
+        in_field = 1
+        line = $0
+        sub(("^[[:space:]]*-[[:space:]]*\\*\\*" fname "\\*\\*(：|:)[[:space:]]*"), "", line)
+        emit_tokens(line)
+        next
+      }
+      if (in_field) {
+        if ($0 ~ /^[[:space:]]*-[[:space:]]*\*\*[^*]+\*\*(：|:)/ || $0 ~ /^##/) {
+          in_field = 0
+          next
+        }
+        if ($0 ~ /^[[:space:]]*$/) {
+          in_field = 0
+          next
+        }
+        line = $0
+        sub(/^[[:space:]]*([-*]|[0-9]+\.)[[:space:]]+/, "", line)
+        emit_tokens(line)
+      }
+    }
+    END {
+      if (meta_file != "") {
+        printf "%d %d\n", declared, explicit_none > meta_file
+      }
+    }
+  ' "$TARGET_MS_FILE" > "$out_file"
+}
+
+extract_boundary_patterns "允許修改檔案" "$ALLOW_FILE" "$ALLOW_META_FILE"
+extract_boundary_patterns "禁止修改檔案" "$FORBID_FILE"
+
+ALLOW_DECLARED=0
+ALLOW_EXPLICIT_NONE=0
+if [ -s "$ALLOW_META_FILE" ]; then
+  read -r ALLOW_DECLARED ALLOW_EXPLICIT_NONE < "$ALLOW_META_FILE"
+fi
+
+if [ -s "$ALLOW_FILE" ]; then
+  ALLOW_MODE="list"
+elif [ "$ALLOW_DECLARED" -eq 1 ]; then
+  ALLOW_MODE="none"
+else
+  ALLOW_MODE="unset"
+fi
+
+# Snapshot pre-verify state in isolated sandbox, execute optional --verify-cmd, then re-inspect sandbox
+VERIFY_LOG=""
+VERIFY_RC=""
+VERIFY_LOG_LINES=0
+VERIFY_SKIPPED_SYMLINK=0
+VERIFY_SKIPPED_ISOLATION=0
+HARD_BLOCK=0
+if [ -n "$VERIFY_CMD" ]; then
+  TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/preaudit-sandbox.XXXXXX") || exit 1
+  SANDBOX_WORK="${TMP_DIR}/verify-sandbox"
+  mkdir -p "$SANDBOX_WORK"
+  SANDBOX_WORK=$(cd -P "$SANDBOX_WORK" && pwd)
+  create_verify_sandbox "$WORKDIR" "$SANDBOX_WORK"
+  INSPECT_DIR="$SANDBOX_WORK"
+
+  if ! check_sandbox_symlinks "$SANDBOX_WORK" "$WORKDIR" "$SYMLINK_ESCAPES_FILE"; then
+    VERIFY_SKIPPED_SYMLINK=1
+    HARD_BLOCK=1
+    while IFS= read -r esc_line || [ -n "$esc_line" ]; do
+      [ -z "$esc_line" ] && continue
+      printf -- '- [硬阻塞:驗收沙盒符號連結逃逸] %s（可能寫回原始工作樹或沙盒外，已拒絕執行 --verify-cmd）\n' "$esc_line" >> "$HARD_BLOCKS_FILE"
+    done < "$SYMLINK_ESCAPES_FILE"
+  else
+    sb_real=$(cd -P "$SANDBOX_WORK" && pwd)
+    sb_top=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$SANDBOX_WORK" rev-parse --show-toplevel 2>/dev/null || true)
+    if [ -n "$sb_top" ] && [ -d "$sb_top" ]; then
+      sb_top=$(cd -P "$sb_top" && pwd)
+    fi
+    sb_git=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$SANDBOX_WORK" rev-parse --absolute-git-dir 2>/dev/null || true)
+    if [ -n "$sb_git" ] && [ -d "$sb_git" ]; then
+      sb_git=$(cd -P "$sb_git" && pwd)
+    fi
+    if [ "$sb_top" != "$sb_real" ] || [ "$sb_git" != "${sb_real}/.git" ]; then
+      VERIFY_SKIPPED_ISOLATION=1
+      INSPECT_DIR="$WORKDIR"
+      HARD_BLOCK=1
+      printf -- '- [硬阻塞:驗收沙盒工作樹隔離失敗] 沙盒 Git 工作樹或 gitdir 未嚴格落於沙盒目錄內（已拒絕執行 --verify-cmd）\n' >> "$HARD_BLOCKS_FILE"
+    else
+      capture_worktree_snapshot "$SANDBOX_WORK" "$PRE_SNAP_FILE"
+      capture_worktree_snapshot "$WORKDIR" "$ORIG_PRE_SNAP_FILE"
+      mkdir -p "$LOG_DIR"
+      MS_LOWER=$(printf '%s' "$MILESTONE" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+      VERIFY_LOG="${LOG_DIR}/${MS_LOWER}-r${ROUND}-verify.log"
+      VERIFY_RC=0
+      (
+        unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+        cd "$SANDBOX_WORK" && /bin/bash -c "$VERIFY_CMD"
+      ) > "$VERIFY_LOG" 2>&1 || VERIFY_RC=$?
+      VERIFY_LOG_LINES=$(count_lines "$VERIFY_LOG")
+      capture_worktree_snapshot "$SANDBOX_WORK" "$POST_SNAP_FILE"
+      capture_worktree_snapshot "$WORKDIR" "$ORIG_POST_SNAP_FILE"
+    fi
+  fi
+fi
+
+# Collect tracked changed files, untracked files, diff stat, and raw diff from inspect dir
+if [ -n "$RESOLVED_BASE" ]; then
+  git -C "$INSPECT_DIR" -c core.quotePath=false diff --name-only "$RESOLVED_BASE" | awk 'NF && !seen[$0]++ { print }' > "$CHANGED_FILE"
+  git -C "$INSPECT_DIR" -c core.quotePath=false diff --stat --no-color "$RESOLVED_BASE" > "$DIFF_STAT_FILE"
+  git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --no-color --no-ext-diff "$RESOLVED_BASE" > "$DIFF_RAW_FILE"
+else
+  {
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached --name-only
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff --name-only
+  } | awk 'NF && !seen[$0]++ { print }' > "$CHANGED_FILE"
+  {
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached --stat --no-color
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff --stat --no-color
+  } > "$DIFF_STAT_FILE"
+  {
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached -U0 --no-color --no-ext-diff
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --no-color --no-ext-diff
+  } > "$DIFF_RAW_FILE"
+fi
+
+git -C "$INSPECT_DIR" -c core.quotePath=false ls-files --others --exclude-standard | awk 'NF && !seen[$0]++ { print }' > "$UNTRACKED_FILE"
+
+while IFS= read -r chg || [ -n "$chg" ]; do
+  [ -z "$chg" ] && continue
+  if path_matches_any "$chg" "$FORBID_FILE"; then
+    printf -- '- [硬阻塞:越界修改] `%s`（命中禁止修改檔案）\n' "$chg" >> "$HARD_BLOCKS_FILE"
+    HARD_BLOCK=1
+  elif [ "$ALLOW_MODE" = "none" ]; then
+    printf -- '- [硬阻塞:越界修改] `%s`（允許修改檔案為空／無，禁止修改任何檔案）\n' "$chg" >> "$HARD_BLOCKS_FILE"
+    HARD_BLOCK=1
+  elif [ "$ALLOW_MODE" = "list" ] && ! path_matches_any "$chg" "$ALLOW_FILE"; then
+    printf -- '- [硬阻塞:越界修改] `%s`（超出允許修改檔案範圍）\n' "$chg" >> "$HARD_BLOCKS_FILE"
+    HARD_BLOCK=1
+  fi
+done < "$CHANGED_FILE"
+
+while IFS= read -r unt || [ -n "$unt" ]; do
+  [ -z "$unt" ] && continue
+  if path_matches_any "$unt" "$FORBID_FILE"; then
+    printf -- '- [硬阻塞:未追蹤殘留檔] `%s`（命中禁止修改檔案）\n' "$unt" >> "$HARD_BLOCKS_FILE"
+    HARD_BLOCK=1
+  elif [ "$ALLOW_MODE" = "none" ]; then
+    printf -- '- [硬阻塞:未追蹤殘留檔] `%s`（允許修改檔案為空／無，禁止新增任何檔案）\n' "$unt" >> "$HARD_BLOCKS_FILE"
+    HARD_BLOCK=1
+  elif ! path_matches_any "$unt" "$ALLOW_FILE"; then
+    printf -- '- [硬阻塞:未追蹤殘留檔] `%s`（不在允許修改檔案範圍內）\n' "$unt" >> "$HARD_BLOCKS_FILE"
+    HARD_BLOCK=1
+  fi
+done < "$UNTRACKED_FILE"
+
+if [ -n "$VERIFY_CMD" ] && [ "$VERIFY_SKIPPED_SYMLINK" -eq 0 ] && [ "$VERIFY_SKIPPED_ISOLATION" -eq 0 ]; then
+  if [ "$VERIFY_RC" -ne 0 ]; then
+    printf -- '- [硬阻塞:驗收指令失敗] `%s` exit %s（完整 log：%s）\n' "$VERIFY_CMD" "$VERIFY_RC" "$VERIFY_LOG" >> "$HARD_BLOCKS_FILE"
+    HARD_BLOCK=1
+  fi
+  if ! cmp -s "$ORIG_PRE_SNAP_FILE" "$ORIG_POST_SNAP_FILE"; then
+    printf -- '- [硬阻塞:驗收指令污染工作樹] `%s` 執行期間原始工作樹狀態或檔案內容出現異動\n' "$VERIFY_CMD" >> "$HARD_BLOCKS_FILE"
+    HARD_BLOCK=1
+  elif ! cmp -s "$PRE_SNAP_FILE" "$POST_SNAP_FILE"; then
+    printf -- '- [硬阻塞:驗收指令污染工作樹] `%s` 執行期間改動了工作樹狀態或檔案內容（已於隔離快照攔截，原始工作樹未受影響）\n' "$VERIFY_CMD" >> "$HARD_BLOCKS_FILE"
+    HARD_BLOCK=1
+  fi
+fi
+
+# Collect mechanical red flags (advisory only; do NOT trigger exit 2)
+STASH_LIST=$(git -C "$WORKDIR" stash list 2>/dev/null || true)
+if [ -n "$STASH_LIST" ]; then
+  STASH_COUNT=$(printf '%s\n' "$STASH_LIST" | awk 'NF { c++ } END { print c + 0 }')
+  printf -- '- [紅旗:git-stash] 工作樹存在 %s 筆 git stash 紀錄（請確認未混入非目標狀態）\n' "$STASH_COUNT" >> "$RED_FLAGS_FILE"
+fi
+
+if [ -s "$DIFF_RAW_FILE" ]; then
+  awk '
+    {
+      sub(/\r$/, "")
+      if ($0 ~ /^diff --git /) {
+        cur_file = ""
+        in_hunk = 0
+        next
+      }
+      if ($0 ~ /^\+\+\+ b\//) {
+        cur_file = substr($0, 7)
+        next
+      }
+      if ($0 ~ /^\+\+\+ \/dev\/null/) {
+        cur_file = ""
+        next
+      }
+      if ($0 ~ /^@@ /) {
+        h = $0
+        sub(/^@@ [^+]+\+/, "", h)
+        sub(/[^0-9].*$/, "", h)
+        line_no = h + 0
+        in_hunk = 1
+        next
+      }
+      if (in_hunk && cur_file != "") {
+        if (substr($0, 1, 1) == "+" && substr($0, 1, 3) != "+++") {
+          content = substr($0, 2)
+          lc = tolower(content)
+          if (content ~ /(TODO|FIXME|NotImplementedError|xit\(|pytest\.mark\.skip|t\.Skip)/ || index(lc, "not implemented") > 0) {
+            snippet = content
+            gsub(/^[[:space:]]+/, "", snippet)
+            gsub(/`/, "'"'"'", snippet)
+            if (length(snippet) > 120) {
+              snippet = substr(snippet, 1, 117) "..."
+            }
+            printf "- [紅旗:新增行關鍵字] %s:%d -> `%s`\n", cur_file, line_no, snippet
+          }
+          line_no++
+        }
+      }
+    }
+  ' "$DIFF_RAW_FILE" >> "$RED_FLAGS_FILE"
+fi
+
+path_matches_one() {
+  local p="$1"
+  local pat="$2"
+  p="${p#./}"
+  pat="${pat#./}"
+  if [ "$p" = "$pat" ]; then
+    return 0
+  fi
+  case "$pat" in
+    */)
+      case "$p" in
+        "${pat}"*) return 0 ;;
+      esac
+      ;;
+    *\**|*\?*|*\[*)
+      # shellcheck disable=SC2254
+      case "$p" in
+        $pat) return 0 ;;
+      esac
+      ;;
+  esac
+  return 1
+}
+
+if [ -n "$CONSTRAINTS" ]; then
+  cat "$CHANGED_FILE" "$UNTRACKED_FILE" | awk 'NF && !seen[$0]++ { print }' > "$TOUCHED_FILES_FILE"
+  awk '{
+    sub(/\r$/, "")
+    raw = $0
+    if (match(raw, /\([[:space:]]*[Pp][Aa][Tt][Hh][Ss][[:space:]]*:[[:space:]]*[^)]*\)/)) {
+      inside = substr(raw, RSTART + 1, RLENGTH - 2)
+      sub(/^[[:space:]]*[Pp][Aa][Tt][Hh][Ss][[:space:]]*:[[:space:]]*/, "", inside)
+      gsub(/`/, "", inside)
+      gsub(/、/, " ", inside)
+      gsub(/[,;]/, " ", inside)
+      n = split(inside, arr, /[[:space:]]+/)
+      for (i = 1; i <= n; i++) {
+        t = arr[i]
+        sub(/^\.\//, "", t)
+        if (t != "") {
+          printf "%d %s\n", NR, t
+        }
+      }
+    }
+  }' "$CONSTRAINTS" > "$CONSTRAINTS_IDX_FILE"
+
+  : > "$CONSTRAINTS_MATCH_NR_FILE"
+  while IFS=' ' read -r nr c_pat || [ -n "$nr" ]; do
+    [ -z "$nr" ] && continue
+    [ -z "$c_pat" ] && continue
+    if [ "$c_pat" = "*" ]; then
+      printf '%s\n' "$nr" >> "$CONSTRAINTS_MATCH_NR_FILE"
+      continue
+    fi
+    if [ -s "$TOUCHED_FILES_FILE" ]; then
+      while IFS= read -r t_path || [ -n "$t_path" ]; do
+        [ -z "$t_path" ] && continue
+        if path_matches_one "$t_path" "$c_pat" || path_matches_one "$c_pat" "$t_path"; then
+          printf '%s\n' "$nr" >> "$CONSTRAINTS_MATCH_NR_FILE"
+          break
+        fi
+      done < "$TOUCHED_FILES_FILE"
+    fi
+  done < "$CONSTRAINTS_IDX_FILE"
+
+  if [ -s "$CONSTRAINTS_MATCH_NR_FILE" ]; then
+    awk '
+      NR == FNR { keep[$1] = 1; next }
+      { sub(/\r$/, ""); if (FNR in keep) print $0 }
+    ' "$CONSTRAINTS_MATCH_NR_FILE" "$CONSTRAINTS" > "$MATCHED_CONSTRAINTS_FILE"
+  else
+    : > "$MATCHED_CONSTRAINTS_FILE"
+  fi
+fi
+
+format_pattern_list() {
+  local pf="$1"
+  if [ ! -s "$pf" ]; then
+    printf '（無限制／未指定）'
+    return 0
+  fi
+  awk 'BEGIN { first = 1 } NF { if (!first) printf ", "; printf "`%s`", $0; first = 0 }' "$pf"
+}
+
+MS_LINES=$(count_lines "$MILESTONES")
+if [ "$ALLOW_MODE" = "none" ]; then
+  if [ "$ALLOW_EXPLICIT_NONE" -eq 1 ]; then
+    ALLOW_DESC="（明確為無／禁止修改任何檔案）"
+  else
+    ALLOW_DESC="（空白清單／禁止修改任何檔案）"
+  fi
+else
+  ALLOW_DESC=$(format_pattern_list "$ALLOW_FILE")
+fi
+FORBID_DESC=$(format_pattern_list "$FORBID_FILE")
+
+{
+  printf '# Review Pack: %s (Round %s)\n\n' "$MILESTONE" "$ROUND"
+  printf '## 審查範圍\n'
+  printf -- '- 目標里程碑：%s（第 %s 輪）\n' "$MILESTONE" "$ROUND"
+  printf -- '- 工作目錄：%s\n' "$WORKDIR"
+  printf -- '- 里程碑規劃：%s（%s 行）\n' "$MILESTONES" "$MS_LINES"
+  if [ -n "$REQUEST" ]; then
+    REQ_LINES=$(count_lines "$REQUEST")
+    printf -- '- 需求規格：%s（%s 行）\n' "$REQUEST" "$REQ_LINES"
+  fi
+  printf -- '- 允許修改檔案：%s\n' "$ALLOW_DESC"
+  printf -- '- 禁止修改檔案：%s\n\n' "$FORBID_DESC"
+
+  printf '## 純事實清單\n'
+  printf '### 變更檔案與行數\n'
+  if [ -s "$CHANGED_FILE" ] || [ -s "$UNTRACKED_FILE" ]; then
+    while IFS= read -r f || [ -n "$f" ]; do
+      [ -z "$f" ] && continue
+      if [ -f "${INSPECT_DIR}/${f}" ]; then
+        flines=$(count_lines "${INSPECT_DIR}/${f}")
+        printf -- '- [tracked] `%s`（%s 行）\n' "$f" "$flines"
+      else
+        printf -- '- [tracked-deleted] `%s`\n' "$f"
+      fi
+    done < "$CHANGED_FILE"
+    while IFS= read -r u || [ -n "$u" ]; do
+      [ -z "$u" ] && continue
+      if [ -f "${INSPECT_DIR}/${u}" ]; then
+        ulines=$(count_lines "${INSPECT_DIR}/${u}")
+        printf -- '- [untracked] `%s`（%s 行）\n' "$u" "$ulines"
+      else
+        printf -- '- [untracked] `%s`\n' "$u"
+      fi
+    done < "$UNTRACKED_FILE"
+  else
+    printf -- '- 無工作樹變更\n'
+  fi
+
+  printf '\n### Git Diff Stat\n'
+  if [ -s "$DIFF_STAT_FILE" ]; then
+    printf '```text\n'
+    cat "$DIFF_STAT_FILE"
+    printf '```\n'
+  else
+    printf -- '- （無 tracked diff）\n'
+  fi
+
+  printf '\n### 自動化驗收結果\n'
+  if [ -n "$VERIFY_CMD" ]; then
+    if [ "$VERIFY_SKIPPED_SYMLINK" -eq 1 ]; then
+      printf -- '- 驗收指令：`%s` -> 已跳過（驗收沙盒偵測到逃逸符號連結，已拒絕執行）\n' "$VERIFY_CMD"
+    elif [ "$VERIFY_SKIPPED_ISOLATION" -eq 1 ]; then
+      printf -- '- 驗收指令：`%s` -> 已跳過（驗收沙盒工作樹或 gitdir 未嚴格落於沙盒目錄內，已拒絕執行）\n' "$VERIFY_CMD"
+    else
+      printf -- '- 驗收指令：`%s` -> exit %s\n' "$VERIFY_CMD" "$VERIFY_RC"
+      printf -- '- 完整 log：%s（%s 行）\n' "$VERIFY_LOG" "$VERIFY_LOG_LINES"
+      if [ "$MAX_LOG_LINES" -gt 0 ] && [ -s "$VERIFY_LOG" ]; then
+        printf -- '- 最後 %s 行摘要：\n' "$MAX_LOG_LINES"
+        printf '```text\n'
+        tail -n "$MAX_LOG_LINES" "$VERIFY_LOG"
+        printf '```\n'
+      fi
+    fi
+  else
+    printf -- '- 未提供 `--verify-cmd`\n'
+  fi
+
+  printf '\n### 硬阻塞判定\n'
+  if [ -s "$HARD_BLOCKS_FILE" ]; then
+    cat "$HARD_BLOCKS_FILE"
+  else
+    printf -- '- 無硬阻塞\n'
+  fi
+
+  printf '\n## 機械檢查紅旗\n'
+  if [ -s "$RED_FLAGS_FILE" ]; then
+    cat "$RED_FLAGS_FILE"
+  else
+    printf -- '- 無紅旗\n'
+  fi
+
+  if [ -n "$CONSTRAINTS" ]; then
+    printf '\n## 命中約束清單\n'
+    if [ -s "$MATCHED_CONSTRAINTS_FILE" ]; then
+      cat "$MATCHED_CONSTRAINTS_FILE"
+    else
+      printf -- '- （無命中約束）\n'
+    fi
+  fi
+
+  printf '\n<<<審查包結束>>>\n'
+} > "$RP_TMP"
+
+mkdir -p "$OUT_DIR"
+OUT_TMP=$(mktemp "${OUT_DIR}/.$(basename "$OUTPUT").tmp.XXXXXX") || exit 1
+cat "$RP_TMP" > "$OUT_TMP"
+mv "$OUT_TMP" "$OUTPUT"
+OUT_TMP=""
+
+if [ "$HARD_BLOCK" -ne 0 ]; then
+  printf 'Pre-audit blocked (exit 2): %s\n' "$OUTPUT" >&2
+  exit 2
+fi
+
+printf 'Pre-audit passed (exit 0): %s\n' "$OUTPUT"
+exit 0

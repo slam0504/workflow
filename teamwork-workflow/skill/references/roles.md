@@ -1,6 +1,6 @@
 # Teamwork 角色 Prompt 模板與呼叫規範（宿主中立）
 
-派發各角色時，依下列模板組裝自包含 prompt（所有佔位符 `<...>` 必須替換為實際值）。中立模型等級（`high` / `default` / `fast` / `lite`）依 [runtime-adapters.md](./runtime-adapters.md) 對應至目前宿主。
+派發各角色時，依下列模板組裝自包含 prompt（所有佔位符 `<...>` 必須替換為實際值）。中立模型等級（`high` / `default` / `fast` / `lite`）依 [runtime-adapters.md](./runtime-adapters.md) 對應至目前宿主；知識庫與本機記憶（`constraints.md` 單點快取與 `--constraints` 過濾）完整規則見 [memory-rag.md](./memory-rag.md)，交接檔骨架可用 `scripts/scaffold-artifact.sh` 生成。
 
 ---
 
@@ -31,7 +31,7 @@
 輸出路徑：<run-dir>/context-map.md
 
 任務：
-1. （可選知識庫）若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），先呼叫 `tw_adapter.py explorer`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），盤點相關規範與裁示。
+1. （可選知識庫）若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），先呼叫 `tw_adapter.py explorer`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），將生效裁示單點萃取至 `<run-dir>/constraints.md`（詳見 memory-rag.md）。
 2. 閱讀 request.md，盤點目標專案與需求相關的目錄結構、關鍵模組、共用介面／型別、既有測試與驗證指令。
 3. 指出可能衝突的共用檔案（如設定檔、入口檔、schema）與高風險相依。
 4. 依 artifacts.md 的 context-map.md 格式整理結果寫入 <run-dir>/context-map.md（啟用知識庫時補上 `## 相關知識庫約束`）。
@@ -75,12 +75,12 @@ Run 目錄：<run-dir>
 - <run-dir>/handover.md（若為接班輪次，優先閱讀）
 
 職責：
-1. 依 milestones.md 依序或平行派發 Builder（預設等級 fast；多 slice 寫檔必做 worktree 隔離），派工時顯式附上必讀檔案路徑、總行數與驗收指令。
-2. 每完成一個里程碑，整合結果、產出/更新 <run-dir>/review-pack.md（結尾含 <<<審查包結束>>>），並呼叫 scripts/invoke-auditor.sh 執行 Milestone Audit（若回傳 exit 5 host-subtask 則由 Host 開全新獨立唯讀子任務並補跑 check-artifacts.sh audit）。
-   - 若屬白名單純文件／微改動（純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；排除程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；禁以改動行數少跳審），可寫出 <run-dir>/audit-m<N>-skip.md 並通過 check-artifacts.sh skip 檢核，將 progress.md 標為 skipped-audit。Final Success Audit 不可免除。
+1. 依 milestones.md 依序或平行派發 Builder（預設等級 fast；多 slice 寫檔必做 worktree 隔離；里程碑數 <= 2 且無平行軌時由 Sentinel 兼任編排，不另開獨立 Orchestrator）。派工前先執行 scripts/slice-milestone.sh（啟用約束快取時加 --constraints <run-dir>/constraints.md）切出 <run-dir>/slice-m<N>.md，顯式附上路徑與總行數。
+2. 每完成一個里程碑，先執行 scripts/pre-audit.sh（若 Builder 已 commit 變更須傳入 --base-ref <milestone-base-sha>，否則預設僅比對 HEAD 未提交變動；啟用約束快取時加 --constraints <run-dir>/constraints.md）產出 <run-dir>/review-pack.md（結尾含 <<<審查包結束>>>；exit 2 直接退回 Builder 不送審）；若僅 1 個非 skip 里程碑則直接送 scripts/invoke-auditor.sh --mode final（附 --slice 與 --review-pack），否則執行 Milestone Audit（附 --slice、--review-pack，僅修正輪次 R >= 2 且已有前輪報告時帶入 --prev-audit；遇 exit 5 host-subtask 則由 Host 開全新獨立唯讀子任務並補跑 check-artifacts.sh audit）。
+   - 若屬白名單純文件／微改動（純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；排除程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；禁以改動行數少跳過程式碼審查），可用 scripts/scaffold-artifact.sh --type skip 產生 <run-dir>/audit-m<N>-skip.md 並通過 check-artifacts.sh skip 檢核，將 progress.md 標為 skipped-audit。Final Success Audit 不可免除。
 3. 審計結論為「需修正」時，先對照檔案與命令實測對抗查證（預設批評也可能是錯的，不表決），確認後開新 Builder 附上審計報告路徑修正；同一里程碑連續 2 輪未過時，自動升級 Builder 等級（fast -> default -> high）；第 3 輪仍未過且無第一層硬阻塞時，呈報使用者決定是否進入單次確認輪 --confirm-round（3C）。
 4. 每次狀態變化都更新 <run-dir>/progress.md（含 Updated-At 時間戳）。
-5. 滿足 Self-Succession 條件（每完成 2 個里程碑、累計派發 >6 次子任務、或單一里程碑 >3 輪修正）時，寫完 handover.md 並通過 check-artifacts.sh 檢核，立即請求接班並結束。
+5. 滿足 Self-Succession 條件（每完成 2 個里程碑、累計派發 >6 次子任務、或單一里程碑 >3 輪修正）時，以 scripts/scaffold-artifact.sh --type handover 生成並補齊 handover.md 且通過 check-artifacts.sh 檢核，立即請求接班並結束。
 
 限制：
 - 不親自投入大型實作；不略過白名單外之獨立審計；遇調度／CLI 失敗（exit 2/3/4）或規格矛盾立即上報。
@@ -111,7 +111,7 @@ Run 目錄：<run-dir>
 
 ## 5. Auditor（獨立唯讀程序或 `host-subtask` 隔離）
 
-由 `scripts/invoke-auditor.sh` 封裝呼叫（依 `roles.conf` 解析 `role.auditor` 並經 `lib/wf-dispatch.sh` 強制唯讀與反續接護欄；即使與 Host 同為單一 Agent 亦禁止同對話自我審查；若回傳 exit 5 `host-subtask` 則由 Host 開全新獨立唯讀子任務後補跑 `check-artifacts.sh audit`），分為 `milestone`（支援 `--confirm-round` 單次確認輪 `3C`）與 `final` 兩種模式，並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目、讀檔舉證（`<檔案路徑>:<行號>` 或實測輸出）、對抗查證與雙層阻塞判定。
+由 `scripts/invoke-auditor.sh` 封裝呼叫（依 `roles.conf` 解析 `role.auditor` 並經 `lib/wf-dispatch.sh` 強制獨立唯讀與反續接護欄；即使與 Host 同為單一 Agent 亦禁止同對話自我審查；若回傳 exit 5 `host-subtask` 則由 Host 開全新獨立唯讀子任務後補跑 `check-artifacts.sh audit`），支援 `--slice`、`--review-pack`、`--prev-audit`、`--inline-budget`，分為 `milestone`（支援 `--confirm-round` 單次確認輪 `3C`）與 `final` 兩種模式（單一非 skip 里程碑合併直接跑 `--mode final`），並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目、讀檔舉證（`<檔案路徑>:<行號>` 或實測輸出）、對抗查證與雙層阻塞判定。
 
 - **可選知識庫查核**：若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），審計前先呼叫 `tw_adapter.py auditor`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），依 [audit-checklist.md](./audit-checklist.md) 反查 diff 觸及之 `approved` 裁示與 `SOURCE_HASH_MISMATCH`。
 
@@ -123,5 +123,19 @@ Run 目錄：<run-dir>
 
 ## 6. Sentinel（宿主主 session 總控與結案，等級：`default`）
 
-負責 Phase 1 需求訪談、Phase 2 巡檢與接班切換，以及 Final Success Audit 後的最終結案：
+負責 Phase 1 需求訪談、Phase 2 巡檢與接班切換，以及 Final Success Audit 後的最終結案（里程碑數 <= 2 且無平行軌時亦直接兼任編排，不另派獨立 Orchestrator）：
 - **可選知識庫前置與結案核對**：若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），於訪談／派工前與結案前先呼叫 `tw_adapter.py sentinel`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），確認生效約束與結案狀態一致。
+
+---
+
+## 7. 啟用本機記憶層（`WORKFLOW_AC_ROOT`）時
+
+啟用 `WORKFLOW_AC_ROOT` 與 `WORKFLOW_AC_PYTHON`（或 `roles.conf` 之 `ac_root` / `ac_python`）時，與 `WORKFLOW_RAG_DB` 並存且**全程嚴格唯讀**（格式、引用 `[ac:SRC_ID/REL_PATH]`、雜湊與單點快取 `constraints.md` 詳見 [memory-rag.md](./memory-rag.md)）：
+
+- **唯讀介面**：CLI `PYTHONPATH=<WORKFLOW_AC_ROOT>/src <WORKFLOW_AC_PYTHON> -B -m agent_context.cli workflow <role>`；MCP `search_context` / `get_context`。嚴禁寫回或呼叫 `rebuild`、`reconcile`、`index`、`worker`。
+- **五角色職責**：
+  - **Explorer**：`agent_context.cli workflow explorer --text <關鍵字>`（或 `search_context` / `get_context`），記錄 `## 本機記憶脈絡` 與 `[ac:SRC_ID/REL_PATH]`。
+  - **Planner**：`agent_context.cli workflow planner --text <主題>`，將 `constraints` 與 `excluded` 納入規劃與 `constraints.md`。
+  - **Builder**：實作前優先閱讀 `slice-m<N>.md` 命中約束，必要時以 `agent_context.cli workflow builder --doc SRC_ID/REL_PATH`（或 `get_context`）核對 `[ac:SRC_ID/REL_PATH]`。
+  - **Auditor**：`agent_context.cli workflow auditor --report <report-file>`（或 `get_context`）搭配 `review-pack.md` 命中約束清單，依 [audit-checklist.md](./audit-checklist.md) 驗證引用與 `context-map.md`。
+  - **Sentinel**：僅用 `search_context` / `get_context` 唯讀查閱；`agent_context.cli workflow sentinel` 固定回傳 exit `64`。

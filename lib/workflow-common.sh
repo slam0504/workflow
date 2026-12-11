@@ -371,12 +371,48 @@ _wf_rag_path_is_valid() {
   return 0
 }
 
+_wf_ac_path_is_valid() {
+  local key="$1"
+  local val="$2"
+  local sq="'"
+
+  if [ -z "$val" ]; then
+    return 0
+  fi
+
+  case "$val" in
+    -*)
+      printf 'Error: %s must not start with "-" (got "%s")\n' "$key" "$val" >&2
+      return 2
+      ;;
+  esac
+
+  _wf_rag_path_is_valid "$key" "$val" || return 2
+
+  case "$val" in
+    *"$sq"*)
+      printf 'Error: %s contains disallowed character (single quote)\n' "$key" >&2
+      return 2
+      ;;
+  esac
+
+  case "$val" in
+    *rebuild*|*reconcile*|*index*|*worker*)
+      printf 'Error: %s contains forbidden keyword (rebuild/reconcile/index/worker)\n' "$key" >&2
+      return 2
+      ;;
+  esac
+
+  return 0
+}
+
 wf_cfg_validate() {
   local file="${1:-}"
   local line k v
   local version="" repo_root="" agents_csv=""
   local role_host="" role_planner="" role_auditor="" role_reviewer=""
   local rag_harness_root="" rag_db_path=""
+  local ac_root="" ac_python="" ac_config_dir="" ac_local_config=""
   local has_reviewer=0
   local agent_id
 
@@ -420,6 +456,10 @@ wf_cfg_validate() {
       skills) ;;
       rag_harness_root) rag_harness_root="$v" ;;
       rag_db_path) rag_db_path="$v" ;;
+      ac_root) ac_root="$v" ;;
+      ac_python) ac_python="$v" ;;
+      ac_config_dir) ac_config_dir="$v" ;;
+      ac_local_config) ac_local_config="$v" ;;
       *) ;;
     esac
   done < "$file"
@@ -509,10 +549,38 @@ wf_cfg_validate() {
     _wf_rag_path_is_valid "rag_db_path" "$rag_db_path" || return 2
   fi
 
+  if [ -n "$ac_root" ]; then
+    _wf_ac_path_is_valid "ac_root" "$ac_root" || return 2
+  fi
+
+  if [ -n "$ac_python" ]; then
+    if [ -z "$ac_root" ]; then
+      printf 'Error: ac_python requires ac_root to be set\n' >&2
+      return 2
+    fi
+    _wf_ac_path_is_valid "ac_python" "$ac_python" || return 2
+  fi
+
+  if [ -n "$ac_config_dir" ]; then
+    if [ -z "$ac_root" ]; then
+      printf 'Error: ac_config_dir requires ac_root to be set\n' >&2
+      return 2
+    fi
+    _wf_ac_path_is_valid "ac_config_dir" "$ac_config_dir" || return 2
+  fi
+
+  if [ -n "$ac_local_config" ]; then
+    if [ -z "$ac_root" ]; then
+      printf 'Error: ac_local_config requires ac_root to be set\n' >&2
+      return 2
+    fi
+    _wf_ac_path_is_valid "ac_local_config" "$ac_local_config" || return 2
+  fi
+
   return 0
 }
 
-wf_cfg_write_rag() {
+wf_cfg_write_rag_ac() {
   local file="${1:-}"
   local repo_root="${2:-}"
   local agents_csv="${3:-}"
@@ -523,19 +591,23 @@ wf_cfg_write_rag() {
   local skills_csv="${8:-}"
   local rag_root="${9:-}"
   local rag_db="${10:-}"
+  local ac_root="${11:-}"
+  local ac_python="${12:-}"
+  local ac_config_dir="${13:-}"
+  local ac_local_config="${14:-}"
   local cfg_dir tmp_file val
 
-  if [ "$#" -ne 10 ]; then
-    printf 'Usage: wf_cfg_write_rag <file> <repo_root> <agents_csv> <host> <planner> <auditor> <reviewer> <skills_csv> <rag_root> <rag_db>\n' >&2
+  if [ "$#" -ne 14 ]; then
+    printf 'Usage: wf_cfg_write_rag_ac <file> <repo_root> <agents_csv> <host> <planner> <auditor> <reviewer> <skills_csv> <rag_root> <rag_db> <ac_root> <ac_python> <ac_config_dir> <ac_local_config>\n' >&2
     return 1
   fi
 
   if [ -z "$file" ] || [ -z "$repo_root" ] || [ -z "$agents_csv" ] || [ -z "$host" ] || [ -z "$planner" ] || [ -z "$auditor" ]; then
-    printf 'Error: wf_cfg_write_rag missing required non-empty argument\n' >&2
+    printf 'Error: wf_cfg_write_rag_ac missing required non-empty argument\n' >&2
     return 2
   fi
 
-  for val in "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db"; do
+  for val in "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config"; do
     if ! _wf_value_is_safe "$val"; then
       printf 'Error: unsafe character (newline, $, or backtick) in config value\n' >&2
       return 2
@@ -568,6 +640,18 @@ wf_cfg_write_rag() {
     if [ -n "$rag_db" ]; then
       printf 'rag_db_path=%s\n' "$rag_db"
     fi
+    if [ -n "$ac_root" ]; then
+      printf 'ac_root=%s\n' "$ac_root"
+    fi
+    if [ -n "$ac_python" ]; then
+      printf 'ac_python=%s\n' "$ac_python"
+    fi
+    if [ -n "$ac_config_dir" ]; then
+      printf 'ac_config_dir=%s\n' "$ac_config_dir"
+    fi
+    if [ -n "$ac_local_config" ]; then
+      printf 'ac_local_config=%s\n' "$ac_local_config"
+    fi
   } > "$tmp_file"; then
     rm -f "$tmp_file"
     return 1
@@ -582,6 +666,15 @@ wf_cfg_write_rag() {
     rm -f "$tmp_file"
     return 1
   fi
+}
+
+wf_cfg_write_rag() {
+  if [ "$#" -ne 10 ]; then
+    printf 'Usage: wf_cfg_write_rag <file> <repo_root> <agents_csv> <host> <planner> <auditor> <reviewer> <skills_csv> <rag_root> <rag_db>\n' >&2
+    return 1
+  fi
+
+  wf_cfg_write_rag_ac "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$9" "${10}" "" "" "" ""
 }
 
 wf_cfg_write() {

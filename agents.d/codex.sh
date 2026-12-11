@@ -42,7 +42,22 @@ agent_codex_readonly_argv() {
 
 agent_codex_tier_model() {
   case "${1:-}" in
-    high|default|fast|lite) return 0 ;;
+    high)
+      if [ -n "${WORKFLOW_CODEX_TIER_HIGH:-}" ]; then
+        printf '%s\n' "$WORKFLOW_CODEX_TIER_HIGH"
+      fi
+      ;;
+    default) return 0 ;;
+    fast)
+      if [ -n "${WORKFLOW_CODEX_TIER_FAST:-}" ]; then
+        printf '%s\n' "$WORKFLOW_CODEX_TIER_FAST"
+      fi
+      ;;
+    lite)
+      if [ -n "${WORKFLOW_CODEX_TIER_LITE:-}" ]; then
+        printf '%s\n' "$WORKFLOW_CODEX_TIER_LITE"
+      fi
+      ;;
     *)
       printf 'Error: invalid tier "%s" for codex\n' "${1:-}" >&2
       return 1
@@ -68,4 +83,14 @@ agent_codex_mcp_config_relpath() {
 
 agent_codex_mcp_config_format() {
   printf '%s\n' "toml"
+}
+
+agent_codex_mcp_isolation_argv() {
+  local rag_active="${1:-0}"
+  local ac_active="${2:-0}"
+  local disable_iso="${3:-0}"
+  printf '%s\n' "--ephemeral"
+  if [ "$rag_active" -eq 0 ] && [ "$ac_active" -eq 0 ] && [ "$disable_iso" != "1" ]; then
+    printf '%s\n' "--ignore-user-config"
+  fi
 }

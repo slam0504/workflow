@@ -21,6 +21,10 @@ wf_locale_lookup_en() {
     install.usage.opt_with_rag) printf '%s' '  --with-rag <path>    Enable ai-harness RAG integration at <path>' ;;
     install.usage.opt_rag_db) printf '%s' '  --rag-db <path>      SQLite RAG database path (requires --with-rag)' ;;
     install.usage.opt_rag_repo_url) printf '%s' '  --rag-repo-url <url> Override ai-harness git repository URL for cloning' ;;
+    install.usage.opt_ac_root) printf '%s' '  --ac-root <path>     Enable agent-context local memory integration at <path>' ;;
+    install.usage.opt_ac_python) printf '%s' '  --ac-python <path>   Python >=3.13 interpreter for agent-context (requires --ac-root)' ;;
+    install.usage.opt_ac_config_dir) printf '%s' '  --ac-config-dir <path> Optional agent-context config directory (requires --ac-root)' ;;
+    install.usage.opt_ac_local_config) printf '%s' '  --ac-local-config <path> Optional agent-context local config file (requires --ac-root)' ;;
     install.usage.opt_help) printf '%s' '  -h, --help           Show this help message' ;;
 
     install.prompt.available_agents) printf '%s' 'Available AI agents:' ;;
@@ -48,6 +52,10 @@ wf_locale_lookup_en() {
     install.rag.harness_missing) printf '%s' 'Error: ai-harness files missing under %s (expected setup/rag-lib/rag_mcp.py and setup/rag-lib/teamwork/tw_adapter.py)' ;;
     install.rag.cli_fallback) printf '%s' '[INFO] RAG for %s uses CLI mode (no MCP config file written).' ;;
     install.rag.status_header) printf '%s' 'RAG integration:' ;;
+    install.ac.status_header) printf '%s' 'agent-context integration:' ;;
+    install.ac.empty_flag) printf '%s' 'Error: %s cannot be empty' ;;
+    install.ac.invalid_path) printf '%s' 'Error: invalid value for %s: %s' ;;
+    install.ac.missing_root) printf '%s' 'Error: --ac-python, --ac-config-dir, and --ac-local-config require --ac-root (or existing ac_root in roles.conf)' ;;
 
     install.conflict.rerun_hint) printf '%s' 'Hint: Re-run with --backup to rename conflicting files and continue: %s' ;;
 
@@ -115,6 +123,7 @@ wf_locale_lookup_en() {
     planner.usage.opt_request) printf '%s' '  --request <request.md>              Request specification file (required)' ;;
     planner.usage.opt_output) printf '%s' '  --output <milestones.md>            Output milestones file (required)' ;;
     planner.usage.opt_context) printf '%s' '  --context <context-map.md>          Optional codebase context map file' ;;
+    planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             Max inline prompt budget in bytes (default: 8192, 0 disables)' ;;
     planner.usage.opt_model) printf '%s' '  --model <model>                     Explicit model override' ;;
     planner.usage.opt_agent) printf '%s' '  --agent <id>                        Override configured planner agent ID' ;;
     planner.usage.opt_tier) printf '%s' '  --tier <tier>                       Relative reasoning tier' ;;
@@ -137,6 +146,10 @@ wf_locale_lookup_en() {
     auditor.usage.opt_confirm_round) printf '%s' '  --confirm-round                     Enable 3C confirmation-round scope' ;;
     auditor.usage.opt_confirm_scope) printf '%s' '  --confirm-scope <diff-range-or-file> Diff range or file for 3C confirm round' ;;
     auditor.usage.opt_checklist) printf '%s' '  --checklist <audit-checklist.md>    Override audit checklist path' ;;
+    auditor.usage.opt_slice) printf '%s' '  --slice <slice.md>                  Optional milestone slice file' ;;
+    auditor.usage.opt_review_pack) printf '%s' '  --review-pack <review-pack.md>      Optional factual review pack file' ;;
+    auditor.usage.opt_prev_audit) printf '%s' '  --prev-audit <audit.md>             Optional previous-round audit report' ;;
+    auditor.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             Max inline prompt budget in bytes (default: 8192, 0 disables)' ;;
     auditor.usage.opt_model) printf '%s' '  --model <model>                     Explicit model override' ;;
     auditor.usage.opt_agent) printf '%s' '  --agent <id>                        Override configured auditor agent ID' ;;
     auditor.usage.opt_tier) printf '%s' '  --tier <tier>                       Relative reasoning tier' ;;

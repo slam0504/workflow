@@ -1,6 +1,6 @@
 # Teamwork 結構化交接檔格式（Artifacts Schema）
 
-單次 Teamwork Run 的所有交接檔統一放在 `<run-dir>/`（由 `scripts/init-run.sh` 建立），確保跨 subagent、跨 AI Agent 宿主、跨角色（Planner / Auditor）與 Self-Succession 皆可無損接手。
+單次 Teamwork Run 的所有交接檔統一放在 `<run-dir>/`（由 `scripts/init-run.sh` 建立），確保跨 subagent、跨 AI Agent 宿主、跨角色（Planner / Auditor）與 Self-Succession 皆可無損接手。其中 `handover`、`review-pack`、`skip` 與 `constraints` 骨架可直接由 `scripts/scaffold-artifact.sh` 生成（免讀完整範本即可輸出合規結構）；知識庫與本機記憶快取規範詳見 [memory-rag.md](./memory-rag.md)。
 
 ---
 
@@ -49,6 +49,9 @@
 
 ## 相關知識庫約束
 - （可選，啟用 `WORKFLOW_RAG_DB` 時填寫；未啟用可省略）
+
+## 本機記憶脈絡
+- （可選，啟用 `WORKFLOW_AC_ROOT` 時記錄查詢摘要與 `[ac:SRC_ID/REL_PATH]` 來源；未啟用可省略）
 ```
 
 ---
@@ -113,27 +116,8 @@ Plan-Audit-Status: reviewed
 
 ## 5. `handover.md`（Self-Succession 交接檔）
 
-`check-artifacts.sh handover` 會驗證以下必備標題存在：
-
-```markdown
-# Handover: Generation <G> -> <G+1>
-
-## 已完成里程碑與證據
-- M1: 通過（`audit-m1-r1.md`，關鍵 commit / 產物：...）
-
-## 未完成里程碑
-- M2: ...
-
-## 當前工作樹與環境狀態
-- Git 分支 / worktree：...
-- 已知待清理暫存檔：...
-
-## 已知地雷與決策紀錄
-- ...
-
-## 下一步精確指令
-1. 啟動 M2 Builder（Tier: `fast`）...
-```
+可用 `scripts/scaffold-artifact.sh --type handover --gen <G> --output <run-dir>/handover.md` 生成骨架；`check-artifacts.sh handover` 驗證以下 5 個標題：
+- `## 已完成里程碑與證據`、`## 未完成里程碑`、`## 當前工作樹與環境狀態`、`## 已知地雷與決策紀錄`、`## 下一步精確指令`（頂部標題 `# Handover: Generation <G> -> <G+1>`）。
 
 ---
 
@@ -163,39 +147,16 @@ Plan-Audit-Status: reviewed
 
 ## 7. `review-pack.md`（純事實審查包，送審／預審前置摘要）
 
-用於規劃預審或里程碑送審前彙整可核對事實，`check-artifacts.sh review-pack` 會驗證必備標題與**最後非空行嚴格為 `<<<審查包結束>>>`**（防截斷哨兵）：
-
-```markdown
-# Review Pack: <topic / M<N>>
-
-## 審查範圍
-- 目標範圍與對應規格：`<run-dir>/request.md`、`<run-dir>/milestones.md`
-- 檔案清單與總行數：`<path>`（`<N>` 行，結尾哨兵：`...`）
-
-## 純事實清單
-- 變更檔案與關鍵符號：`...`
-- 已執行指令與原始結果：`<cmd>` -> exit `<code >`（摘要或 log 路徑）
-- 已知未驗證或待確認項：`...`
-
-<<<審查包結束>>>
-```
+里程碑送審由 `scripts/pre-audit.sh` 自動產出（加 `--constraints` 可附帶 `## 命中約束清單`）；規劃預審可用 `scripts/scaffold-artifact.sh --type review-pack --output <run-dir>/review-pack.md` 生成骨架。`check-artifacts.sh review-pack` 驗證 `## 審查範圍`、`## 純事實清單` 與最後非空行嚴格為 `<<<審查包結束>>>`。
 
 ---
 
 ## 8. `audit-m<N>-skip.md`（白名單純文件／微改動免審留痕）
 
-僅限白名單（純文件、註解、無邏輯設定檔、或已被機械檢查完全覆蓋之純格式微改動；排除任何程式碼／腳本／測試檔與引用他處行號／函式／指令語意之規範檔；**Final Success Audit 不可免除**）。`check-artifacts.sh skip` 會驗證必備標題並對 `## 變更檔案清單` 採嚴格單一路徑與白名單檢核（每條須為 `- ` 或 `* ` 清單項且僅含單一乾淨路徑，可選一組反引號與最多一組尾端說明括號；僅放行 `.md`/`.txt`/`.rst`/`.adoc`/`LICENSE` 與靜態圖檔，多路徑並列、非清單文字或非白名單類型一律拒絕）：
+僅限白名單（純文件、註解、無邏輯設定檔、或已被機械檢查完全覆蓋之純格式微改動；排除程式碼／腳本／測試檔與引用他處行號／函式／指令語意之規範檔；**Final Success Audit 不可免除**）。可用 `scripts/scaffold-artifact.sh --type skip --milestone M<N> --output <run-dir>/audit-m<N>-skip.md` 生成骨架；`check-artifacts.sh skip` 驗證 `## 跳過理由`、`## 變更檔案清單`（每行單一白名單路徑如 `- \`docs/notes.md\``）與 `## 自核證據`。
 
-```markdown
-# Audit Skip Record: M<N>
+---
 
-## 跳過理由
-- 符合白名單項目：<純文件 / 註解 / 無邏輯設定檔 / 已有機械檢查覆蓋之純格式微改動>
-- 說明：...
+## 9. `constraints.md`（單點約束快取）
 
-## 變更檔案清單
-- `<docs/notes.md>`
-
-## 自核證據
-- 執行的機械檢查指令：`<cmd>` -> exit 0（關鍵輸出摘要）
-```
+可用 `scripts/scaffold-artifact.sh --type constraints --topic <slug> --output <run-dir>/constraints.md` 生成骨架，格式與 `--constraints` 按路徑過濾規則見 [memory-rag.md](./memory-rag.md)。

@@ -39,6 +39,7 @@ TIER=""
 CONFIG=""
 RAG_DB=""
 RAG_HARNESS_ROOT=""
+INLINE_BUDGET="8192"
 DRY_RUN=0
 
 usage() {
@@ -51,6 +52,7 @@ usage() {
   wf_msgln planner.usage.opt_request
   wf_msgln planner.usage.opt_output
   wf_msgln planner.usage.opt_context
+  wf_msgln planner.usage.opt_inline_budget
   wf_msgln planner.usage.opt_model
   wf_msgln planner.usage.opt_agent
   wf_msgln planner.usage.opt_tier
@@ -86,6 +88,11 @@ while [ "$#" -gt 0 ]; do
     --context)
       require_opt_val "$1" "$#" "${2:-}"
       CONTEXT="$2"
+      shift 2
+      ;;
+    --inline-budget)
+      require_opt_val "$1" "$#" "${2:-}"
+      INLINE_BUDGET="$2"
       shift 2
       ;;
     --output)
@@ -172,6 +179,12 @@ if [ -n "$CONTEXT" ] && [ ! -f "$CONTEXT" ]; then
   printf 'Error: context file not found: %s\n' "$CONTEXT" >&2
   exit 1
 fi
+case "$INLINE_BUDGET" in
+  ""|*[!0-9]*)
+    printf 'Error: --inline-budget must be a non-negative integer (got "%s")\n' "$INLINE_BUDGET" >&2
+    exit 1
+    ;;
+esac
 
 abspath() {
   local p
@@ -194,6 +207,46 @@ abspath() {
     prefix=$(cd "$dir" && pwd)
   else
     prefix=$(abspath "$dir")
+  fi
+  case "$base" in
+    .|"") printf '%s\n' "$prefix" ;;
+    ..)
+      if [ "$prefix" = "/" ]; then
+        printf '/\n'
+      else
+        dirname "$prefix"
+      fi
+      ;;
+    *)
+      if [ "$prefix" = "/" ]; then
+        printf '/%s\n' "$base"
+      else
+        printf '%s/%s\n' "$prefix" "$base"
+      fi
+      ;;
+  esac
+}
+
+abspath_phys() {
+  local p="$1"
+  local dir base prefix=""
+  if [ "$p" = "/" ]; then
+    printf '/\n'
+    return 0
+  fi
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do
+    p="${p%/}"
+  done
+  case "$p" in
+    /*) ;;
+    *) p="${PWD}/${p}" ;;
+  esac
+  dir=$(dirname "$p")
+  base=$(basename "$p")
+  if [ -d "$dir" ]; then
+    prefix=$(cd -P "$dir" && pwd)
+  else
+    prefix=$(abspath_phys "$dir")
   fi
   case "$base" in
     .|"") printf '%s\n' "$prefix" ;;
@@ -257,49 +310,89 @@ if [ "$DRY_RUN" -eq 1 ]; then
   if [ -n "$CONTEXT" ]; then
     printf '[DRY-RUN] context: %s\n' "$CONTEXT"
   fi
+  printf '[DRY-RUN] inline-budget: %s\n' "$INLINE_BUDGET"
   printf '[DRY-RUN] output:  %s\n' "$OUTPUT"
   printf '%s\n' "$dispatch_out"
   exit 0
 fi
 
-CONTEXT_LINE=""
-if [ -n "$CONTEXT" ]; then
-  CONTEXT_LINE="- 專案現況盤點：${CONTEXT}"
-else
-  CONTEXT_LINE="- 專案現況盤點：（無，請直接唯讀檢視目標目錄）"
-fi
+count_lines() {
+  LC_ALL=C awk 'END { print NR + 0 }' "$1"
+}
+
+count_bytes() {
+  LC_ALL=C awk '{ b += length($0) + 1 } END { print b + 0 }' "$1"
+}
+
+INLINE_USED=0
+append_inline_if_fits() {
+  local label="$1"
+  local fpath="$2"
+  local flines="$3"
+  local fbytes=0 next_used=0
+  if [ "$INLINE_BUDGET" -le 0 ]; then
+    return 0
+  fi
+  fbytes=$(count_bytes "$fpath")
+  next_used=$((INLINE_USED + fbytes))
+  if [ "$next_used" -le "$INLINE_BUDGET" ]; then
+    INLINE_USED="$next_used"
+    printf '\n--- BEGIN %s: %s (%s 行) ---\n' "$label" "$fpath" "$flines"
+    cat "$fpath"
+    printf '\n--- END %s ---\n' "$label"
+  fi
+}
 
 write_planner_prompt() {
   local prompt_file="$1"
-  printf '%s\n' \
-    "你是 Teamwork 工作流的資深技術架構師（Planner，嚴格唯讀）。" \
-    "請閱讀以下檔案，並在目標工作目錄（${WORKDIR}）內唯讀查閱必要程式碼後，產出完整、可執行的里程碑規劃書（純 Markdown，不要加上多餘寒暄）：" \
-    "" \
-    "- 需求規格：${REQUEST}" \
-    "${CONTEXT_LINE}" \
-    "" \
-    "輸出必須嚴格包含以下固定章節標題（不可省略）：" \
-    "## 規劃總覽" \
-    "## 介面契約與共用規範" \
-    "## 里程碑清單" \
-    "## 平行工作軌與風險控管" \
-    "" \
-    '在「## 里程碑清單」中，每個里程碑必須使用 `### M1: <名稱>`、`### M2: <名稱>` 格式（若插隊半號如 `### M2.5: <名稱>` 亦同），並明確列出：' \
-    "- **目標**" \
-    "- **前置依賴**" \
-    "- **子任務**（具體可執行的子任務條目／核對清單）" \
-    "- **允許修改檔案**（互不重疊）" \
-    "- **禁止修改檔案**" \
-    '- **建議 Builder Tier**：`fast` | `default` | `high`' \
-    "- **自動化驗收指令**（可重複執行的真實指令）" \
-    "- **對應驗收標準**（對齊 request.md 的 AC 編號）" \
-    "" \
-    "嚴格規則：" \
-    "- 只讀不寫，不得修改任何檔案或執行具副作用的指令。" \
-    "- 驗收方式必須是自動化測試或檢查腳本，禁止人工目視確認。" \
-    "- **高風險獨立切片**：涉及金流、權限控管、批次刪除／不可逆資料異動等高風險操作，必須獨立切分為專屬里程碑，不得夾帶於一般功能里程碑中。" \
-    '- **半號插隊必補子任務**：任何半號插隊里程碑（如 `M2.5`）必先補齊子任務條目、檔案邊界與自動化驗收指令，不得未補齊即標記為進行中。' \
-    > "$prompt_file"
+  local req_p ctx_p req_lines ctx_lines ctx_line
+  req_p=$(abspath_phys "$REQUEST")
+  ctx_p=""
+  req_lines=$(count_lines "$REQUEST")
+  ctx_lines=0
+  if [ -n "$CONTEXT" ]; then
+    ctx_p=$(abspath_phys "$CONTEXT")
+    ctx_lines=$(count_lines "$CONTEXT")
+    ctx_line="- 專案現況盤點：${ctx_p} (${ctx_lines} 行)"
+  else
+    ctx_line="- 專案現況盤點：（無，請直接唯讀檢視目標目錄）"
+  fi
+  INLINE_USED=0
+  {
+    printf '%s\n' \
+      "你是 Teamwork 工作流的資深技術架構師（Planner，嚴格唯讀）。" \
+      "請閱讀以下檔案，並在目標工作目錄（${WORKDIR}）內唯讀查閱必要程式碼後，產出完整、可執行的里程碑規劃書（純 Markdown，不要加上多餘寒暄；檔案路徑皆附總行數，未內嵌者請依路徑分段讀完全文）：" \
+      "" \
+      "- 需求規格：${req_p} (${req_lines} 行)" \
+      "${ctx_line}" \
+      "" \
+      "輸出必須嚴格包含以下固定章節標題（不可省略）：" \
+      "## 規劃總覽" \
+      "## 介面契約與共用規範" \
+      "## 里程碑清單" \
+      "## 平行工作軌與風險控管" \
+      "" \
+      '在「## 里程碑清單」中，每個里程碑必須使用 `### M1: <名稱>`、`### M2: <名稱>` 格式（若插隊半號如 `### M2.5: <名稱>` 亦同），並明確列出：' \
+      "- **目標**" \
+      "- **前置依賴**" \
+      "- **子任務**（具體可執行的子任務條目／核對清單）" \
+      "- **允許修改檔案**（互不重疊）" \
+      "- **禁止修改檔案**" \
+      '- **建議 Builder Tier**：`fast` | `default` | `high`' \
+      "- **自動化驗收指令**（可重複執行的真實指令）" \
+      "- **對應驗收標準**（對齊 request.md 的 AC 編號）" \
+      "" \
+      "嚴格規則：" \
+      "- 只讀不寫，不得修改任何檔案或執行具副作用的指令。" \
+      "- 驗收方式必須是自動化測試或檢查腳本，禁止人工目視確認。" \
+      "- **高風險獨立切片**：涉及金流、權限控管、批次刪除／不可逆資料異動等高風險操作，必須獨立切分為專屬里程碑，不得夾帶於一般功能里程碑中。" \
+      '- **半號插隊必補子任務**：任何半號插隊里程碑（如 `M2.5`）必先補齊子任務條目、檔案邊界與自動化驗收指令，不得未補齊即標記為進行中。'
+
+    append_inline_if_fits "REQUEST" "$req_p" "$req_lines"
+    if [ -n "$CONTEXT" ]; then
+      append_inline_if_fits "CONTEXT" "$ctx_p" "$ctx_lines"
+    fi
+  } > "$prompt_file"
 }
 
 out_dir=$(dirname "$OUTPUT")
