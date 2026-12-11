@@ -98,8 +98,12 @@ _make_mock_ac_runtime() {
   local py="$2"
   local mode="${3:-clean}"
   local log_file="${4:-}"
+  local custom_json="${5:-}"
   mkdir -p "${root}/src/agent_context" "${root}/config" "$(dirname "$py")"
   printf '# stub package\n' > "${root}/src/agent_context/__init__.py"
+  if [ "$mode" = "json" ]; then
+    printf '%s\n' "$custom_json" > "${py}.json"
+  fi
   printf '%s\n' \
     '#!/usr/bin/env bash' \
     'set -euo pipefail' \
@@ -128,6 +132,9 @@ _make_mock_ac_runtime() {
     '  sleep)' \
     '    sleep 3' \
     '    printf '\''{"state":"clean"}\n'\''' \
+    '    exit 0 ;;' \
+    '  json)' \
+    '    cat "${0}.json"' \
     '    exit 0 ;;' \
     'esac' \
     > "$py"
@@ -421,6 +428,59 @@ wf_assert_rc "T6.19 --status (doctor timeout) still exits 0" 0 "$rc" "$st_to"
 wf_assert_contains "T6.20 --status (doctor timeout) shows timeout" "$st_to" 'index: timeout'
 wf_assert_contains "T6.21 --status (doctor timeout) shows reconcile/rebuild hint" "$st_to" 'reconcile.*rebuild'
 
+# Real doctor --json regression cases: top-level state="clean" must NOT suppress discovery/suggestions/pending
+_make_mock_ac_runtime "$c5_ac_root" "$c5_ac_py" "json" "$c5_doc_log" \
+  '{"state":"clean","db_state":"ok","discovery":{"baseline":"present","complete":true,"observed_repos":1,"new":["repo-x"],"vanished":[],"ownership_changed":[],"ambiguous":[],"scan_root_errors":[],"git_errors":[],"identity_error":null,"error":null},"pending":{"full_sync_work":0,"incremental_work":0,"corrupt":0,"processing":0,"requests":0},"suggestions":[],"exit_code":0}'
+rc=0
+st_disc_new=$(WORKFLOW_LANG=en "$INSTALL_SH" --status --home "$c5_home" --config "$c5_cfg" 2>&1) || rc=$?
+wf_assert_rc "T6.24 --status (clean + discovery.new) exits 0" 0 "$rc" "$st_disc_new"
+wf_assert_not_contains "T6.25 --status (clean + discovery.new) does not claim index: clean" "$st_disc_new" 'index: clean'
+wf_assert_contains "T6.26 --status (clean + discovery.new) shows stale/needs_reconcile" "$st_disc_new" 'index: (stale|needs_reconcile)'
+wf_assert_contains "T6.27 --status (clean + discovery.new) shows reconcile/rebuild hint" "$st_disc_new" 'reconcile.*rebuild'
+
+_make_mock_ac_runtime "$c5_ac_root" "$c5_ac_py" "json" "$c5_doc_log" \
+  '{"state":"clean","db_state":"ok","discovery":{"baseline":"present","complete":false,"observed_repos":0,"new":[],"vanished":[],"ownership_changed":[],"ambiguous":[],"scan_root_errors":[],"git_errors":[],"identity_error":null,"error":null},"pending":{"full_sync_work":0,"incremental_work":0,"corrupt":0,"processing":0,"requests":0},"suggestions":[],"exit_code":0}'
+rc=0
+st_disc_inc=$(WORKFLOW_LANG=en "$INSTALL_SH" --status --home "$c5_home" --config "$c5_cfg" 2>&1) || rc=$?
+wf_assert_rc "T6.28 --status (clean + discovery.complete=false) exits 0" 0 "$rc" "$st_disc_inc"
+wf_assert_not_contains "T6.29 --status (clean + discovery.complete=false) does not claim index: clean" "$st_disc_inc" 'index: clean'
+wf_assert_contains "T6.30 --status (clean + discovery.complete=false) shows stale/needs_reconcile" "$st_disc_inc" 'index: (stale|needs_reconcile)'
+wf_assert_contains "T6.31 --status (clean + discovery.complete=false) shows reconcile/rebuild hint" "$st_disc_inc" 'reconcile.*rebuild'
+
+_make_mock_ac_runtime "$c5_ac_root" "$c5_ac_py" "json" "$c5_doc_log" \
+  '{"state":"clean","db_state":"ok","discovery":{"baseline":"present","complete":true,"observed_repos":1,"new":[],"vanished":[],"ownership_changed":[],"ambiguous":[],"scan_root_errors":[],"git_errors":[],"identity_error":null,"error":null},"pending":{"full_sync_work":0,"incremental_work":0,"corrupt":0,"processing":0,"requests":0},"suggestions":["run reconcile"],"exit_code":0}'
+rc=0
+st_sugg=$(WORKFLOW_LANG=en "$INSTALL_SH" --status --home "$c5_home" --config "$c5_cfg" 2>&1) || rc=$?
+wf_assert_rc "T6.32 --status (clean + suggestions non-empty) exits 0" 0 "$rc" "$st_sugg"
+wf_assert_not_contains "T6.33 --status (clean + suggestions non-empty) does not claim index: clean" "$st_sugg" 'index: clean'
+wf_assert_contains "T6.34 --status (clean + suggestions non-empty) shows stale/needs_reconcile" "$st_sugg" 'index: (stale|needs_reconcile)'
+wf_assert_contains "T6.35 --status (clean + suggestions non-empty) shows reconcile/rebuild hint" "$st_sugg" 'reconcile.*rebuild'
+
+_make_mock_ac_runtime "$c5_ac_root" "$c5_ac_py" "json" "$c5_doc_log" \
+  '{"state":"clean","db_state":"ok","discovery":{"baseline":"present","complete":true,"observed_repos":1,"new":[],"vanished":[],"ownership_changed":[],"ambiguous":[],"scan_root_errors":[],"git_errors":[],"identity_error":null,"error":null},"pending":{"full_sync_work":0,"incremental_work":2,"corrupt":0,"processing":0,"requests":0},"suggestions":[],"exit_code":0}'
+rc=0
+st_pend=$(WORKFLOW_LANG=en "$INSTALL_SH" --status --home "$c5_home" --config "$c5_cfg" 2>&1) || rc=$?
+wf_assert_rc "T6.36 --status (clean + pending.incremental_work>0) exits 0" 0 "$rc" "$st_pend"
+wf_assert_not_contains "T6.37 --status (clean + pending.incremental_work>0) does not claim index: clean" "$st_pend" 'index: clean'
+wf_assert_contains "T6.38 --status (clean + pending.incremental_work>0) shows stale/needs_reconcile" "$st_pend" 'index: (stale|needs_reconcile)'
+wf_assert_contains "T6.39 --status (clean + pending.incremental_work>0) shows reconcile/rebuild hint" "$st_pend" 'reconcile.*rebuild'
+
+_make_mock_ac_runtime "$c5_ac_root" "$c5_ac_py" "json" "$c5_doc_log" \
+  '{"state":"clean","db_state":"ok","discovery":{"baseline":"present","complete":true,"observed_repos":1,"new":[],"vanished":[],"ownership_changed":[],"ambiguous":[],"scan_root_errors":[],"git_errors":[],"identity_error":null,"error":null},"pending":{"full_sync_work":0,"incremental_work":0,"corrupt":0,"processing":0,"requests":0,"oldest_created_at":null},"suggestions":[],"exit_code":0}'
+rc=0
+st_real_clean=$(WORKFLOW_LANG=en "$INSTALL_SH" --status --home "$c5_home" --config "$c5_cfg" 2>&1) || rc=$?
+wf_assert_rc "T6.40 --status (clean + complete discovery + empty suggestions + zero pending) exits 0" 0 "$rc" "$st_real_clean"
+wf_assert_contains "T6.41 --status (real clean) shows index: clean" "$st_real_clean" 'index: clean'
+wf_assert_not_contains "T6.42 --status (real clean) omits reconcile/rebuild hint" "$st_real_clean" 'needs_reconcile|stale|reconcile|rebuild'
+
+_make_mock_ac_runtime "$c5_ac_root" "$c5_ac_py" "json" "$c5_doc_log" \
+  '{"state":"clean","db_state":"ok","discovery":{"baseline":"present","complete":null,"observed_repos":0,"new":[],"vanished":[],"ownership_changed":[],"ambiguous":[],"scan_root_errors":[],"git_errors":[],"identity_error":null,"error":"scan failed"},"pending":{"full_sync_work":0,"incremental_work":0,"corrupt":0,"processing":0,"requests":0},"suggestions":[],"exit_code":0}'
+rc=0
+st_disc_err=$(WORKFLOW_LANG=en "$INSTALL_SH" --status --home "$c5_home" --config "$c5_cfg" 2>&1) || rc=$?
+wf_assert_rc "T6.43 --status (clean + discovery.error) exits 0" 0 "$rc" "$st_disc_err"
+wf_assert_not_contains "T6.44 --status (clean + discovery.error) does not claim index: clean" "$st_disc_err" 'index: clean'
+wf_assert_contains "T6.45 --status (clean + discovery.error) shows reconcile/rebuild hint" "$st_disc_err" 'reconcile.*rebuild'
+
 # Non-AC config -> --status output omits AC sections completely
 c6_dir="${WF_TEST_TMP}/stage-d-m3-t6-noac"
 c6_home="${c6_dir}/home"
@@ -482,4 +542,4 @@ wf_assert_eq "T8.6 uninstall preserved codex config.toml SHA-256" "$sha_c5_codex
 REAL_HOME_AFTER=$(_snapshot_real_home_mcp "$REAL_HOME_ORIG")
 wf_assert_eq "T9.1 real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 83
+wf_test_summary 105

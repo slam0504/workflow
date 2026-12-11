@@ -618,10 +618,52 @@ try:
 except Exception:
     print(f"unknown|rc={res.returncode}")
     raise SystemExit(0)
+def _has_pending_work(pend):
+    if pend is None:
+        return False
+    if not isinstance(pend, dict):
+        return True
+    for k in ("full_sync_work", "incremental_work", "requests", "corrupt"):
+        v = pend.get(k)
+        if v is not None and v != 0:
+            return True
+    return False
+
+def _discovery_needs_reconcile(data):
+    if "discovery" not in data:
+        return False
+    disc = data.get("discovery")
+    if not isinstance(disc, dict):
+        return True
+    if disc.get("complete") is not True:
+        return True
+    for k in ("new", "vanished", "ownership_changed", "ambiguous", "scan_root_errors", "git_errors"):
+        if disc.get(k):
+            return True
+    if disc.get("error") or disc.get("identity_error"):
+        return True
+    return False
+
+def _needs_reconcile(data, db_st):
+    if _discovery_needs_reconcile(data):
+        return True
+    if data.get("suggestions"):
+        return True
+    if _has_pending_work(data.get("pending")):
+        return True
+    if data.get("pending_error") or data.get("index_error"):
+        return True
+    if db_st and db_st != "ok":
+        return True
+    return False
+
 if isinstance(data, dict) and isinstance(data.get("state"), str) and data["state"].strip():
     st = data["state"].strip().replace("|", "_").replace("\n", " ").replace("\r", " ")
     db_st = str(data.get("db_state") or "").strip().replace("|", "_").replace("\n", " ").replace("\r", " ")
-    print(f"{st}|{db_st}")
+    if st == "clean" and _needs_reconcile(data, db_st):
+        print("stale|needs_reconcile")
+    else:
+        print(f"{st}|{db_st}")
 else:
     print(f"unknown|rc={res.returncode}")
 ' "$root_norm" "$ac_python" "$eff_cfg_dir" "$ac_local_config" "$timeout_sec" 2>/dev/null || printf 'unknown|runner_error\n'

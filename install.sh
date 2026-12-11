@@ -485,7 +485,11 @@ run_status() {
         wf_msgln install.ac.status_index_hint
         ;;
       *)
-        printf '  index: %s\n' "$ac_doc_state"
+        if [ -n "$ac_doc_detail" ] && [ "$ac_doc_detail" != "ok" ]; then
+          printf '  index: %s (%s)\n' "$ac_doc_state" "$ac_doc_detail"
+        else
+          printf '  index: %s\n' "$ac_doc_state"
+        fi
         wf_msgln install.ac.status_index_hint
         ;;
     esac
