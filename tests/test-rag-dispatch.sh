@@ -77,14 +77,11 @@ printf '%s\n' \
   '  {' \
   '    printf '\''ENV_RAG_ROOT=%s\n'\'' "${WORKFLOW_RAG_HARNESS_ROOT:-__UNSET__}"' \
   '    printf '\''ENV_RAG_DB=%s\n'\'' "${WORKFLOW_RAG_DB:-__UNSET__}"' \
-  '    seen_dd=0' \
   '    for arg in "$@"; do' \
   '      printf '\''ARG=%s\n'\'' "$arg"' \
-  '      if [ "$seen_dd" -eq 1 ]; then' \
-  '        printf '\''DATA=%s\n'\'' "$arg"' \
-  '      elif [ "$arg" = "--" ]; then' \
-  '        seen_dd=1' \
-  '      fi' \
+  '    done' \
+  '    while IFS= read -r sline || [ -n "$sline" ]; do' \
+  '      printf '\''DATA=%s\n'\'' "$sline"' \
   '    done' \
   '  } > "$MOCK_CLAUDE_LOG"' \
   'fi' \
@@ -101,29 +98,19 @@ printf '%s\n' \
   '  {' \
   '    printf '\''ENV_RAG_ROOT=%s\n'\'' "${WORKFLOW_RAG_HARNESS_ROOT:-__UNSET__}"' \
   '    printf '\''ENV_RAG_DB=%s\n'\'' "${WORKFLOW_RAG_DB:-__UNSET__}"' \
-  '    seen_dd=0' \
   '    for arg in "$@"; do' \
   '      printf '\''ARG=%s\n'\'' "$arg"' \
-  '      if [ "$seen_dd" -eq 1 ]; then' \
-  '        printf '\''DATA=%s\n'\'' "$arg"' \
-  '      elif [ "$arg" = "--" ]; then' \
-  '        seen_dd=1' \
-  '      fi' \
+  '    done' \
+  '    while IFS= read -r sline || [ -n "$sline" ]; do' \
+  '      printf '\''DATA=%s\n'\'' "$sline"' \
   '    done' \
   '  } > "$MOCK_CODEX_LOG"' \
   'fi' \
-  'seen_dd=0' \
   'while [ "$#" -gt 0 ]; do' \
-  '  if [ "$seen_dd" -eq 0 ]; then' \
-  '    if [ "$1" = "--" ]; then' \
-  '      seen_dd=1' \
-  '      shift' \
-  '      continue' \
-  '    elif [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then' \
-  '      out_file="$2"' \
-  '      shift 2' \
-  '      continue' \
-  '    fi' \
+  '  if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then' \
+  '    out_file="$2"' \
+  '    shift 2' \
+  '    continue' \
   '  fi' \
   '  shift' \
   'done' \

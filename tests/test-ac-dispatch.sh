@@ -87,17 +87,11 @@ printf '%s\n' \
   '    printf '\''ENV_AC_PYTHON=%s\n'\'' "${WORKFLOW_AC_PYTHON:-__UNSET__}"' \
   '    printf '\''ENV_AC_CONFIG_DIR=%s\n'\'' "${WORKFLOW_AC_CONFIG_DIR:-__UNSET__}"' \
   '    printf '\''ENV_AC_LOCAL_CONFIG=%s\n'\'' "${WORKFLOW_AC_LOCAL_CONFIG:-__UNSET__}"' \
-  '    seen_dd=0' \
-  '    for arg in "$@"; do' \
-  '      if [ "$seen_dd" -eq 1 ]; then' \
-  '        if [ -n "${MOCK_CLAUDE_PROMPT:-}" ]; then' \
-  '          printf '\''%s'\'' "$arg" > "$MOCK_CLAUDE_PROMPT"' \
-  '        fi' \
-  '        printf '\''%s\n'\'' "$arg"' \
-  '      elif [ "$arg" = "--" ]; then' \
-  '        seen_dd=1' \
-  '      fi' \
-  '    done' \
+  '    stdin_body=$(cat)' \
+  '    if [ -n "${MOCK_CLAUDE_PROMPT:-}" ]; then' \
+  '      printf '\''%s\n'\'' "$stdin_body" > "$MOCK_CLAUDE_PROMPT"' \
+  '    fi' \
+  '    printf '\''%s\n'\'' "$stdin_body"' \
   '  } > "$MOCK_CLAUDE_LOG"' \
   'fi' \
   'printf '\''MOCK_CLAUDE_OK\n'\''' \
@@ -113,14 +107,7 @@ printf '%s\n' \
   '  {' \
   '    printf '\''ENV_AC_ROOT=%s\n'\'' "${WORKFLOW_AC_ROOT:-__UNSET__}"' \
   '    printf '\''ENV_AC_PYTHON=%s\n'\'' "${WORKFLOW_AC_PYTHON:-__UNSET__}"' \
-  '    seen_dd=0' \
-  '    for arg in "$@"; do' \
-  '      if [ "$seen_dd" -eq 1 ]; then' \
-  '        printf '\''%s\n'\'' "$arg"' \
-  '      elif [ "$arg" = "--" ]; then' \
-  '        seen_dd=1' \
-  '      fi' \
-  '    done' \
+  '    cat' \
   '  } > "$MOCK_CODEX_LOG"' \
   'fi' \
   'seen_dd=0' \
@@ -212,7 +199,7 @@ wf_cfg_write_rag_ac "$CFG_BOTH" "$REPO_ROOT" "agy,claude,codex" "agy" "claude" "
 
 # Baseline prompt for byte-for-byte comparison
 BASE_PROMPT_SNAP="${WF_TEST_TMP}/base-prompt.snap"
-printf '%s' "$(cat "$PROMPT_FILE")" > "$BASE_PROMPT_SNAP"
+cp "$PROMPT_FILE" "$BASE_PROMPT_SNAP"
 
 # ============================================================
 # T1: Unset AC preserves prompt byte-for-byte, env, and dry-run/host-subtask

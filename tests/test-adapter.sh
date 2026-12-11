@@ -54,33 +54,24 @@ done
 printf '%s\n' \
   '#!/usr/bin/env bash' \
   'set -euo pipefail' \
+  'for arg in "$@"; do' \
+  '  if [ "$arg" = "--continue" ] || [ "$arg" = "--help" ]; then' \
+  '    printf '\''mock claude rejected option in argv: %s\n'\'' "$arg" >&2' \
+  '    exit 64' \
+  '  fi' \
+  'done' \
   'if [ -n "${MOCK_CLAUDE_LOG:-}" ]; then' \
   '  {' \
   '    printf '\''PWD=%s\n'\'' "$(pwd)"' \
-  '    seen_dd=0' \
   '    for arg in "$@"; do' \
   '      printf '\''ARG=%s\n'\'' "$arg"' \
-  '      if [ "$seen_dd" -eq 1 ]; then' \
-  '        printf '\''DATA=%s\n'\'' "$arg"' \
-  '      elif [ "$arg" = "--" ]; then' \
-  '        seen_dd=1' \
-  '      else' \
-  '        printf '\''OPT=%s\n'\'' "$arg"' \
-  '      fi' \
+  '      printf '\''OPT=%s\n'\'' "$arg"' \
+  '    done' \
+  '    while IFS= read -r sline || [ -n "$sline" ]; do' \
+  '      printf '\''DATA=%s\n'\'' "$sline"' \
   '    done' \
   '  } > "$MOCK_CLAUDE_LOG"' \
   'fi' \
-  'seen_dd=0' \
-  'for arg in "$@"; do' \
-  '  if [ "$seen_dd" -eq 0 ]; then' \
-  '    if [ "$arg" = "--" ]; then' \
-  '      seen_dd=1' \
-  '    elif [ "$arg" = "--continue" ] || [ "$arg" = "--help" ]; then' \
-  '      printf '\''mock claude rejected option before --: %s\n'\'' "$arg" >&2' \
-  '      exit 64' \
-  '    fi' \
-  '  fi' \
-  'done' \
   'if [ -n "${MOCK_CLAUDE_EXIT:-}" ] && [ "$MOCK_CLAUDE_EXIT" -ne 0 ]; then' \
   '  printf '\''mock claude forced error\n'\'' >&2' \
   '  exit "$MOCK_CLAUDE_EXIT"' \
@@ -97,37 +88,29 @@ printf '%s\n' \
   '#!/usr/bin/env bash' \
   'set -euo pipefail' \
   'out_file=""' \
+  'for arg in "$@"; do' \
+  '  if [ "$arg" = "--continue" ] || [ "$arg" = "--help" ]; then' \
+  '    printf '\''mock codex rejected option in argv: %s\n'\'' "$arg" >&2' \
+  '    exit 64' \
+  '  fi' \
+  'done' \
   'if [ -n "${MOCK_CODEX_LOG:-}" ]; then' \
   '  {' \
   '    printf '\''PWD=%s\n'\'' "$(pwd)"' \
-  '    seen_dd=0' \
   '    for arg in "$@"; do' \
   '      printf '\''ARG=%s\n'\'' "$arg"' \
-  '      if [ "$seen_dd" -eq 1 ]; then' \
-  '        printf '\''DATA=%s\n'\'' "$arg"' \
-  '      elif [ "$arg" = "--" ]; then' \
-  '        seen_dd=1' \
-  '      else' \
-  '        printf '\''OPT=%s\n'\'' "$arg"' \
-  '      fi' \
+  '      printf '\''OPT=%s\n'\'' "$arg"' \
+  '    done' \
+  '    while IFS= read -r sline || [ -n "$sline" ]; do' \
+  '      printf '\''DATA=%s\n'\'' "$sline"' \
   '    done' \
   '  } > "$MOCK_CODEX_LOG"' \
   'fi' \
-  'seen_dd=0' \
   'while [ "$#" -gt 0 ]; do' \
-  '  if [ "$seen_dd" -eq 0 ]; then' \
-  '    if [ "$1" = "--" ]; then' \
-  '      seen_dd=1' \
-  '      shift' \
-  '      continue' \
-  '    elif [ "$1" = "--continue" ] || [ "$1" = "--help" ]; then' \
-  '      printf '\''mock codex rejected option before --: %s\n'\'' "$1" >&2' \
-  '      exit 64' \
-  '    elif [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then' \
-  '      out_file="$2"' \
-  '      shift 2' \
-  '      continue' \
-  '    fi' \
+  '  if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then' \
+  '    out_file="$2"' \
+  '    shift 2' \
+  '    continue' \
   '  fi' \
   '  shift' \
   'done' \
@@ -187,8 +170,8 @@ claude_args=$(cat "$CLAUDE_LOG")
 wf_assert_contains "T1a.3 3-agent planner uses --permission-mode plan" "$claude_args" '^ARG=--permission-mode$'
 wf_assert_contains "T1a.4 3-agent planner has plan mode value" "$claude_args" '^ARG=plan$'
 wf_assert_contains "T1a.5 3-agent planner uses --no-session-persistence" "$claude_args" '^ARG=--no-session-persistence$'
-wf_assert_contains "T1a.5b 3-agent planner passes -- before prompt" "$claude_args" '^ARG=--$'
-wf_assert_contains "T1a.5c 3-agent planner passes prompt after --" "$claude_args" '^DATA=Review the target workspace strictly read-only\.$'
+wf_assert_not_contains "T1a.5b 3-agent planner does not pass -- in argv" "$claude_args" '^ARG=--$'
+wf_assert_contains "T1a.5c 3-agent planner passes prompt via stdin" "$claude_args" '^DATA=Review the target workspace strictly read-only\.$'
 assert_no_continuation_flags "T1a.6 3-agent planner" "$claude_args"
 
 rm -f "$CODEX_LOG" "${OUT_DIR}/t1a-audit.md"
@@ -200,8 +183,8 @@ wf_assert_rc "T1a.7 3-agent auditor dispatches to codex" 0 "$rc" "$out"
 wf_assert_eq "T1a.8 3-agent auditor output content" "MOCK_CODEX_OK" "$(cat "${OUT_DIR}/t1a-audit.md")"
 codex_args=$(cat "$CODEX_LOG")
 wf_assert_contains "T1a.9 3-agent auditor uses -s read-only" "$codex_args" '^ARG=read-only$'
-wf_assert_contains "T1a.9b 3-agent auditor passes -- before prompt" "$codex_args" '^ARG=--$'
-wf_assert_contains "T1a.9c 3-agent auditor passes prompt after --" "$codex_args" '^DATA=Review the target workspace strictly read-only\.$'
+wf_assert_not_contains "T1a.9b 3-agent auditor does not pass -- in argv" "$codex_args" '^ARG=--$'
+wf_assert_contains "T1a.9c 3-agent auditor passes prompt via stdin" "$codex_args" '^DATA=Review the target workspace strictly read-only\.$'
 assert_no_continuation_flags "T1a.10 3-agent auditor" "$codex_args"
 
 rm -f "$CODEX_LOG" "${OUT_DIR}/t1a-review.md"
@@ -289,8 +272,8 @@ claude_args=$(cat "$CLAUDE_LOG")
 wf_assert_contains "T1e.2 1-agent claude auditor has --permission-mode" "$claude_args" '^ARG=--permission-mode$'
 wf_assert_contains "T1e.3 1-agent claude auditor has plan" "$claude_args" '^ARG=plan$'
 wf_assert_contains "T1e.4 1-agent claude auditor has --no-session-persistence" "$claude_args" '^ARG=--no-session-persistence$'
-wf_assert_contains "T1e.4b 1-agent claude auditor passes -- before prompt" "$claude_args" '^ARG=--$'
-wf_assert_contains "T1e.4c 1-agent claude auditor passes prompt after --" "$claude_args" '^DATA=Review the target workspace strictly read-only\.$'
+wf_assert_not_contains "T1e.4b 1-agent claude auditor does not pass -- in argv" "$claude_args" '^ARG=--$'
+wf_assert_contains "T1e.4c 1-agent claude auditor passes prompt via stdin" "$claude_args" '^DATA=Review the target workspace strictly read-only\.$'
 assert_no_continuation_flags "T1e.5 1-agent claude auditor" "$claude_args"
 
 # --- T1f: 1-Agent (codex) — auditor == host anti-self-review ---
@@ -306,8 +289,8 @@ wf_assert_rc "T1f.1 1-agent codex auditor (host==auditor) runs fresh process" 0 
 codex_args=$(cat "$CODEX_LOG")
 wf_assert_contains "T1f.2 1-agent codex auditor has -s" "$codex_args" '^ARG=-s$'
 wf_assert_contains "T1f.3 1-agent codex auditor has read-only" "$codex_args" '^ARG=read-only$'
-wf_assert_contains "T1f.3b 1-agent codex auditor passes -- before prompt" "$codex_args" '^ARG=--$'
-wf_assert_contains "T1f.3c 1-agent codex auditor passes prompt after --" "$codex_args" '^DATA=Review the target workspace strictly read-only\.$'
+wf_assert_not_contains "T1f.3b 1-agent codex auditor does not pass -- in argv" "$codex_args" '^ARG=--$'
+wf_assert_contains "T1f.3c 1-agent codex auditor passes prompt via stdin" "$codex_args" '^DATA=Review the target workspace strictly read-only\.$'
 assert_no_continuation_flags "T1f.4 1-agent codex auditor" "$codex_args"
 
 # --- T1g: 1-Agent (agy) ---
@@ -386,7 +369,7 @@ out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --agent claude --workdir "$GI
   --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t4.md" --dry-run 2>&1) || rc=$?
 wf_assert_rc "T4.1 claude no tier/model dry-run succeeds without CLI in PATH" 0 "$rc" "$out"
 wf_assert_contains "T4.2 dry-run shows isolation: external-cli" "$out" '\[DRY-RUN\] isolation: external-cli'
-wf_assert_contains "T4.2b claude dry-run command ends with -- <prompt>" "$out" '^\[DRY-RUN\] command:.* -- <prompt>$'
+wf_assert_contains "T4.2b claude dry-run command ends with < <prompt>" "$out" '^\[DRY-RUN\] command:.* < <prompt>$'
 wf_assert_not_contains "T4.3 claude omitted tier/model has no --model flag" "$out" '[[:space:]]--model([[:space:]]|$)'
 
 rc=0
@@ -425,7 +408,7 @@ out=$(PATH="$CLEAN_BIN" GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" \
   "$DISPATCH" --role auditor --agent codex --tier high --workdir "$GIT_WORK" \
   --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t4.md" --dry-run 2>&1) || rc=$?
 wf_assert_rc "T4.15 codex --tier high dry-run exits 0" 0 "$rc" "$out"
-wf_assert_contains "T4.15b codex dry-run command ends with -- <prompt>" "$out" '^\[DRY-RUN\] command:.* -- <prompt>$'
+wf_assert_contains "T4.15b codex dry-run command ends with < <prompt>" "$out" '^\[DRY-RUN\] command:.* < <prompt>$'
 wf_assert_not_contains "T4.16 codex empty tier_model omits -m" "$out" ' -m '
 
 rc=0
@@ -881,11 +864,10 @@ out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_LOG="$CLAUDE_LOG" \
 wf_assert_rc "T10.5 stdout mode (claude) with --continue prompt exits 0" 0 "$rc" "$out"
 wf_assert_eq "T10.6 stdout mode (claude) with --continue prompt writes output" "MOCK_CLAUDE_OK" "$(cat "${OUT_DIR}/t10-claude-continue.md")"
 claude_args=$(cat "$CLAUDE_LOG")
-wf_assert_contains "T10.7 claude --continue prompt includes -- terminator" "$claude_args" '^ARG=--$'
-wf_assert_not_contains "T10.8 claude --continue prompt has no --continue before --" "$claude_args" '^OPT=--continue$'
-wf_assert_contains "T10.9 claude --continue prompt passes --continue after --" "$claude_args" '^DATA=--continue$'
-tail_args=$(grep '^ARG=' "$CLAUDE_LOG" | tail -n 2 | tr '\n' ' ')
-wf_assert_eq "T10.10 claude -- is immediately followed by --continue" "ARG=-- ARG=--continue " "$tail_args"
+wf_assert_not_contains "T10.7 claude --continue prompt does not pass -- in argv" "$claude_args" '^ARG=--$'
+wf_assert_not_contains "T10.8 claude --continue prompt has no --continue in argv" "$claude_args" '^OPT=--continue$'
+wf_assert_contains "T10.9 claude --continue prompt passes --continue via stdin" "$claude_args" '^DATA=--continue$'
+wf_assert_not_contains "T10.10 claude --continue prompt never places --continue in ARG" "$claude_args" '^ARG=--continue$'
 
 # stdout mode (claude) with --help prompt
 rm -f "$CLAUDE_LOG" "${OUT_DIR}/t10-claude-help.md"
@@ -896,9 +878,9 @@ out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_LOG="$CLAUDE_LOG" \
 wf_assert_rc "T10.11 stdout mode (claude) with --help prompt exits 0" 0 "$rc" "$out"
 wf_assert_eq "T10.12 stdout mode (claude) with --help prompt writes output" "MOCK_CLAUDE_OK" "$(cat "${OUT_DIR}/t10-claude-help.md")"
 claude_args=$(cat "$CLAUDE_LOG")
-wf_assert_contains "T10.13 claude --help prompt includes -- terminator" "$claude_args" '^ARG=--$'
-wf_assert_not_contains "T10.14 claude --help prompt has no --help before --" "$claude_args" '^OPT=--help$'
-wf_assert_contains "T10.15 claude --help prompt passes --help after --" "$claude_args" '^DATA=--help$'
+wf_assert_not_contains "T10.13 claude --help prompt does not pass -- in argv" "$claude_args" '^ARG=--$'
+wf_assert_not_contains "T10.14 claude --help prompt has no --help in argv" "$claude_args" '^OPT=--help$'
+wf_assert_contains "T10.15 claude --help prompt passes --help via stdin" "$claude_args" '^DATA=--help$'
 
 # file mode (codex) with --continue prompt
 rm -f "$CODEX_LOG" "${OUT_DIR}/t10-codex-continue.md"
@@ -909,11 +891,10 @@ out=$(PATH="$MOCK_PATH" MOCK_CODEX_LOG="$CODEX_LOG" GIT_CEILING_DIRECTORIES="$WF
 wf_assert_rc "T10.16 file mode (codex) with --continue prompt exits 0" 0 "$rc" "$out"
 wf_assert_eq "T10.17 file mode (codex) with --continue prompt writes output" "MOCK_CODEX_OK" "$(cat "${OUT_DIR}/t10-codex-continue.md")"
 codex_args=$(cat "$CODEX_LOG")
-wf_assert_contains "T10.18 codex --continue prompt includes -- terminator" "$codex_args" '^ARG=--$'
-wf_assert_not_contains "T10.19 codex --continue prompt has no --continue before --" "$codex_args" '^OPT=--continue$'
-wf_assert_contains "T10.20 codex --continue prompt passes --continue after --" "$codex_args" '^DATA=--continue$'
-tail_args=$(grep '^ARG=' "$CODEX_LOG" | tail -n 2 | tr '\n' ' ')
-wf_assert_eq "T10.21 codex -- is immediately followed by --continue" "ARG=-- ARG=--continue " "$tail_args"
+wf_assert_not_contains "T10.18 codex --continue prompt does not pass -- in argv" "$codex_args" '^ARG=--$'
+wf_assert_not_contains "T10.19 codex --continue prompt has no --continue in argv" "$codex_args" '^OPT=--continue$'
+wf_assert_contains "T10.20 codex --continue prompt passes --continue via stdin" "$codex_args" '^DATA=--continue$'
+wf_assert_not_contains "T10.21 codex --continue prompt never places --continue in ARG" "$codex_args" '^ARG=--continue$'
 
 # file mode (codex) with --help prompt
 rm -f "$CODEX_LOG" "${OUT_DIR}/t10-codex-help.md"
@@ -924,8 +905,8 @@ out=$(PATH="$MOCK_PATH" MOCK_CODEX_LOG="$CODEX_LOG" GIT_CEILING_DIRECTORIES="$WF
 wf_assert_rc "T10.22 file mode (codex) with --help prompt exits 0" 0 "$rc" "$out"
 wf_assert_eq "T10.23 file mode (codex) with --help prompt writes output" "MOCK_CODEX_OK" "$(cat "${OUT_DIR}/t10-codex-help.md")"
 codex_args=$(cat "$CODEX_LOG")
-wf_assert_contains "T10.24 codex --help prompt includes -- terminator" "$codex_args" '^ARG=--$'
-wf_assert_not_contains "T10.25 codex --help prompt has no --help before --" "$codex_args" '^OPT=--help$'
-wf_assert_contains "T10.26 codex --help prompt passes --help after --" "$codex_args" '^DATA=--help$'
+wf_assert_not_contains "T10.24 codex --help prompt does not pass -- in argv" "$codex_args" '^ARG=--$'
+wf_assert_not_contains "T10.25 codex --help prompt has no --help in argv" "$codex_args" '^OPT=--help$'
+wf_assert_contains "T10.26 codex --help prompt passes --help via stdin" "$codex_args" '^DATA=--help$'
 
 wf_test_summary 218

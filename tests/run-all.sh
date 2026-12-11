@@ -6,6 +6,10 @@ SCRIPT_DIR=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
 REPO_ROOT=$(cd -P "${SCRIPT_DIR}/.." && pwd) || exit 1
 cd "$REPO_ROOT" || exit 1
 
+COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
+# shellcheck source=../lib/workflow-common.sh
+source "$COMMON_LIB"
+
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   printf 'FAIL [init]: not inside a git worktree: %s\n' "$REPO_ROOT" >&2
   exit 1
@@ -102,11 +106,14 @@ printf '[PASS] 4/6 core quality gates passed\n'
 
 # 5. Python unittest suites (bdd-acceptance & CLI BDD)
 step_header "5/6 Python unittest suites (bdd-acceptance & CLI BDD)"
-if ! PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover bdd-acceptance/tools/tests; then
-  step_fail "5/6 python unittests" "python3 -m unittest discover bdd-acceptance/tools/tests failed"
+if ! py_bin=$(wf_python_bin); then
+  step_fail "5/6 python unittests" "Python 3.9+ not found (tried python3, python)"
 fi
-if ! PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*_bdd.py'; then
-  step_fail "5/6 python unittests" "python3 -m unittest discover -s tests -p 'test_*_bdd.py' failed"
+if ! PYTHONDONTWRITEBYTECODE=1 "$py_bin" -m unittest discover bdd-acceptance/tools/tests; then
+  step_fail "5/6 python unittests" "${py_bin} -m unittest discover bdd-acceptance/tools/tests failed"
+fi
+if ! PYTHONDONTWRITEBYTECODE=1 "$py_bin" -m unittest discover -s tests -p 'test_*_bdd.py'; then
+  step_fail "5/6 python unittests" "${py_bin} -m unittest discover -s tests -p 'test_*_bdd.py' failed"
 fi
 printf '[PASS] 5/6 python unittest suites passed\n'
 

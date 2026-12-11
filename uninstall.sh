@@ -243,6 +243,7 @@ fi
 wf_cfg_validate "$cfg_path" || exit 2
 
 cfg_repo_root=$(wf_cfg_get "$cfg_path" repo_root) || exit 2
+cfg_repo_root=$(wf_norm_path "$cfg_repo_root")
 case "/${cfg_repo_root}/" in
   */../*|*/./*)
     printf 'Error: unsafe repo_root path traversal in config: %s\n' "$cfg_repo_root" >&2
@@ -352,7 +353,9 @@ while [ "$idx" -lt "$plan_count" ]; do
         if [ ! -L "$p_target" ]; then
           printf '[KEEP] %s/%s: target changed to non-symlink, preserved (%s)\n' "$p_agent" "$p_skill" "$p_target"
         else
-          rm -f "$p_target"
+          if ! rm -f "$p_target" 2>/dev/null; then
+            rmdir "$p_target"
+          fi
           printf '[REMOVED] %s/%s (%s)\n' "$p_agent" "$p_skill" "$p_target"
         fi
       fi

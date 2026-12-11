@@ -259,16 +259,9 @@ printf '%s\n' \
   '    printf '\''WORKFLOW_AC_LOCAL_CONFIG=%s\n'\'' "${WORKFLOW_AC_LOCAL_CONFIG:-__UNSET__}"' \
   '  } > "$E2E_CLAUDE_ENV"' \
   'fi' \
-  'seen_dd=0' \
-  'for arg in "$@"; do' \
-  '  if [ "$seen_dd" -eq 1 ]; then' \
-  '    if [ -n "${E2E_CLAUDE_PROMPT:-}" ]; then' \
-  '      printf '\''%s'\'' "$arg" > "$E2E_CLAUDE_PROMPT"' \
-  '    fi' \
-  '  elif [ "$arg" = "--" ]; then' \
-  '    seen_dd=1' \
-  '  fi' \
-  'done' \
+  'if [ -n "${E2E_CLAUDE_PROMPT:-}" ]; then' \
+  '  cat > "$E2E_CLAUDE_PROMPT"' \
+  'fi' \
   'printf '\''%s\n'\'' \' \
   '  '\''## 規劃總覽'\'' \' \
   '  '\''E2E stub plan.'\'' \' \
@@ -303,22 +296,14 @@ printf '%s\n' \
   '    printf '\''WORKFLOW_AC_LOCAL_CONFIG=%s\n'\'' "${WORKFLOW_AC_LOCAL_CONFIG:-__UNSET__}"' \
   '  } > "$E2E_CODEX_ENV"' \
   'fi' \
-  'seen_dd=0' \
+  'if [ -n "${E2E_CODEX_PROMPT:-}" ]; then' \
+  '  cat > "$E2E_CODEX_PROMPT"' \
+  'fi' \
   'while [ "$#" -gt 0 ]; do' \
-  '  if [ "$seen_dd" -eq 0 ]; then' \
-  '    if [ "$1" = "--" ]; then' \
-  '      seen_dd=1' \
-  '      shift' \
-  '      continue' \
-  '    elif [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then' \
-  '      out_file="$2"' \
-  '      shift 2' \
-  '      continue' \
-  '    fi' \
-  '  else' \
-  '    if [ -n "${E2E_CODEX_PROMPT:-}" ]; then' \
-  '      printf '\''%s'\'' "$1" > "$E2E_CODEX_PROMPT"' \
-  '    fi' \
+  '  if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then' \
+  '    out_file="$2"' \
+  '    shift 2' \
+  '    continue' \
   '  fi' \
   '  shift' \
   'done' \

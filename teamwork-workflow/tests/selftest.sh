@@ -993,12 +993,10 @@ MOCK_BIN="$TMP_DIR/mock-bin"
 mkdir -p "$MOCK_BIN"
 cat > "$MOCK_BIN/claude" <<'EOF'
 #!/usr/bin/env bash
-LAST_ARG=""
-for a in "$@"; do
-  LAST_ARG="$a"
-done
 if [[ -n "${MOCK_CLAUDE_PROMPT_OUT:-}" ]]; then
-  printf '%s\n' "$LAST_ARG" > "$MOCK_CLAUDE_PROMPT_OUT"
+  cat > "$MOCK_CLAUDE_PROMPT_OUT"
+else
+  cat >/dev/null
 fi
 cat <<'PLAN'
 # Milestones: mock
@@ -1026,15 +1024,16 @@ chmod +x "$MOCK_BIN/claude"
 cat > "$MOCK_BIN/codex" <<'EOF'
 #!/usr/bin/env bash
 OUT=""
-LAST_ARG=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -o) OUT="${2:-}"; shift 2 ;;
-    *) LAST_ARG="$1"; shift ;;
+    *) shift ;;
   esac
 done
 if [[ -n "${MOCK_CODEX_PROMPT_OUT:-}" ]]; then
-  printf '%s\n' "$LAST_ARG" > "$MOCK_CODEX_PROMPT_OUT"
+  cat > "$MOCK_CODEX_PROMPT_OUT"
+else
+  cat >/dev/null
 fi
 printf '# Audit\n\n審計結論：通過\n' > "$OUT"
 EOF

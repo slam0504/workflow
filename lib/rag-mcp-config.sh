@@ -67,7 +67,7 @@ wf_rag_mcp_state() {
   local home_override="${2:-}"
   local rag_root="${3:-}"
   local rag_db="${4:-}"
-  local rag_mode fmt cfg_path py_tool rag_mcp_py
+  local rag_mode fmt cfg_path py_tool py_bin rag_mcp_py
 
   rag_mode=$(wf_agent_rag_mode "$agent_id") || return 1
   if [ "$rag_mode" != "mcp" ]; then
@@ -83,8 +83,9 @@ wf_rag_mcp_state() {
   fi
 
   py_tool=$(_wf_rag_mcp_script_path) || return 1
+  py_bin=$(wf_python_bin) || return 1
   rag_mcp_py=$(_wf_rag_mcp_py_path "$rag_root")
-  python3 -B -I "$py_tool" "$fmt" "$cfg_path" "$WF_RAG_MCP_SERVER_NAME" "$rag_mcp_py" "$rag_db" check
+  "$py_bin" -B -I "$py_tool" "$fmt" "$cfg_path" "$WF_RAG_MCP_SERVER_NAME" "$rag_mcp_py" "$rag_db" check
 }
 
 wf_rag_mcp_apply() {
@@ -94,7 +95,7 @@ wf_rag_mcp_apply() {
   local rag_db="${4:-}"
   local dry_run="${5:-0}"
   local backup="${6:-0}"
-  local rag_mode fmt cfg_path py_tool rag_mcp_py state apply_state bak_dest rc
+  local rag_mode fmt cfg_path py_tool py_bin rag_mcp_py state apply_state bak_dest rc
 
   rag_mode=$(wf_agent_rag_mode "$agent_id") || return 1
   if [ "$rag_mode" != "mcp" ]; then
@@ -114,10 +115,11 @@ wf_rag_mcp_apply() {
   fi
 
   py_tool=$(_wf_rag_mcp_script_path) || return 1
+  py_bin=$(wf_python_bin) || return 1
   rag_mcp_py=$(_wf_rag_mcp_py_path "$rag_root")
 
   rc=0
-  state=$(python3 -B -I "$py_tool" "$fmt" "$cfg_path" "$WF_RAG_MCP_SERVER_NAME" "$rag_mcp_py" "$rag_db" check) || rc=$?
+  state=$("$py_bin" -B -I "$py_tool" "$fmt" "$cfg_path" "$WF_RAG_MCP_SERVER_NAME" "$rag_mcp_py" "$rag_db" check) || rc=$?
   if [ "$rc" -ne 0 ]; then
     return "$rc"
   fi
@@ -164,7 +166,7 @@ wf_rag_mcp_apply() {
   fi
 
   rc=0
-  apply_state=$(python3 -B -I "$py_tool" "$fmt" "$cfg_path" "$WF_RAG_MCP_SERVER_NAME" "$rag_mcp_py" "$rag_db" apply) || rc=$?
+  apply_state=$("$py_bin" -B -I "$py_tool" "$fmt" "$cfg_path" "$WF_RAG_MCP_SERVER_NAME" "$rag_mcp_py" "$rag_db" apply) || rc=$?
   if [ "$rc" -ne 0 ]; then
     return "$rc"
   fi

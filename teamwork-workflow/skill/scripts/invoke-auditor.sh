@@ -21,8 +21,11 @@ SCRIPT_DIR=$(_wf_resolve_script_dir "${BASH_SOURCE[0]}")
 REPO_ROOT=$(cd -P "${SCRIPT_DIR}/../../.." && pwd)
 DISPATCH="${REPO_ROOT}/lib/wf-dispatch.sh"
 CHECK_ARTIFACTS="${SCRIPT_DIR}/check-artifacts.sh"
+COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
 I18N_LIB="${REPO_ROOT}/lib/i18n.sh"
 
+# shellcheck disable=SC1090
+source "$COMMON_LIB"
 # shellcheck disable=SC1090
 source "$I18N_LIB"
 
@@ -230,6 +233,21 @@ if [ -n "$CONFIRM_SCOPE" ] && [ "$CONFIRM_ROUND" -ne 1 ]; then
   exit 1
 fi
 
+WORKDIR=$(wf_norm_path "$WORKDIR")
+REQUEST=$(wf_norm_path "$REQUEST")
+MILESTONES=$(wf_norm_path "$MILESTONES")
+CHECKLIST=$(wf_norm_path "$CHECKLIST")
+OUTPUT=$(wf_norm_path "$OUTPUT")
+if [ -n "$CONFIG" ]; then
+  CONFIG=$(wf_norm_path "$CONFIG")
+fi
+if [ -n "$RAG_DB" ]; then
+  RAG_DB=$(wf_norm_path "$RAG_DB")
+fi
+if [ -n "$RAG_HARNESS_ROOT" ]; then
+  RAG_HARNESS_ROOT=$(wf_norm_path "$RAG_HARNESS_ROOT")
+fi
+
 if [ ! -d "$WORKDIR" ]; then
   printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
   exit 1
@@ -266,8 +284,9 @@ case "$INLINE_BUDGET" in
 esac
 
 abspath() {
-  local p="$1"
+  local p
   local dir base prefix=""
+  p=$(wf_norm_path "$1")
   if [ "$p" = "/" ]; then
     printf '/\n'
     return 0
