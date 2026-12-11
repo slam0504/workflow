@@ -31,3 +31,5 @@
 | 2026-12-09 | 整合者 | 4.3/4.6 | 本機沙盒限制寫入 workspace 外鄰近目錄與預設 /var/folders TMPDIR | 階段 worktree 改放 /tmp/workflow-p<N> 讓 subagent 免授權跑測，sim-v0.6.sh 傳 TMPDIR=/tmp，均順利通過且 CI 雙平台全綠 |
 
 - **2026-12-09 | 整合者 | 草案 4.6／5.1 與 bdd-acceptance 銜接**：階段分支 `feat/cli-i18n-p1-impl` 的紅燈 commit `93a612a` 漏寫 5.1 `Phase: cli-i18n-p1` trailer，在階段分支上 `--run` 通過，但於 4.6 squash 後遭 `ac_trace.py` 拒絕跨 squash 追溯（符合預期設計）。未改寫／force-push 舊分支，已改從 `cli-i18n-base-v1` 建立 `feat/cli-i18n-p1-impl-v2` 補齊 `Phase:` trailer、重留紅燈證據 `red-p1-v2.md` 並重新送審。
+
+- **2026-12-11 | 整合者 | 草案 4.4（確認輪 3C）與 5.1 Phase trailer**：`tw-ctx-opt-s1` p1 審查於 r2–r5 連續針對 `pre-audit.sh --verify-cmd` 的「全程不改動受檢工作樹」展開多輪沙盒逃逸追打（副本隔離 → 工作樹 symlink → `.git` symlink → `.git/config core.worktree`）；整合者於第 5 輪停下向使用者說明假設與現況，經使用者選擇「一次修完 B4 後授權進入單次確認輪 3C 收尾」。另於合併前主動檢出舊分支紅燈 commit `7101f12` 缺 5.1 `Phase:` trailer（會於 4.6 squash 追溯失敗），比照 `cli-i18n` 不改寫舊分支，新建 `feat/tw-ctx-opt-s1-p1-core-v2` 補齊 `Phase: tw-ctx-opt-s1-p1` 並重留 `red-p1-v2.md` 與 `acceptance-run-p1-v2.md`。

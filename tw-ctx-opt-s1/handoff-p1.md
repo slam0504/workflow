@@ -1,21 +1,21 @@
-# 交接紀錄：tw-ctx-opt-s1-p1（r5 修正後）
+# 交接紀錄：tw-ctx-opt-s1-p1（v2 分支，確認輪 3C）
 
-- **結論**：已依 `review-p1-r4.md` 完成最後唯一阻塞 B3 的 `.git` 符號連結重建與全沙盒（含 `.git`）符號連結預檢（最新受審 SHA `22890c324b910c059dcdf3275b20b1a2a6dde964`），進入 4.4 第 5 輪獨立審查。
+- **結論**：已完成 r5 唯一阻塞 B4（淨化沙盒 `.git/config`、清除 Git 環境變數、預檢 `--show-toplevel`/`--absolute-git-dir` 並補 `(k)` 回歸測試），同時因原分支紅燈 commit 漏寫 5.1 `Phase:` trailer，已從 `tw-ctx-opt-s1-base-v1` 建立乾淨階段分支 `feat/tw-ctx-opt-s1-p1-core-v2`（tree 與 `0dfeb7e` 完全一致、全部 commit 皆附 `Phase: tw-ctx-opt-s1-p1` trailer），最新受審 SHA `87d73a350a5ba0dc6120f9e5df84088b3b072d7f`，經使用者明示授權進入單次確認輪 `3C`。
 - **分支與基準**：
-  - 階段分支：`feat/tw-ctx-opt-s1-p1-core`（已推送至 `origin`）
+  - 階段分支：`feat/tw-ctx-opt-s1-p1-core-v2`（已推送至 `origin`）
   - 基準 SHA（`origin/feat/tw-ctx-opt-s1` / `tw-ctx-opt-s1-base-v1`）：`a4a1beb9c62a488d22307f713e17adc27f43a0c5`
-  - 紅燈 SHA：`7101f1271d19b413d927152ee4ae7e56ad8e0346`
-  - r4 受審 SHA：`32916e22110c3dc86077b4f910fae404f1252d3e`
-  - **r5 受審 SHA**：`22890c324b910c059dcdf3275b20b1a2a6dde964`
-  - Worktree：`/Users/eason/playground/workflow-p1`（工作目錄乾淨）
-- **r4->r5 修正摘要（`32916e2..22890c3`）**：
+  - v2 紅燈 SHA（含 `Phase: tw-ctx-opt-s1-p1`）：`4bf551ec1ad6bc9235955e8c9fc700b22763ed7e`
+  - r5 受審 SHA（舊分支）：`22890c324b910c059dcdf3275b20b1a2a6dde964`
+  - **本輪 3C 受審 SHA**：`87d73a350a5ba0dc6120f9e5df84088b3b072d7f`（與舊分支 `0dfeb7e` tree 差異為空）
+  - Worktree：`/Users/eason/playground/workflow-p1-v2`（工作目錄乾淨）
+- **r5->3C 修正摘要（`22890c3..87d73a3`）**：
   - `pre-audit.sh`：
-    - line 120（`create_verify_sandbox`）：`if [ -L "${workdir}/.git" ] || [ ! -d "${workdir}/.git" ]; then` 確保 `.git` 為符號連結時一併重建為獨立實體 `.git` 目錄，不共用原 repo 的 `.git` 與 index。
-    - line 233（`check_sandbox_symlinks`）：改為 `find "$sandbox_dir" -type l -print`，不再 prune `.git`，使沙盒內所有檔案與 `.git/` 內部的符號連結全數納入預檢，命中不安全連結即記 `[硬阻塞:驗收沙盒符號連結逃逸]` 並跳過 `--verify-cmd`（exit 2）。
-  - `tests/test_tw_ctx_opt_s1_bdd.py`（+89/-0 行）：於 `test_TWS1_S02_2` 末尾增補 `(j1)`（`.git` 為符號連結指向外部 git 目錄時，驗證原 repo index 與 `src/app.sh` 內容位元組均不變）與 `(j2)`（`.git/info/escape-link` 符號連結於執行前阻斷 exit 2），零刪改既有斷言。
+    - `create_verify_sandbox`：移除複製原 `.git/config`，一律清除沙盒 `.git/hooks` 並寫入乾淨的最小化 standalone `.git/config`（消除 `core.worktree`、`core.hooksPath`、`core.fsmonitor`、`include.path` 等設定逃逸）。
+    - 執行 `--verify-cmd` 前以 `env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null` 預檢 `rev-parse --show-toplevel == $SANDBOX_WORK` 且 `--absolute-git-dir == "${SANDBOX_WORK}/.git"`，不符即記 `[硬阻塞:驗收沙盒工作樹隔離失敗]` 並跳過執行（exit 2）；子 shell 執行 `--verify-cmd` 亦先 `unset` 上述 6 個環境變數。
+  - `tests/test_tw_ctx_opt_s1_bdd.py`：新增 `(k)` `core.worktree` 回歸測試（`git config --local core.worktree <orig>` 下跑 `--verify-cmd "git restore -- src/app.sh"`，驗證 exit 2、`[硬阻塞:驗收指令污染工作樹]` 且原始檔位元組未變）。
 - **驗證與 BDD 證據**：
   - 核准紀錄：`tw-ctx-opt-s1/acceptance-approval-v1.md`（`--verify-chain` 通過）
-  - 紅燈證據：`tw-ctx-opt-s1/red-p1.md`（12 個新增案例真實紅燈）
-  - r5 完整 BDD 驗收：`tw-ctx-opt-s1/acceptance-run-p1-r5.md`（13/13 必驗案例通過）
-  - 靜態與品質門禁：`shellcheck -S warning`（`pre-audit.sh`）、`/bin/bash -n`、`doc-size-gate.sh --ci`、`check-agent-neutrality.sh --ci` 皆 exit 0。
-- **下一步**：由整合者呼叫 `invoke-reviewer.sh` 執行 p1 r5 獨立唯讀審查。
+  - v2 紅燈證據：`tw-ctx-opt-s1/red-p1-v2.md`（12 個新增案例真實紅燈，紅燈 commit `4bf551e` 含 `Phase: tw-ctx-opt-s1-p1`）
+  - v2 完整 BDD 驗收：`tw-ctx-opt-s1/acceptance-run-p1-v2.md`（13/13 必驗案例通過，紅燈至 HEAD 測試檔無差異）
+  - 靜態與品質門禁：`shellcheck -S warning`、`/bin/bash -n`、`doc-size-gate.sh --ci`、`check-agent-neutrality.sh --ci`、`scan-quiet.sh`（`test-entries.sh` & `selftest.sh` PASS=203 FAIL=0）皆通過。
+- **下一步**：由整合者呼叫 `invoke-reviewer.sh` 執行使用者授權之單次確認輪 `3C`（`review-p1-r6-3c.md`），通過後進入 4.5／4.6／4.7。
