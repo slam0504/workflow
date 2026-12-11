@@ -56,5 +56,5 @@
 | **向使用者提問確認** | 宿主問答工具或純文字提問 | 純文字提問 |
 | **派發子任務（Explorer / Orchestrator / Builder）** | 派發隔離 subagent（依中立 tier 對應宿主參數） | 由主 session 依里程碑**循序執行** |
 | **平行寫檔隔離** | 原生 branch/worktree 隔離或標準 `git worktree` | 依里程碑循序執行（無 git repo 則嚴格切分不重疊路徑） |
-| **主動巡檢（防卡死）** | 排程工具每 10 分鐘跑 `check-stale.sh` | **被動巡檢**：於里程碑交接點執行 `check-stale.sh` |
+| **巡檢與防卡死機制** | **事件驅動為主＋單次條件逾時防呆**（收到子代理回覆即取消計時器；僅於逾時且 `check-stale.sh <run-dir>/progress.md --alert-only` 回傳 exit `1`（`STALE`）時喚醒 Sentinel）；僅具傳統週期排程者退回低頻週期巡檢（搭配 `--alert-only`） | **被動巡檢**：於里程碑交接點執行 `check-stale.sh` |
 | **Self-Succession（自我接班）** | Sentinel 終止舊 Orchestrator 並派全新實例讀 `handover.md` | 寫完 `handover.md` 後提示使用者開新對話或 `/compact` 續跑 |

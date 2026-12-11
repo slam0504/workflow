@@ -3,25 +3,59 @@ set -euo pipefail
 
 PROGRESS_FILE=""
 MAX_MINUTES=20
+ALERT_ONLY=0
 
 usage() {
-  echo "Usage: $0 <progress.md> [--max-minutes <N>]" >&2
+  echo "Usage: $0 <progress.md> [--max-minutes <N>] [--alert-only]" >&2
   exit 1
 }
 
+PARSE_OPTS=1
 while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --max-minutes) MAX_MINUTES="${2:-}"; shift 2 ;;
-    -h|--help) usage ;;
-    *)
-      if [[ -z "$PROGRESS_FILE" ]]; then
-        PROGRESS_FILE="$1"; shift
-      else
-        echo "Unexpected argument: $1" >&2
+  if [[ "$PARSE_OPTS" -eq 1 ]]; then
+    case "$1" in
+      --max-minutes)
+        if [[ $# -lt 2 ]]; then
+          echo "Error: --max-minutes requires a value" >&2
+          usage
+        fi
+        MAX_MINUTES="$2"
+        shift 2
+        ;;
+      --alert-only)
+        ALERT_ONLY=1
+        shift
+        ;;
+      -h|--help)
         usage
-      fi
-      ;;
-  esac
+        ;;
+      --)
+        PARSE_OPTS=0
+        shift
+        ;;
+      -*)
+        echo "Unknown option: $1" >&2
+        usage
+        ;;
+      *)
+        if [[ -z "$PROGRESS_FILE" ]]; then
+          PROGRESS_FILE="$1"
+          shift
+        else
+          echo "Unexpected argument: $1" >&2
+          usage
+        fi
+        ;;
+    esac
+  else
+    if [[ -z "$PROGRESS_FILE" ]]; then
+      PROGRESS_FILE="$1"
+      shift
+    else
+      echo "Unexpected argument: $1" >&2
+      usage
+    fi
+  fi
 done
 
 [[ -n "$PROGRESS_FILE" ]] || usage
@@ -37,7 +71,9 @@ if [[ -z "$STATUS" || -z "$UPDATED_AT" ]]; then
 fi
 
 if [[ "$STATUS" == "done" || "$STATUS" == "waiting-handover" ]]; then
-  echo "OK: status=$STATUS (no staleness alert)"
+  if [[ "$ALERT_ONLY" -eq 0 ]]; then
+    echo "OK: status=$STATUS (no staleness alert)"
+  fi
   exit 0
 fi
 
@@ -60,4 +96,6 @@ if (( AGE_SEC > MAX_SEC )); then
   exit 1
 fi
 
-echo "FRESH: status=$STATUS updated_at='$UPDATED_AT' age=${AGE_SEC}s threshold=${MAX_SEC}s"
+if [[ "$ALERT_ONLY" -eq 0 ]]; then
+  echo "FRESH: status=$STATUS updated_at='$UPDATED_AT' age=${AGE_SEC}s threshold=${MAX_SEC}s"
+fi

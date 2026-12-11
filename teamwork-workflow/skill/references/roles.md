@@ -80,7 +80,7 @@ Run 目錄：<run-dir>
    - 若屬白名單純文件／微改動（純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；排除程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；禁以改動行數少跳過程式碼審查），可用 scripts/scaffold-artifact.sh --type skip 產生 <run-dir>/audit-m<N>-skip.md 並通過 check-artifacts.sh skip 檢核，將 progress.md 標為 skipped-audit。Final Success Audit 不可免除。
 3. 審計結論為「需修正」時，先對照檔案與命令實測對抗查證（預設批評也可能是錯的，不表決），確認後開新 Builder 附上審計報告路徑修正；同一里程碑連續 2 輪未過時，自動升級 Builder 等級（fast -> default -> high）；第 3 輪仍未過且無第一層硬阻塞時，呈報使用者決定是否進入單次確認輪 --confirm-round（3C）。
 4. 每次狀態變化都更新 <run-dir>/progress.md（含 Updated-At 時間戳）。
-5. 滿足 Self-Succession 條件（每完成 2 個里程碑、累計派發 >6 次子任務、或單一里程碑 >3 輪修正）時，以 scripts/scaffold-artifact.sh --type handover 生成並補齊 handover.md 且通過 check-artifacts.sh 檢核，立即請求接班並結束。
+5. 滿足 Self-Succession 條件（每完成 3–4 個輕量里程碑，高耦合／重型里程碑可提前於 2 個交接；或累計派發超過 8 次子任務；或單一里程碑退回 ≥ 2 輪；或宿主回報 context 使用率 > 55%）時，以 scripts/scaffold-artifact.sh --type handover 生成並補齊 handover.md 且通過 check-artifacts.sh 檢核，立即請求接班並結束。
 
 限制：
 - 不親自投入大型實作；不略過白名單外之獨立審計；遇調度／CLI 失敗（exit 2/3/4）或規格矛盾立即上報。
