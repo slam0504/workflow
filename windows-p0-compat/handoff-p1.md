@@ -31,4 +31,4 @@
 2. 通過後依 4.5 squash 合併至 `feat/windows-p0-compat` 並執行 4.6 整合驗證。
 
 ## 4. 環境設定（嚴禁寫入密碼或 Token）
-- 執行 `WINP0_S05_2` 實機 Windows 驗收須設定 `WINP0_RUN_GCP_SANDBOX=1`、`WINP0_GCP_PROJECT=wf-win-test-20261211`、`WINP0_GCP_ZONE=asia-east1-b`、`WINP0_GCP_INSTANCE=wf-win-2022`（預設值同此）；未設 `WINP0_RUN_GCP_SANDBOX=1` 時該測試以 `AC-MISSING:` skip。
+- 執行 `WINP0_S05_2` 實機 Windows 驗收須設定 `WINP0_RUN_GCP_SANDBOX=1`、`WINP0_GCP_PROJECT=wf-win-test-20261211`、`WINP0_GCP_ZONE=asia-east1-b`、`WINP0_GCP_VM=wf-win-2022`（預設值同此）；未設 `WINP0_RUN_GCP_SANDBOX=1` 時該測試以 `AC-MISSING:` skip。
