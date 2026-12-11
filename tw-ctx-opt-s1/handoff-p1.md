@@ -1,21 +1,19 @@
-# 交接紀錄：tw-ctx-opt-s1-p1（r2 修正後）
+# 交接紀錄：tw-ctx-opt-s1-p1（r3 修正後）
 
-- **結論**：已依 `review-p1-r1.md` 完成 B1/B2/B3 阻塞修正與 S1/S2 文件同步並補齊回歸斷言（最新受審 SHA `6c206f0eb1d7a22e848fbc9ad91178decf3656e2`），進入 4.4 第 2 輪獨立審查。
+- **結論**：已依 `review-p1-r2.md` 徹底修復唯一剩餘阻塞 B3（以隔離快照副本執行 `--verify-cmd` 並作內容層級快照比對，確保原始受檢工作樹零寫入），最新受審 SHA `a84c4f67a3ccbccf33205c7b9907f3d97cda63a1`，進入 4.4 第 3 輪獨立審查。
 - **分支與基準**：
   - 階段分支：`feat/tw-ctx-opt-s1-p1-core`（已推送至 `origin`）
   - 基準 SHA（`origin/feat/tw-ctx-opt-s1` / `tw-ctx-opt-s1-base-v1`）：`a4a1beb9c62a488d22307f713e17adc27f43a0c5`
   - 紅燈 SHA：`7101f1271d19b413d927152ee4ae7e56ad8e0346`
-  - r1 受審 SHA：`807e5d85504c88314076a63f983876cd84b91c94`
-  - **r2 受審 SHA**：`6c206f0eb1d7a22e848fbc9ad91178decf3656e2`
+  - r2 受審 SHA：`6c206f0eb1d7a22e848fbc9ad91178decf3656e2`
+  - **r3 受審 SHA**：`a84c4f67a3ccbccf33205c7b9907f3d97cda63a1`
   - Worktree：`/Users/eason/playground/workflow-p1`（工作目錄乾淨）
-- **r1 審查修正摘要（`807e5d8..6c206f0`）**：
-  - B1（`slice-milestone.sh`）：改用 `line_indent(s)` 與 `pending_blanks` 完整保留所選 AC 的巢狀子條列與空白後縮排續行；`test_TWS1_S01_1_slice_milestone_normal` 增補巢狀回歸斷言。
-  - B2（`pre-audit.sh`）：區分 `ALLOW_MODE`（`list` / `none` / `unset`），當宣告 `- **允許修改檔案**：無` 時阻斷任何追蹤與未追蹤檔變更（exit 2）；`test_TWS1_S02_2` 增補回歸案例。
-  - B3（`pre-audit.sh`）：建檔前拒絕 `--output` 或 `--log-dir` 落入 `--workdir`（exit 1）；先快照 `git status`、執行 `--verify-cmd` 後重採 diff／邊界／紅旗並比對前後 status（不一致記 `[硬阻塞:驗收指令污染工作樹]` exit 2）；`test_TWS1_S02_2` 增補回歸案例。
-  - S1/S2（`SKILL.md`、`roles.md`、`teamwork-spec.md`）：`--prev-audit` 限縮為 `R >= 2` 修正輪次且有前輪報告時帶入；`pre-audit.sh` 範例補上 `--base-ref <milestone-base-sha>` 指引。
+- **r2->r3 修正摘要（`6c206f0..a84c4f6`）**：
+  - `pre-audit.sh`：新增 `create_verify_sandbox`（同時支援 `.git` 目錄與 git worktree `.git` 檔，複製後完全隔離原 repo／worktree）與 `capture_worktree_snapshot`（擷取 `HEAD`、`status --porcelain --untracked-files=all`、cached/unstaged `--binary` diff、所有未追蹤檔型態與 `git hash-object`）。`--verify-cmd` 一律於 `$TMP_DIR/verify-sandbox` 內執行，前後快照不一致即記 `[硬阻塞:驗收指令污染工作樹]` 並 exit 2；原始 `$WORKDIR` 全程零寫入。
+  - `tests/test_tw_ctx_opt_s1_bdd.py`：保留全部既有斷言，於 `test_TWS1_S02_2` 增補：(f) 原始禁止檔 `config/prod.conf` 位元組完全不變且殘留檔不存在於原 repo；(g) 已修改之允許檔 `src/app.sh` 於 `--verify-cmd` 被改寫內容（`git status` 字串不變）仍被攔截（exit 2）且原檔維持內容 A。
 - **驗證與 BDD 證據**：
   - 核准紀錄：`tw-ctx-opt-s1/acceptance-approval-v1.md`（`--verify-chain` 通過）
   - 紅燈證據：`tw-ctx-opt-s1/red-p1.md`（12 個新增案例真實紅燈）
-  - r2 完整 BDD 驗收：`tw-ctx-opt-s1/acceptance-run-p1-r2.md`（13/13 必驗案例通過；紅燈後僅於 `tests/test_tw_ctx_opt_s1_bdd.py` 增補 156 行回歸強化斷言，無削弱）
-  - 靜態與測試：`shellcheck -S warning`（6 支異動 `.sh`）exit 0、`/bin/bash -n` exit 0、`doc-size-gate.sh --ci` & `check-agent-neutrality.sh --ci` exit 0、`scan-quiet.sh` `test-entries.sh` & `selftest.sh`（PASS=203 FAIL=0）exit 0。
-- **下一步**：由整合者呼叫 `invoke-reviewer.sh` 執行 p1 r2 獨立唯讀審查。
+  - r3 完整 BDD 驗收：`tw-ctx-opt-s1/acceptance-run-p1-r3.md`（13/13 必驗案例通過；紅燈後僅於 `tests/test_tw_ctx_opt_s1_bdd.py` 增補回歸斷言，無削弱）
+  - 靜態與品質門禁：`shellcheck -S warning`（`pre-audit.sh`）、`/bin/bash -n`、`tests/scan-quiet.sh`、`doc-size-gate.sh --ci`、`check-agent-neutrality.sh --ci` 皆 exit 0。
+- **下一步**：由整合者呼叫 `invoke-reviewer.sh` 執行 p1 r3 獨立唯讀審查。
