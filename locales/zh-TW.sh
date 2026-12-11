@@ -53,6 +53,7 @@ wf_locale_lookup_zh_TW() {
     install.rag.cli_fallback) printf '%s' '[INFO] %s 的 RAG 使用 CLI 模式（不寫入 MCP 設定檔）。' ;;
     install.rag.status_header) printf '%s' 'RAG 整合狀態：' ;;
     install.ac.status_header) printf '%s' 'agent-context 整合狀態：' ;;
+    install.ac.status_index_hint) printf '%s' '  提示：索引非 clean 或無法判定；請手動執行 agent-context reconcile 或 rebuild（唯讀檢查不會自動寫入）。' ;;
     install.ac.empty_flag) printf '%s' '錯誤：%s 不可為空' ;;
     install.ac.invalid_path) printf '%s' '錯誤：%s 的值無效：%s' ;;
     install.ac.missing_root) printf '%s' '錯誤：設定 --ac-python、--ac-config-dir 或 --ac-local-config 時必須提供 --ac-root（或既有 roles.conf 已設 ac_root）' ;;
@@ -65,6 +66,7 @@ wf_locale_lookup_zh_TW() {
     install.next.rag_cli_index) printf '%s' '  建立索引範例：python3 %s rebuild --db %s ...' ;;
     install.next.rag_cli_upgrade) printf '%s' '  之後升級為 MCP 模式：%s' ;;
     install.next.rag_mcp_done) printf '%s' '  已為以下 Agent 註冊唯讀 ai-harness-rag MCP Server：%s' ;;
+    install.next.ac_mcp_done) printf '%s' '  已為以下 Agent 註冊唯讀 agent-context MCP Server：%s' ;;
     install.next.rag_mcp_restart) printf '%s' '  請重新啟動上述 Agent 以載入 MCP Server。' ;;
 
     uninstall.usage.header) printf '%s' '用法：%s [選項]' ;;

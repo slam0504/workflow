@@ -432,11 +432,21 @@ wf_assert_contains "T7.4 json conflict apply reports conflict" "$out" "conflict"
 wf_assert_eq "T7.5 json conflict apply leaves file untouched" "$conf_json_sum" "$(_file_cksum "$conf_json")"
 
 rc=0
+out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --dry-run --backup 2>&1) || rc=$?
+wf_assert_rc "T7.6a json conflict --dry-run --backup exits 0" 0 "$rc" "$out"
+wf_assert_eq "T7.6b json conflict --dry-run --backup outputs updated" "updated" "$out"
+wf_assert_eq "T7.6c json conflict --dry-run --backup leaves file untouched" "$conf_json_sum" "$(_file_cksum "$conf_json")"
+conf_dry_bak=$(find "$(dirname "$conf_json")" -maxdepth 1 -name 'mcp_config.json.bak.*' | wc -l | tr -d ' ')
+wf_assert_eq "T7.6d json conflict --dry-run creates no backup" "0" "$conf_dry_bak"
+
+rc=0
 out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
-wf_assert_rc "T7.6 json conflict apply --backup still exits 4" 4 "$rc" "$out"
-wf_assert_eq "T7.7 json conflict apply --backup leaves file untouched" "$conf_json_sum" "$(_file_cksum "$conf_json")"
-conf_bak_cnt=$(find "$(dirname "$conf_json")" -maxdepth 1 -name 'mcp_config.json.bak.*' | wc -l | tr -d ' ')
-wf_assert_eq "T7.8 json conflict creates no backup" "0" "$conf_bak_cnt"
+wf_assert_rc "T7.6e json conflict apply --backup exits 0" 0 "$rc" "$out"
+wf_assert_eq "T7.6f json conflict apply --backup outputs updated" "updated" "$out"
+conf_json_bak=$(find "$(dirname "$conf_json")" -maxdepth 1 -name 'mcp_config.json.bak.*' | head -n 1)
+wf_assert_ne "T7.7 json conflict apply --backup creates backup" "" "$conf_json_bak"
+wf_assert_eq "T7.7b json conflict backup preserves original bytes" "$conf_json_sum" "$(_file_cksum "$conf_json_bak")"
+wf_assert_eq "T7.8 json conflict post-backup --check outputs unchanged" "unchanged" "$(python3 -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
 
 conf_toml="${WF_TEST_TMP}/conflict/config.toml"
 printf '[mcp_servers.agent-context]\ncommand = "python3"\nargs = ["-m", "agent_context.cli", "mcp"]\n\n[mcp_servers.agent-context.env]\nPYTHONPATH = "/other/src"\n' > "$conf_toml"
@@ -452,12 +462,36 @@ out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml" --ac-pyt
 wf_assert_rc "T7.11 toml conflict apply exits 4" 4 "$rc" "$out"
 wf_assert_eq "T7.12 toml conflict apply leaves file untouched" "$conf_toml_sum" "$(_file_cksum "$conf_toml")"
 
-# TOML unexpected subtable under agent-context -> conflict
+rc=0
+out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+wf_assert_rc "T7.12b toml conflict apply --backup exits 0" 0 "$rc" "$out"
+wf_assert_eq "T7.12c toml conflict apply --backup outputs updated" "updated" "$out"
+conf_toml_bak=$(find "$(dirname "$conf_toml")" -maxdepth 1 -name 'config.toml.bak.*' | head -n 1)
+wf_assert_ne "T7.12d toml conflict apply --backup creates backup" "" "$conf_toml_bak"
+wf_assert_eq "T7.12e toml conflict backup preserves original bytes" "$conf_toml_sum" "$(_file_cksum "$conf_toml_bak")"
+wf_assert_eq "T7.12f toml conflict post-backup --check outputs unchanged" "unchanged" "$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
+
+# TOML unexpected subtable under agent-context -> conflict without --backup, clean replace with --backup
 conf_toml_sub="${WF_TEST_TMP}/conflict/subtable.toml"
 printf '[mcp_servers.agent-context]\ncommand = "%s"\nargs = ["-B", "-m", "agent_context.cli", "mcp", "--config-dir", "%s/config"]\n\n[mcp_servers.agent-context.env]\nPYTHONPATH = "%s/src"\n\n[mcp_servers.agent-context.extra]\nk = 1\n' "$AC_PYTHON" "$AC_ROOT" "$AC_ROOT" > "$conf_toml_sub"
 rc=0
 out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_sub" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_eq "T7.13 toml unexpected subtable detected as conflict" "conflict" "$out"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_sub" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+wf_assert_rc "T7.14 toml unexpected subtable --backup exits 0" 0 "$rc" "$out"
+wf_assert_eq "T7.15 toml unexpected subtable post-backup --check unchanged" "unchanged" "$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_sub" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
+
+# TOML inline table conflict with --backup
+conf_toml_inline="${WF_TEST_TMP}/conflict/inline.toml"
+printf 'mcp_servers = { "ai-harness-rag" = { command = "python3", args = ["/opt/rag/rag_mcp.py", "--db", "/opt/rag/k.sqlite"] }, "agent-context" = { command = "/old/py", args = ["-m", "agent_context.cli", "mcp"], env = { PYTHONPATH = "/old/src" } } }\n' > "$conf_toml_inline"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_inline" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+wf_assert_rc "T7.16 toml inline conflict without --backup exits 4" 4 "$rc" "$out"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_inline" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+wf_assert_rc "T7.17 toml inline conflict --backup exits 0" 0 "$rc" "$out"
+wf_assert_eq "T7.18 toml inline conflict post-backup --check unchanged" "unchanged" "$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_inline" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
 
 # =============================================================================
 # 8. Invalid existing config files -> exit 2, untouched
@@ -622,11 +656,22 @@ out=$(wf_ac_mcp_apply "codex" "$TEST_HOME" "$AC_ROOT" "$AC_PYTHON" "$AC_CFG_CUST
 wf_assert_rc "T10.24 wf_ac_mcp_apply codex exit 0" 0 "$rc" "$out"
 wf_assert_eq "T10.25 wf_ac_mcp_status codex unchanged" "unchanged" "$(wf_ac_mcp_status "codex" "$TEST_HOME" "$AC_ROOT" "$AC_PYTHON" "$AC_CFG_CUSTOM" "$AC_LOCAL_CFG")"
 
-# Conflict via wrapper -> exit 4, untouched
+# Conflict via wrapper -> without backup exit 4, with backup previews & updates cleanly
+rc=0
+out=$(wf_ac_mcp_apply "agy" "$TEST_HOME" "$AC_ROOT" "$AC_PYTHON" "" "" 0 0 2>&1) || rc=$?
+wf_assert_rc "T10.26 wf_ac_mcp_apply conflict (no backup) returns exit 4" 4 "$rc" "$out"
+wf_assert_eq "T10.27 wf_ac_mcp_status shows conflict" "conflict" "$(wf_ac_mcp_status "agy" "$TEST_HOME" "$AC_ROOT" "$AC_PYTHON")"
+rc=0
+out=$(wf_ac_mcp_apply "agy" "$TEST_HOME" "$AC_ROOT" "$AC_PYTHON" "" "" 1 1 2>&1) || rc=$?
+wf_assert_rc "T10.27b wf_ac_mcp_apply conflict (dry_run=1 backup=1) exits 0" 0 "$rc" "$out"
+wf_assert_contains "T10.27c dry_run=1 backup=1 previews backup" "$out" '\[DRY-RUN\] cp -p'
+wf_assert_contains "T10.27d dry_run=1 backup=1 previews updated" "$out" '\[DRY-RUN\].*updated'
+wf_assert_eq "T10.27e dry_run=1 backup=1 keeps conflict state" "conflict" "$(wf_ac_mcp_status "agy" "$TEST_HOME" "$AC_ROOT" "$AC_PYTHON")"
 rc=0
 out=$(wf_ac_mcp_apply "agy" "$TEST_HOME" "$AC_ROOT" "$AC_PYTHON" "" "" 0 1 2>&1) || rc=$?
-wf_assert_rc "T10.26 wf_ac_mcp_apply conflict returns exit 4" 4 "$rc" "$out"
-wf_assert_eq "T10.27 wf_ac_mcp_status shows conflict" "conflict" "$(wf_ac_mcp_status "agy" "$TEST_HOME" "$AC_ROOT" "$AC_PYTHON")"
+wf_assert_rc "T10.27f wf_ac_mcp_apply conflict (backup=1) exits 0" 0 "$rc" "$out"
+wf_assert_contains "T10.27g wf_ac_mcp_apply conflict (backup=1) outputs updated" "$out" '\[OK\].*updated'
+wf_assert_eq "T10.27h post-backup status becomes unchanged" "unchanged" "$(wf_ac_mcp_status "agy" "$TEST_HOME" "$AC_ROOT" "$AC_PYTHON")"
 
 # Legacy CLI-only adapter fallback
 LEGACY_AGENTS="${WF_TEST_TMP}/legacy-agents"
@@ -676,4 +721,4 @@ export HOME="$OLD_HOME"
 REAL_HOME_AFTER=$(_real_home_snapshot "$REAL_HOME_ORIG")
 wf_assert_eq "T10.36 real HOME completely untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 142
+wf_test_summary 165

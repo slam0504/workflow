@@ -357,9 +357,10 @@ def handle_json(
             return "unchanged"
         if check:
             return "conflict"
-        raise ConfigConflictError(
-            f"existing '{server_name}' entry in '{real_path}' differs from expected configuration"
-        )
+        if not backup:
+            raise ConfigConflictError(
+                f"existing '{server_name}' entry in '{real_path}' differs from expected configuration"
+            )
 
     if check:
         return "missing"
@@ -1034,7 +1035,7 @@ def _apply_pos_edits(text: str, edits: list) -> str:
     return text
 
 
-def _insert_into_inline_mcp_servers(
+def _edit_inline_mcp_servers(
     raw: str,
     span: _InlineTableSpan,
     server_name: str,
@@ -1042,42 +1043,85 @@ def _insert_into_inline_mcp_servers(
     eol: str,
 ) -> str:
     entries = span.entries
+    matching_indices = [i for i, e in enumerate(entries) if e.key_path[0] == server_name]
+    formatted_val = _format_toml_inline_value(expected_entry)
     formatted_entry = _format_toml_inline_entry(server_name, expected_entry)
 
-    if not entries:
-        between = raw[span.open_pos + 1 : span.close_pos]
-        if "\n" not in between:
-            return _apply_pos_edits(raw, [(span.open_pos + 1, span.close_pos, f" {formatted_entry} ")])
-        last_nl = raw.rfind("\n", 0, span.close_pos)
-        close_indent = raw[last_nl + 1 : span.close_pos]
-        entry_indent = close_indent + "  " if close_indent.strip() == "" else "  "
-        return _apply_pos_edits(raw, [(last_nl + 1, last_nl + 1, f"{entry_indent}{formatted_entry}{eol}")])
+    if len(matching_indices) == 1 and len(entries[matching_indices[0]].key_path) == 1:
+        entry = entries[matching_indices[0]]
+        return _apply_pos_edits(raw, [(entry.val_start_pos, entry.val_end_pos, formatted_val)])
 
-    last = entries[-1]
-    is_multiline_entries = (
-        "\n" in raw[span.open_pos : last.start_pos]
-        or "\n" in raw[last.val_end_pos : span.close_pos]
-    )
-    if is_multiline_entries:
-        prev_nl = raw.rfind("\n", 0, last.start_pos)
-        if prev_nl != -1 and raw[prev_nl + 1 : last.start_pos].strip() == "":
-            indent = raw[prev_nl + 1 : last.start_pos]
-        else:
-            indent = "  "
-        anchor = (last.comma_pos + 1) if last.comma_pos is not None else last.val_end_pos
-        next_nl = raw.find("\n", anchor, span.close_pos)
-        if next_nl != -1:
-            edits = [(next_nl + 1, next_nl + 1, f"{indent}{formatted_entry}{eol}")]
-            if last.comma_pos is None:
-                edits.append((last.val_end_pos, last.val_end_pos, ","))
-            return _apply_pos_edits(raw, edits)
+    if len(matching_indices) == 0:
+        if not entries:
+            between = raw[span.open_pos + 1 : span.close_pos]
+            if "\n" not in between:
+                return _apply_pos_edits(raw, [(span.open_pos + 1, span.close_pos, f" {formatted_entry} ")])
+            last_nl = raw.rfind("\n", 0, span.close_pos)
+            close_indent = raw[last_nl + 1 : span.close_pos]
+            entry_indent = close_indent + "  " if close_indent.strip() == "" else "  "
+            return _apply_pos_edits(raw, [(last_nl + 1, last_nl + 1, f"{entry_indent}{formatted_entry}{eol}")])
+
+        last = entries[-1]
+        is_multiline_entries = (
+            "\n" in raw[span.open_pos : last.start_pos]
+            or "\n" in raw[last.val_end_pos : span.close_pos]
+        )
+        if is_multiline_entries:
+            prev_nl = raw.rfind("\n", 0, last.start_pos)
+            if prev_nl != -1 and raw[prev_nl + 1 : last.start_pos].strip() == "":
+                indent = raw[prev_nl + 1 : last.start_pos]
+            else:
+                indent = "  "
+            anchor = (last.comma_pos + 1) if last.comma_pos is not None else last.val_end_pos
+            next_nl = raw.find("\n", anchor, span.close_pos)
+            if next_nl != -1:
+                edits = [(next_nl + 1, next_nl + 1, f"{indent}{formatted_entry}{eol}")]
+                if last.comma_pos is None:
+                    edits.append((last.val_end_pos, last.val_end_pos, ","))
+                return _apply_pos_edits(raw, edits)
+            if last.comma_pos is not None:
+                return _apply_pos_edits(raw, [(last.comma_pos + 1, last.comma_pos + 1, f" {formatted_entry}")])
+            return _apply_pos_edits(raw, [(last.val_end_pos, span.close_pos, f", {formatted_entry} ")])
+
         if last.comma_pos is not None:
-            return _apply_pos_edits(raw, [(last.comma_pos + 1, last.comma_pos + 1, f" {formatted_entry}")])
+            return _apply_pos_edits(raw, [(last.val_end_pos, last.val_end_pos, f", {formatted_entry}")])
         return _apply_pos_edits(raw, [(last.val_end_pos, span.close_pos, f", {formatted_entry} ")])
 
-    if last.comma_pos is not None:
-        return _apply_pos_edits(raw, [(last.val_end_pos, last.val_end_pos, f", {formatted_entry}")])
-    return _apply_pos_edits(raw, [(last.val_end_pos, span.close_pos, f", {formatted_entry} ")])
+    first_idx = matching_indices[0]
+    first_entry = entries[first_idx]
+    edits = [(first_entry.start_pos, first_entry.val_end_pos, formatted_entry)]
+    remove_set = set(matching_indices[1:])
+    surviving_indices = [i for i in range(len(entries)) if i not in remove_set]
+    last_surviving_idx = surviving_indices[-1]
+
+    for idx in sorted(remove_set, reverse=True):
+        m = entries[idx]
+        if idx > last_surviving_idx:
+            prev_e = entries[last_surviving_idx]
+            if prev_e.comma_pos is not None and "#" not in raw[prev_e.comma_pos : m.start_pos]:
+                edits.append((prev_e.comma_pos, prev_e.comma_pos + 1, ""))
+            end_del = (m.comma_pos + 1) if m.comma_pos is not None else m.val_end_pos
+            prev_nl = raw.rfind("\n", 0, m.start_pos)
+            next_nl = raw.find("\n", end_del, span.close_pos)
+            if prev_nl != -1 and raw[prev_nl + 1 : m.start_pos].strip() == "" and next_nl != -1 and raw[end_del:next_nl].strip() == "":
+                edits.append((prev_nl + 1, next_nl + 1, ""))
+            else:
+                del_start = m.start_pos
+                while del_start > 0 and raw[del_start - 1] in (" ", "\t"):
+                    del_start -= 1
+                edits.append((del_start, end_del, ""))
+        else:
+            end_del = (m.comma_pos + 1) if m.comma_pos is not None else m.val_end_pos
+            prev_nl = raw.rfind("\n", 0, m.start_pos)
+            next_nl = raw.find("\n", end_del, span.close_pos)
+            if prev_nl != -1 and raw[prev_nl + 1 : m.start_pos].strip() == "" and next_nl != -1 and raw[end_del:next_nl].strip() == "":
+                edits.append((prev_nl + 1, next_nl + 1, ""))
+            else:
+                while end_del < span.close_pos and raw[end_del] in (" ", "\t"):
+                    end_del += 1
+                edits.append((m.start_pos, end_del, ""))
+
+    return _apply_pos_edits(raw, edits)
 
 
 def _validate_toml_with_tomllib(text: str, label: str) -> None:
@@ -1149,23 +1193,60 @@ def handle_toml(
     if has_entry or has_target_section or unexpected_subtables:
         if check:
             return "conflict"
-        raise ConfigConflictError(
-            f"existing '{server_name}' entry in '{real_path}' differs from expected configuration"
-        )
+        if not backup:
+            raise ConfigConflictError(
+                f"existing '{server_name}' entry in '{real_path}' differs from expected configuration"
+            )
 
     eol = "\r\n" if "\r\n" in raw else "\n"
     if parser.mcp_servers_inline is not None:
-        new_text = _insert_into_inline_mcp_servers(
+        new_text = _edit_inline_mcp_servers(
             raw, parser.mcp_servers_inline, server_name, expected_entry, eol
         )
     else:
         block = _format_toml_section(server_name, expected_entry, eol)
-        prefix = raw
-        if prefix and not prefix.endswith("\n"):
-            prefix += eol
-        if prefix and not (prefix.endswith("\n\n") or prefix.endswith("\r\n\r\n")):
-            prefix += eol
-        new_text = prefix + block
+        lines = _split_lf_lines(raw)
+        main_sections = [
+            sec for sec in parser.sections if sec.kind == "table" and sec.path == target_path
+        ]
+        remove_spans = []
+        for sec in parser.sections:
+            if sec.path[:2] == target_path and sec not in main_sections:
+                remove_spans.append((sec.header_line, sec.end_line))
+        for kv in parser.kv_statements:
+            if kv.path[:2] == target_path:
+                in_targeted_sec = any(
+                    sec.path[:2] == target_path and sec.header_line <= kv.start_line < sec.end_line
+                    for sec in parser.sections
+                )
+                if not in_targeted_sec:
+                    remove_spans.append((kv.start_line, kv.end_line))
+
+        if main_sections:
+            main_sec = main_sections[0]
+            ops = [(main_sec.header_line, main_sec.end_line, True)] + [
+                (s, e, False) for (s, e) in remove_spans
+            ]
+            ops.sort(key=lambda item: item[0], reverse=True)
+            for start, end, is_replace in ops:
+                if is_replace:
+                    has_after = end < len(lines)
+                    replacement = [block]
+                    if has_after:
+                        replacement.append(eol)
+                    lines[start:end] = replacement
+                else:
+                    lines[start:end] = []
+            new_text = "".join(lines)
+        else:
+            for start, end in sorted(remove_spans, key=lambda item: item[0], reverse=True):
+                lines[start:end] = []
+            prefix = "".join(lines)
+            if prefix and not prefix.endswith("\n"):
+                prefix += eol
+            if prefix and not (prefix.endswith("\n\n") or prefix.endswith("\r\n\r\n")):
+                prefix += eol
+            new_text = prefix + block
 
     _validate_generated_toml(new_text, server_name, expected_entry)
     if check:

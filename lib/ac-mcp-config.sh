@@ -141,7 +141,7 @@ wf_ac_mcp_apply() {
     return "$rc"
   fi
 
-  if [ "$state" = "conflict" ]; then
+  if [ "$state" = "conflict" ] && [ "$backup" -ne 1 ]; then
     printf 'Error: conflict: existing %s entry in %s differs from expected configuration\n' "$WF_AC_MCP_SERVER_NAME" "$cfg_path" >&2
     return 4
   fi
@@ -154,7 +154,7 @@ wf_ac_mcp_apply() {
       config-absent)
         printf '[DRY-RUN] ac-mcp (%s): created %s\n' "$agent_id" "$cfg_path"
         ;;
-      missing)
+      missing|conflict)
         if [ "$backup" -eq 1 ] && [ -e "$cfg_path" ]; then
           bak_dest=$(wf_next_backup_path "$cfg_path") || return 1
           printf '[DRY-RUN] cp -p %s %s\n' "$cfg_path" "$bak_dest"

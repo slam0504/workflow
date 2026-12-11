@@ -78,6 +78,8 @@ suites=(
   "tests/test-rag-mcp-config.sh"
   "tests/test-rag-installer.sh"
   "tests/test-rag-dispatch.sh"
+  "tests/test-ac-mcp-config.sh"
+  "tests/test-ac-installer.sh"
   "tests/test-ac-dispatch.sh"
   "teamwork-workflow/tests/test-entries.sh"
   "teamwork-workflow/tests/selftest.sh"
