@@ -1,0 +1,2499 @@
+HEAD=46cb1733acbff147e09e7c18c368a16093791d3e
+TIME=2026-12-11 19:05:53 +0800
+
+=== 1/6 Syntax check (bash -n on 47 scripts) ===
+[PASS] 1/6 bash -n (47 scripts)
+
+=== 2/6 Static check (shellcheck -S warning) ===
+[PASS] 2/6 shellcheck -S warning (47 scripts)
+
+=== 3/6 Shell test suites (via tests/scan-quiet.sh) ===
+--- Running tests/test-config-lib.sh ---
+[PASS] T1a wf_repo_root resolves physical repo root
+[PASS] T1b wf_repo_root resolves symlinked directory
+[PASS] T2a default config path uses isolated HOME
+[PASS] T2b WORKFLOW_HOME overrides HOME in wf_config_path
+[PASS] T2c XDG_CONFIG_HOME overrides default config dir
+[PASS] T2d WORKFLOW_CONFIG overrides XDG_CONFIG_HOME and WORKFLOW_HOME
+[PASS] T2e explicit arg overrides WORKFLOW_CONFIG
+[PASS] T3a 3-agent agy+claude+codex (host)
+[PASS] T3a 3-agent agy+claude+codex (planner)
+[PASS] T3a 3-agent agy+claude+codex (auditor)
+[PASS] T3b 3-agent permutation codex+claude+agy (host)
+[PASS] T3b 3-agent permutation codex+claude+agy (planner)
+[PASS] T3b 3-agent permutation codex+claude+agy (auditor)
+[PASS] T3c 2-agent claude+codex (host)
+[PASS] T3c 2-agent claude+codex (planner)
+[PASS] T3c 2-agent claude+codex (auditor)
+[PASS] T3d 2-agent agy+codex (host)
+[PASS] T3d 2-agent agy+codex (planner)
+[PASS] T3d 2-agent agy+codex (auditor)
+[PASS] T3e 2-agent agy+claude (host)
+[PASS] T3e 2-agent agy+claude (planner)
+[PASS] T3e 2-agent agy+claude (auditor)
+[PASS] T3f 1-agent claude (host)
+[PASS] T3f 1-agent claude (planner)
+[PASS] T3f 1-agent claude (auditor)
+[PASS] T3g 1-agent codex (host)
+[PASS] T3g 1-agent codex (planner)
+[PASS] T3g 1-agent codex (auditor)
+[PASS] T3h 1-agent agy (host)
+[PASS] T3h 1-agent agy (planner)
+[PASS] T3h 1-agent agy (auditor)
+[PASS] T3i wf_default_assignment rejects unknown single agent
+[PASS] T3j wf_default_assignment mystery does not emit host=
+[PASS] T3k wf_default_assignment rejects unknown agent in list
+[PASS] T3l wf_default_assignment claude,mystery does not emit host=
+[PASS] T4a valid 7-arg config passes validation
+[PASS] T4b get version
+[PASS] T4c get repo_root
+[PASS] T4d get agents
+[PASS] T4e get role.host
+[PASS] T4f get role.planner
+[PASS] T4g get role.auditor
+[PASS] T4h get skills
+[PASS] T4i omitted role.reviewer returns non-zero on get
+[PASS] T4j atomic write leaves no temp files
+[PASS] T4k valid 8-arg config with reviewer passes validation
+[PASS] T4l get role.reviewer
+[PASS] T4m wf_cfg_write rejects dollar sign
+[PASS] T4n failed write preserves previous valid config
+[PASS] T4o wf_cfg_write rejects backtick
+[PASS] T4p wf_cfg_write rejects newline
+[PASS] T4q wf_cfg_write fails on read-only target directory
+[PASS] T4r failed write on read-only dir preserves existing config
+[PASS] T4s failed write on read-only dir leaves no temp files
+[PASS] T5a missing config file returns exit 2
+[PASS] T5b missing role.planner (exit 2)
+[PASS] T5b missing role.planner (error msg)
+[PASS] T5c missing role.auditor (exit 2)
+[PASS] T5c missing role.auditor (error msg)
+[PASS] T5d missing role.host (exit 2)
+[PASS] T5d missing role.host (error msg)
+[PASS] T5e unknown agent in agents (exit 2)
+[PASS] T5e unknown agent in agents (error msg)
+[PASS] T5f role not in agents (exit 2)
+[PASS] T5f role not in agents (error msg)
+[PASS] T5g optional role.reviewer not in agents (exit 2)
+[PASS] T5g optional role.reviewer not in agents (error msg)
+[PASS] T5h dollar sign injection in value (exit 2)
+[PASS] T5h dollar sign injection in value (error msg)
+[PASS] T5i backtick injection in value (exit 2)
+[PASS] T5i backtick injection in value (error msg)
+[PASS] T5j invalid version (exit 2)
+[PASS] T5j invalid version (error msg)
+[PASS] T5k relative repo_root (exit 2)
+[PASS] T5k relative repo_root (error msg)
+[PASS] T6a claude high
+[PASS] T6b claude default
+[PASS] T6c claude fast
+[PASS] T6d claude lite
+[PASS] T6e agy high
+[PASS] T6f agy default
+[PASS] T6g agy fast
+[PASS] T6h agy lite
+[PASS] T6i codex default succeeds
+[PASS] T6j codex default empty
+[PASS] T6k invalid tier fails
+[PASS] T6l unknown agent in wf_tier_model fails
+[PASS] T7a agy default skills dir
+[PASS] T7b claude default skills dir
+[PASS] T7c codex default skills dir
+[PASS] T7d WORKFLOW_HOME overrides skills dir
+[PASS] T7e home_override param overrides WORKFLOW_HOME
+[PASS] T7f WORKFLOW_SKILLS_DIR_AGY override
+[PASS] T7g WORKFLOW_SKILLS_DIR_CLAUDE override
+[PASS] T7h WORKFLOW_SKILLS_DIR_CODEX override
+[PASS] T8a claude readonly_cli
+[PASS] T8b claude model_flag
+[PASS] T8c claude output_mode
+[PASS] T8d claude readonly_argv
+[PASS] T8e codex readonly_cli
+[PASS] T8f codex model_flag
+[PASS] T8g codex output_mode
+[PASS] T8h codex readonly_argv inside git repo
+[PASS] T8i codex readonly_argv outside git repo adds --skip-git-repo-check
+[PASS] T8j agy readonly_cli
+[PASS] T8k agy model_flag
+[PASS] T8l agy output_mode
+[PASS] T8m wf_agent_model_flag claude
+[PASS] T8n wf_agent_output_mode claude
+[PASS] T8o wf_agent_model_flag codex
+[PASS] T8p wf_agent_output_mode codex
+[PASS] T8q wf_agent_model_flag agy
+[PASS] T8r wf_agent_output_mode agy
+[PASS] T9a wf_agent_list dynamically discovers dummy
+[PASS] T9b wf_agent_exists finds dummy
+[PASS] T9c dummy skills dir
+[PASS] T9d WORKFLOW_SKILLS_DIR_DUMMY override
+[PASS] T9e dummy tier model fast
+[PASS] T9f config with dynamically registered dummy agent validates
+[PASS] T9g minimal 6-function adapter loads cleanly
+[PASS] T9h minimal adapter defaults model_flag to empty
+[PASS] T9i minimal adapter defaults output_mode to stdout
+[PASS] T9j config with minimal 6-function adapter validates
+Summary: 123 passed, 0 failed (EXPECTED=123)
+--- Running tests/test-adapter.sh ---
+[PASS] T0 lib/wf-dispatch.sh exists and is executable
+[PASS] T1a.1 3-agent planner dispatches to claude
+[PASS] T1a.2 3-agent planner output content
+[PASS] T1a.3 3-agent planner uses --permission-mode plan
+[PASS] T1a.4 3-agent planner has plan mode value
+[PASS] T1a.5 3-agent planner uses --no-session-persistence
+[PASS] T1a.5b 3-agent planner passes -- before prompt
+[PASS] T1a.5c 3-agent planner passes prompt after --
+[PASS] T1a.6 3-agent planner (no continuation flags)
+[PASS] T1a.7 3-agent auditor dispatches to codex
+[PASS] T1a.8 3-agent auditor output content
+[PASS] T1a.9 3-agent auditor uses -s read-only
+[PASS] T1a.9b 3-agent auditor passes -- before prompt
+[PASS] T1a.9c 3-agent auditor passes prompt after --
+[PASS] T1a.10 3-agent auditor (no continuation flags)
+[PASS] T1a.11 3-agent reviewer falls back to role.auditor (codex)
+[PASS] T1a.12 3-agent reviewer output content
+[PASS] T1b.1 2-agent claude+codex planner dispatches to claude
+[PASS] T1b.2 2-agent claude+codex planner (no continuation flags)
+[PASS] T1b.3 2-agent claude+codex auditor dispatches to codex
+[PASS] T1b.4 2-agent claude+codex auditor output
+[PASS] T1c.1 2-agent agy+codex planner dry-run exits 0
+[PASS] T1c.2 2-agent agy+codex planner dry-run reports host-subtask
+[PASS] T1c.3 2-agent agy+codex planner dry-run reports agent agy
+[PASS] T1c.4 2-agent agy+codex planner non-dry-run exits 5
+[PASS] T1c.5 agy exit 5 includes prompt-file path
+[PASS] T1c.6 agy exit 5 includes output path
+[PASS] T1c.7 agy exit 5 explains host-subtask isolation
+[PASS] T1c.8 2-agent agy+codex auditor dispatches to codex
+[PASS] T1d.1 2-agent agy+claude planner exits 5
+[PASS] T1d.2 2-agent agy+claude auditor dispatches to claude
+[PASS] T1d.3 2-agent agy+claude auditor output
+[PASS] T1e.1 1-agent claude auditor (host==auditor) runs fresh process
+[PASS] T1e.2 1-agent claude auditor has --permission-mode
+[PASS] T1e.3 1-agent claude auditor has plan
+[PASS] T1e.4 1-agent claude auditor has --no-session-persistence
+[PASS] T1e.4b 1-agent claude auditor passes -- before prompt
+[PASS] T1e.4c 1-agent claude auditor passes prompt after --
+[PASS] T1e.5 1-agent claude auditor (no continuation flags)
+[PASS] T1f.1 1-agent codex auditor (host==auditor) runs fresh process
+[PASS] T1f.2 1-agent codex auditor has -s
+[PASS] T1f.3 1-agent codex auditor has read-only
+[PASS] T1f.3b 1-agent codex auditor passes -- before prompt
+[PASS] T1f.3c 1-agent codex auditor passes prompt after --
+[PASS] T1f.4 1-agent codex auditor (no continuation flags)
+[PASS] T1g.1 1-agent agy auditor dry-run exits 0
+[PASS] T1g.2 1-agent agy auditor dry-run isolation: host-subtask
+[PASS] T1g.3 1-agent agy auditor non-dry-run exits 5
+[PASS] T1g.4 1-agent agy reviewer non-dry-run exits 5
+[PASS] T2.1 explicit role.reviewer dry-run exits 0
+[PASS] T2.2 explicit role.reviewer resolves to claude instead of auditor codex
+[PASS] T2.3 explicit role.reviewer executes claude
+[PASS] T2.4 explicit role.reviewer output content
+[PASS] T3.1 --agent claude works without config file
+[PASS] T3.2 --agent claude output content
+[PASS] T3.3 --agent codex works without config file
+[PASS] T3.4 --agent codex output content
+[PASS] T3.5 --agent agy --dry-run exits 0
+[PASS] T3.6 --agent agy --dry-run shows host-subtask
+[PASS] T3.7 --agent agy non-dry-run exits 5
+[PASS] T4.1 claude no tier/model dry-run succeeds without CLI in PATH
+[PASS] T4.2 dry-run shows isolation: external-cli
+[PASS] T4.2b claude dry-run command ends with -- <prompt>
+[PASS] T4.3 claude omitted tier/model has no --model flag
+[PASS] T4.4 claude --tier default dry-run exits 0
+[PASS] T4.5 claude --tier default omits --model
+[PASS] T4.6 claude --tier high dry-run exits 0
+[PASS] T4.7 claude --tier high adds --model opus
+[PASS] T4.8 claude --tier fast dry-run exits 0
+[PASS] T4.9 claude --tier fast adds --model sonnet
+[PASS] T4.10 claude --tier lite dry-run exits 0
+[PASS] T4.11 claude --tier lite adds --model haiku
+[PASS] T4.12 --model overrides --tier high
+[PASS] T4.13 --model custom-x present
+[PASS] T4.14 --tier high model opus not present when --model set
+[PASS] T4.15 codex --tier high dry-run exits 0
+[PASS] T4.15b codex dry-run command ends with -- <prompt>
+[PASS] T4.16 codex empty tier_model omits -m
+[PASS] T4.17 codex --model o3-mini dry-run exits 0
+[PASS] T4.18 codex --model adds -m o3-mini
+[PASS] T4.19 invalid --tier returns exit 1
+[PASS] T5.1 missing --role returns exit 1
+[PASS] T5.2 invalid --role returns exit 1
+[PASS] T5.3 nonexistent workdir returns exit 1
+[PASS] T5.4 nonexistent prompt-file returns exit 1
+[PASS] T5.5 unknown option returns exit 1
+[PASS] T5.6a missing default config file returns exit 2
+[PASS] T5.6b missing default config points to install.sh
+[PASS] T5.6 missing --config file returns exit 2
+[PASS] T5.7 missing --config message points to install.sh
+[PASS] T5.7b WORKFLOW_CONFIG env var resolves config when --config omitted
+[PASS] T5.7c WORKFLOW_CONFIG resolves planner to claude
+[PASS] T5.8 invalid config (missing role.auditor) returns exit 2
+[PASS] T5.9 unknown --agent returns exit 2
+[PASS] T5.10 missing claude CLI returns exit 3
+[PASS] T5.11 missing claude CLI message mentions claude
+[PASS] T5.12 missing codex CLI returns exit 3
+[PASS] T5.13 missing codex CLI message mentions codex
+[PASS] T6 guardrail rejects bad_resume with exit 4
+[PASS] T6 guardrail rejects bad_resume_eq with exit 4
+[PASS] T6 guardrail rejects bad_shortr with exit 4
+[PASS] T6 guardrail rejects bad_shortr_eq with exit 4
+[PASS] T6 guardrail rejects bad_continue with exit 4
+[PASS] T6 guardrail rejects bad_continue_eq with exit 4
+[PASS] T6 guardrail rejects bad_shortc with exit 4
+[PASS] T6 guardrail rejects bad_session with exit 4
+[PASS] T6 guardrail rejects bad_fork_session with exit 4
+[PASS] T6 guardrail rejects bad_from_pr with exit 4
+[PASS] T6 guardrail rejects bad_codex_resume with exit 4
+[PASS] T6 guardrail rejects bad_codex_fork with exit 4
+[PASS] T6 guardrail rejects bad_claude_attach with exit 4
+[PASS] T6 guardrail rejects bad_claude_respawn with exit 4
+[PASS] T6 guardrail rejects bad_teleport with exit 4
+[PASS] T6 guardrail rejects bad_teleport_eq with exit 4
+[PASS] T6 guardrail rejects bad_cloud with exit 4
+[PASS] T6 guardrail rejects bad_cloud_eq with exit 4
+[PASS] T6 guardrail rejects bad_remote with exit 4
+[PASS] T6 guardrail rejects bad_remote_eq with exit 4
+[PASS] T6 guardrail rejects bad_remote_ctrl with exit 4
+[PASS] T6 guardrail rejects bad_remote_ctrl_eq with exit 4
+[PASS] T6 guardrail rejects bad_config_sb with exit 4
+[PASS] T6 guardrail rejects bad_config_eq with exit 4
+[PASS] T6 guardrail rejects bad_codex_shortc with exit 4
+[PASS] T6 guardrail rejects bad_codex_shortc_attached with exit 4
+[PASS] T6 guardrail rejects bad_bypass_sandbox with exit 4
+[PASS] T6 guardrail rejects bad_bypass_hook_trust with exit 4
+[PASS] T6 guardrail rejects bad_approve_for_me with exit 4
+[PASS] T6 guardrail rejects bad_trust with exit 4
+[PASS] T6 guardrail rejects bad_add_dir with exit 4
+[PASS] T6 guardrail rejects bad_add_dir_eq with exit 4
+[PASS] T6 guardrail rejects bad_optval_teleport with exit 4
+[PASS] T6 guardrail rejects bad_override_s_attached with exit 4
+[PASS] T6 guardrail rejects bad_skip_perms with exit 4
+[PASS] T6 guardrail rejects bad_allow_skip_perms with exit 4
+[PASS] T6 guardrail rejects bad_full_auto with exit 4
+[PASS] T6 guardrail rejects bad_yolo with exit 4
+[PASS] T6 guardrail rejects bad_noro with exit 4
+[PASS] T6 guardrail rejects bad_write_sb with exit 4
+[PASS] T6 guardrail rejects bad_dual_sb with exit 4
+[PASS] T6 guardrail rejects bad_override_sb with exit 4
+[PASS] T6 guardrail rejects bad_override_sb_eq with exit 4
+[PASS] T6 guardrail rejects bad_override_s_eq with exit 4
+[PASS] T6 guardrail rejects bad_danger_sb with exit 4
+[PASS] T6 guardrail rejects bad_perm with exit 4
+[PASS] T6 guardrail rejects bad_override_perm with exit 4
+[PASS] T6 guardrail rejects bad_override_perm_eq with exit 4
+[PASS] T6 guardrail rejects bad_bin with exit 4
+[PASS] T6 guardrail rejects bad_empty_argv with exit 4
+[PASS] T6 guardrail rejects bad_ro_mode with exit 4
+[PASS] T6 guardrail rejects bad_dd_smuggle with exit 4
+[PASS] T6 guardrail rejects bad_dd_only with exit 4
+[PASS] T6 guardrail rejects bad_dd_optval with exit 4
+[PASS] T6.12 malicious model_flag=--sandbox with --model workspace-write exits 4
+[PASS] T6.13 malicious model_flag=--sandbox also exits 4 on --dry-run
+[PASS] T6.14 malicious model_flag=--permission-mode exits 4
+[PASS] T6.15 malicious model_flag=-s exits 4
+[PASS] T6.16 --model -s flag injection exits 4
+[PASS] T6.17 --model -s flag injection also exits 4 on --dry-run
+[PASS] T6.18 --model starting with -- on codex exits 4
+[PASS] T6.19 adapter tier_model returning -s exits 4
+[PASS] T6 valid readonly adapter good_ro_dash passes guardrails
+[PASS] T6 valid readonly adapter good_ro_plain passes guardrails
+[PASS] T6 valid readonly adapter good_optval_subcmd passes guardrails
+[PASS] T6 valid readonly adapter good_claude_optval passes guardrails
+[PASS] T6.11 guardrail also rejects tampered adapter on --dry-run (exit 4)
+[PASS] T6.20 guardrail also rejects tampered --teleport adapter on --dry-run (exit 4)
+[PASS] T6.21 guardrail also rejects tampered -- adapter on --dry-run (exit 4)
+[PASS] T7.1 chained symlink invocation resolves repo root and succeeds
+[PASS] T7.2 chained symlink invocation writes output
+[PASS] T8.1 codex non-git dry-run exits 0
+[PASS] T8.2 codex non-git adds --skip-git-repo-check
+[PASS] T8.3 codex git dry-run exits 0
+[PASS] T8.4 codex git omits --skip-git-repo-check
+[PASS] T8.5 codex non-git execution succeeds
+[PASS] T8.6 codex non-git execution passes --skip-git-repo-check
+[PASS] T9.1 stdout mode propagates CLI exit code
+[PASS] T9.2 failed stdout execution does not create output file
+[PASS] T9.3 empty stdout fails non-zero
+[PASS] T9.4 empty stdout does not create output file
+[PASS] T9.5 failed/empty stdout executions leave no temp files
+[PASS] T9.6 stdout execution runs successfully for cwd check
+[PASS] T9.7 stdout mode executes inside workdir
+[PASS] T9.8 file mode propagates CLI exit code
+[PASS] T9.8a file mode CLI exit 0 without output file returns exit 1
+[PASS] T9.8b file mode missing output reports error
+[PASS] T9.8c file mode missing output leaves no output file
+[PASS] T9.8d file mode CLI exit 0 with empty output file returns exit 1
+[PASS] T9.8e file mode empty output reports error
+[PASS] T9.8f file mode empty output cleans up empty file
+[PASS] T9.9 workdir with spaces and nested output dir succeeds
+[PASS] T9.10 workdir with spaces preserved as single arg
+[PASS] T9.11 nested output dir file created
+[PASS] T10.1 mock claude rejects unescaped --continue without --
+[PASS] T10.2 mock claude rejects unescaped --help without --
+[PASS] T10.3 mock codex rejects unescaped --continue without --
+[PASS] T10.4 mock codex rejects unescaped --help without --
+[PASS] T10.5 stdout mode (claude) with --continue prompt exits 0
+[PASS] T10.6 stdout mode (claude) with --continue prompt writes output
+[PASS] T10.7 claude --continue prompt includes -- terminator
+[PASS] T10.8 claude --continue prompt has no --continue before --
+[PASS] T10.9 claude --continue prompt passes --continue after --
+[PASS] T10.10 claude -- is immediately followed by --continue
+[PASS] T10.11 stdout mode (claude) with --help prompt exits 0
+[PASS] T10.12 stdout mode (claude) with --help prompt writes output
+[PASS] T10.13 claude --help prompt includes -- terminator
+[PASS] T10.14 claude --help prompt has no --help before --
+[PASS] T10.15 claude --help prompt passes --help after --
+[PASS] T10.16 file mode (codex) with --continue prompt exits 0
+[PASS] T10.17 file mode (codex) with --continue prompt writes output
+[PASS] T10.18 codex --continue prompt includes -- terminator
+[PASS] T10.19 codex --continue prompt has no --continue before --
+[PASS] T10.20 codex --continue prompt passes --continue after --
+[PASS] T10.21 codex -- is immediately followed by --continue
+[PASS] T10.22 file mode (codex) with --help prompt exits 0
+[PASS] T10.23 file mode (codex) with --help prompt writes output
+[PASS] T10.24 codex --help prompt includes -- terminator
+[PASS] T10.25 codex --help prompt has no --help before --
+[PASS] T10.26 codex --help prompt passes --help after --
+Summary: 218 passed, 0 failed (EXPECTED=218)
+--- Running tests/test-installer.sh ---
+[PASS] T1a WF_ALL_SKILLS constant
+[PASS] T1b wf_skill_source_dir teamwork-workflow
+[PASS] T1c wf_skill_source_dir rejects unknown skill
+[PASS] T1d wf_skill_source_dir rejects path traversal
+[PASS] T1e wf_validate_skills_csv accepts valid subset
+[PASS] T1f wf_validate_skills_csv rejects invalid skill
+[PASS] T1g wf_validate_skills_csv rejects empty csv
+[PASS] T1h wf_path_within_dir accepts direct child
+[PASS] T1i wf_path_within_dir rejects dir itself
+[PASS] T1j wf_path_within_dir rejects sibling prefix
+[PASS] T1k wf_path_within_dir rejects .. traversal
+[PASS] T1l wf_path_within_dir accepts leaf symlink inside dir
+[PASS] T1m wf_path_within_dir rejects symlinked parent escape
+[PASS] T1n state missing
+[PASS] T1o state ok
+[PASS] T1p state conflict-foreign-link (other target)
+[PASS] T1q state conflict-foreign-link (broken link)
+[PASS] T1r state conflict-file (regular file)
+[PASS] T1s state conflict-file (directory)
+[PASS] T1y state conflict-foreign-link (circular symlink)
+[PASS] T1t original removed after mv backup
+[PASS] T1u backup preserves content
+[PASS] T1v collision backup picks distinct path
+[PASS] T1w collision backup preserves pre-existing bak
+[PASS] T1x collision backup preserves second content
+[PASS] T2-3agent install exit 0
+[PASS] T2-3agent roles.conf validates
+[PASS] T2-3agent role.host
+[PASS] T2-3agent role.planner
+[PASS] T2-3agent role.auditor
+[PASS] T2-3agent agy/teamwork-workflow link
+[PASS] T2-3agent agy/git-branch-workflow link
+[PASS] T2-3agent agy/bdd-acceptance link
+[PASS] T2-3agent claude/teamwork-workflow link
+[PASS] T2-3agent claude/git-branch-workflow link
+[PASS] T2-3agent claude/bdd-acceptance link
+[PASS] T2-3agent codex/teamwork-workflow link
+[PASS] T2-3agent codex/git-branch-workflow link
+[PASS] T2-3agent codex/bdd-acceptance link
+[PASS] T2-2agent_cc install exit 0
+[PASS] T2-2agent_cc roles.conf validates
+[PASS] T2-2agent_cc role.host
+[PASS] T2-2agent_cc role.planner
+[PASS] T2-2agent_cc role.auditor
+[PASS] T2-2agent_cc claude/teamwork-workflow link
+[PASS] T2-2agent_cc claude/git-branch-workflow link
+[PASS] T2-2agent_cc claude/bdd-acceptance link
+[PASS] T2-2agent_cc codex/teamwork-workflow link
+[PASS] T2-2agent_cc codex/git-branch-workflow link
+[PASS] T2-2agent_cc codex/bdd-acceptance link
+[PASS] T2-2agent_ac install exit 0
+[PASS] T2-2agent_ac roles.conf validates
+[PASS] T2-2agent_ac role.host
+[PASS] T2-2agent_ac role.planner
+[PASS] T2-2agent_ac role.auditor
+[PASS] T2-2agent_ac agy/teamwork-workflow link
+[PASS] T2-2agent_ac agy/git-branch-workflow link
+[PASS] T2-2agent_ac agy/bdd-acceptance link
+[PASS] T2-2agent_ac codex/teamwork-workflow link
+[PASS] T2-2agent_ac codex/git-branch-workflow link
+[PASS] T2-2agent_ac codex/bdd-acceptance link
+[PASS] T2-2agent_ag install exit 0
+[PASS] T2-2agent_ag roles.conf validates
+[PASS] T2-2agent_ag role.host
+[PASS] T2-2agent_ag role.planner
+[PASS] T2-2agent_ag role.auditor
+[PASS] T2-2agent_ag agy/teamwork-workflow link
+[PASS] T2-2agent_ag agy/git-branch-workflow link
+[PASS] T2-2agent_ag agy/bdd-acceptance link
+[PASS] T2-2agent_ag claude/teamwork-workflow link
+[PASS] T2-2agent_ag claude/git-branch-workflow link
+[PASS] T2-2agent_ag claude/bdd-acceptance link
+[PASS] T2-1agent_claude install exit 0
+[PASS] T2-1agent_claude roles.conf validates
+[PASS] T2-1agent_claude role.host
+[PASS] T2-1agent_claude role.planner
+[PASS] T2-1agent_claude role.auditor
+[PASS] T2-1agent_claude claude/teamwork-workflow link
+[PASS] T2-1agent_claude claude/git-branch-workflow link
+[PASS] T2-1agent_claude claude/bdd-acceptance link
+[PASS] T2-1agent_codex install exit 0
+[PASS] T2-1agent_codex roles.conf validates
+[PASS] T2-1agent_codex role.host
+[PASS] T2-1agent_codex role.planner
+[PASS] T2-1agent_codex role.auditor
+[PASS] T2-1agent_codex codex/teamwork-workflow link
+[PASS] T2-1agent_codex codex/git-branch-workflow link
+[PASS] T2-1agent_codex codex/bdd-acceptance link
+[PASS] T2-1agent_agy install exit 0
+[PASS] T2-1agent_agy roles.conf validates
+[PASS] T2-1agent_agy role.host
+[PASS] T2-1agent_agy role.planner
+[PASS] T2-1agent_agy role.auditor
+[PASS] T2-1agent_agy agy/teamwork-workflow link
+[PASS] T2-1agent_agy agy/git-branch-workflow link
+[PASS] T2-1agent_agy agy/bdd-acceptance link
+[PASS] T2-1agent_claude no codex skills dir
+[PASS] T2-1agent_claude no agy skills dir
+[PASS] T2-ov explicit role and skill override install
+[PASS] T2-ov host
+[PASS] T2-ov planner
+[PASS] T2-ov auditor
+[PASS] T2-ov reviewer
+[PASS] T2-ov skills
+[PASS] T2-ov claude/teamwork-workflow
+[PASS] T2-ov claude/git-branch-workflow not installed
+[PASS] T2-err missing --agents returns exit 2
+[PASS] T2-err unknown agent returns exit 2
+[PASS] T2-err role not in agents returns exit 2
+[PASS] T3a interactive 3-agent defaults exit 0
+[PASS] T3a interactive agents
+[PASS] T3a interactive host
+[PASS] T3a interactive planner
+[PASS] T3a interactive auditor
+[PASS] T3a interactive codex/bdd-acceptance
+[PASS] T3b interactive 2-agent custom roles exit 0
+[PASS] T3b interactive host
+[PASS] T3b interactive planner
+[PASS] T3b interactive auditor
+[PASS] T3b interactive reviewer
+[PASS] T3c interactive 1-agent partial skills exit 0
+[PASS] T3c interactive 1-agent shows isolation notice
+[PASS] T3c interactive skills
+[PASS] T3c claude/teamwork-workflow
+[PASS] T3c bdd-acceptance not installed
+[PASS] T3d interactive invalid role returns exit 2
+[PASS] T4a idempotent rerun exit 0
+[PASS] T4b idempotent output marks unchanged
+[PASS] T4c idempotent rerun creates zero backups
+[PASS] T4d idempotent link still ok
+[PASS] T4e idempotent rerun creates zero config backups
+[PASS] T4f idempotent output marks config unchanged
+[PASS] T5a conflict regular file rejected with path
+[PASS] T5b conflict regular file preserved
+[PASS] T5c pre-flight prevents partial claude symlink
+[PASS] T5d pre-flight prevents writing roles.conf
+[PASS] T5e conflict directory rejected with path
+[PASS] T5f conflict dir contents preserved
+[PASS] T5g existing roles.conf preserved on conflict
+[PASS] T5h conflict foreign symlink rejected with path
+[PASS] T5i foreign symlink target preserved
+[PASS] T5j circular symlink conflict rejected without hang
+[PASS] T5k config existing.txt rejected with path
+[PASS] T5l existing.txt content preserved
+[PASS] T5m pre-flight prevents creating symlinks on config conflict
+[PASS] T5n --dry-run config existing.txt rejected without --backup
+[PASS] T5o --dry-run preserves existing.txt
+[PASS] T5p different roles.conf rejected with path
+[PASS] T5q different roles.conf preserved
+[PASS] T5r pre-flight prevents creating claude symlinks on different config conflict
+[PASS] T5s --dry-run different roles.conf rejected without --backup
+[PASS] T5t symlink config rejected with path
+[PASS] T5u pre-flight prevents creating symlinks on symlink config conflict
+[PASS] T6a --backup resolves regular file conflict
+[PASS] T6b --backup creates new codex/teamwork-workflow link
+[PASS] T6c --backup created .bak file
+[PASS] T6d --backup file preserves original content
+[PASS] T6e --backup resolves foreign symlink conflict
+[PASS] T6f --backup creates new claude/git-branch-workflow link
+[PASS] T6g --backup created .bak for foreign symlink
+[PASS] T6h --backup foreign symlink keeps original link target
+[PASS] T6i --dry-run --backup on existing.txt exit 0
+[PASS] T6j --dry-run --backup prints config backup preview
+[PASS] T6k --dry-run --backup keeps existing.txt untouched
+[PASS] T6l --backup overwrites existing.txt after backup
+[PASS] T6m --backup created existing.txt.bak.*
+[PASS] T6n --backup existing.txt.bak preserves original content
+[PASS] T6o --backup writes new config agents
+[PASS] T6p --backup installs claude skill link
+[PASS] T6q --backup replaces different roles.conf after backup
+[PASS] T6r --backup created roles.conf.bak.*
+[PASS] T6s --backup roles.conf.bak preserves old agents
+[PASS] T6t --backup new roles.conf has new agents
+[PASS] T7a --dry-run exit 0
+[PASS] T7b --dry-run output mentions DRY-RUN and ln -s
+[PASS] T7c --dry-run output mentions config path
+[PASS] T7d --dry-run does not create config file
+[PASS] T7e --dry-run does not create claude skills dir
+[PASS] T7f --dry-run without --backup rejects conflict
+[PASS] T7g --dry-run --backup exit 0
+[PASS] T7h --dry-run --backup mentions DRY-RUN mv
+[PASS] T7i --dry-run --backup leaves conflict file untouched
+[PASS] T8a --status missing config returns exit 2
+[PASS] T8b --status installed returns exit 0
+[PASS] T8c --status shows agents
+[PASS] T8d --status shows claude/teamwork-workflow ok
+[PASS] T8e --status shows codex/bdd-acceptance ok
+[PASS] T8f --status with missing link returns exit 0
+[PASS] T8g --status shows missing for removed link
+[PASS] T8h --status shows conflict-file
+[PASS] T8i --status shows conflict-foreign-link
+[PASS] T9a install respects WORKFLOW_SKILLS_DIR_* overrides
+[PASS] T9b WORKFLOW_SKILLS_DIR_AGY link
+[PASS] T9c WORKFLOW_SKILLS_DIR_CLAUDE link
+[PASS] T9d WORKFLOW_SKILLS_DIR_CODEX link
+[PASS] T9e default home claude dir untouched when overridden
+[PASS] T9f --status respects WORKFLOW_SKILLS_DIR_*
+[PASS] T10a sentinel detects modified existing roles.conf content
+[PASS] T10b sentinel detects modified nested skill file content
+[PASS] T10c real HOME untouched
+Summary: 200 passed, 0 failed (EXPECTED=200)
+--- Running tests/test-uninstall.sh ---
+[PASS] T0a static guard: uninstall.sh contains no rm -r / rm -rf
+[PASS] T0b static guard: uninstall.sh contains no here-doc/here-string
+[PASS] T0c --help exit 0
+[PASS] T0d --help documents --yes
+[PASS] T0e --help documents --purge-config
+[PASS] T0f --help documents --dry-run
+[PASS] T0g unknown flag exit 1
+[PASS] T0h --config missing value exit 1
+[PASS] T1a default preview (no --yes) exit 0
+[PASS] T1b default preview prints DRY-RUN
+[PASS] T1c default preview reminds --yes
+[PASS] T1d default preview lists claude/teamwork-workflow
+[PASS] T1e default preview keeps claude/teamwork-workflow link
+[PASS] T1f default preview keeps codex/bdd-acceptance link
+[PASS] T1g default preview keeps agy/git-branch-workflow link
+[PASS] T1h default preview keeps roles.conf
+[PASS] T1i --dry-run --purge-config exit 0
+[PASS] T1j --dry-run --purge-config previews config removal
+[PASS] T1k --dry-run --purge-config keeps roles.conf
+[PASS] T1l --dry-run --purge-config keeps symlinks
+[PASS] T1m --yes --dry-run --purge-config exit 0
+[PASS] T1n --yes --dry-run keeps symlinks intact
+[PASS] T1o --yes --dry-run keeps roles.conf intact
+[PASS] T2a --yes (no purge) exit 0
+[PASS] T2b claude/teamwork-workflow removed
+[PASS] T2c claude/git-branch-workflow removed
+[PASS] T2d claude/bdd-acceptance removed
+[PASS] T2e codex/teamwork-workflow removed
+[PASS] T2f codex/git-branch-workflow removed
+[PASS] T2g codex/bdd-acceptance removed
+[PASS] T2h agy/teamwork-workflow removed
+[PASS] T2i agy/git-branch-workflow removed
+[PASS] T2j agy/bdd-acceptance removed
+[PASS] T2k roles.conf preserved without --purge-config
+[PASS] T2l output informs config preserved
+[PASS] T2m idempotent --yes rerun exit 0
+[PASS] T2n idempotent --yes rerun reports missing
+[PASS] T2o idempotent --yes rerun still preserves roles.conf
+[PASS] T3a --yes --purge-config exit 0
+[PASS] T3b claude/teamwork-workflow removed
+[PASS] T3c codex/bdd-acceptance removed
+[PASS] T3d roles.conf removed with --purge-config
+[PASS] T3e preview after purge exit 0 (idempotent)
+[PASS] T3f --yes after purge exit 0 (idempotent)
+[PASS] T3g --yes --purge-config after purge exit 0 (idempotent)
+[PASS] T4a safe-keep --yes exit 0
+[PASS] T4b valid repo link claude/teamwork-workflow removed
+[PASS] T4c valid repo link codex/bdd-acceptance removed
+[PASS] T4d regular file preserved intact
+[PASS] T4e directory and contents preserved intact
+[PASS] T4f unrelated other skill file preserved intact
+[PASS] T4g foreign symlink preserved
+[PASS] T4h external target content untouched
+[PASS] T4i broken symlink preserved
+[PASS] T4j output explicitly reports kept/preserved items
+[PASS] T4k repo source dir still intact
+[PASS] T4l foreign/wrong/circular symlinks --yes exit 0
+[PASS] T4m wrong-skill symlink preserved
+[PASS] T4n foreign file symlink preserved
+[PASS] T4o external file content untouched
+[PASS] T4p circular symlink preserved without hang
+[PASS] T4q missing skills_dir uninstall exit 0
+[PASS] T4r missing skills_dir config purged
+[PASS] T5a symlinked skills_dir rejected with exit 2
+[PASS] T5b symlink inside external dir NOT deleted
+[PASS] T5c external dir file untouched
+[PASS] T5d skills_dir symlink itself untouched
+[PASS] T5e roles.conf preserved on unsafe skills_dir error
+[PASS] T5f symlinked parent (.claude) rejected with exit 2
+[PASS] T5g symlink inside external parent dir NOT deleted
+[PASS] T5h symlinked WORKFLOW_SKILLS_DIR_CLAUDE rejected with exit 2
+[PASS] T5i symlink inside WORKFLOW_SKILLS_DIR_CLAUDE target NOT deleted
+[PASS] T5j traversal in WORKFLOW_SKILLS_DIR_CLAUDE rejected with exit 2
+[PASS] T5k traversal target NOT deleted
+[PASS] T5l foreign repo_root rejected with exit 2
+[PASS] T5m foreign repo symlink NOT deleted
+[PASS] T5n foreign repo_root roles.conf NOT purged
+[PASS] T5o repo_root with .. traversal rejected with exit 2
+[PASS] T5p symlink untouched on repo_root traversal
+[PASS] T5q traversal roles.conf NOT purged
+[PASS] T5r roles.conf with $ injection rejected with exit 2
+[PASS] T5s symlink untouched on $ injection
+[PASS] T5t injected roles.conf NOT purged
+[PASS] T5u skills=../escape rejected with exit 2
+[PASS] T5v escape symlink untouched
+[PASS] T5w bad-skills roles.conf NOT purged
+[PASS] T5x symlink --config rejected with exit 2
+[PASS] T5y symlink --config NOT deleted
+[PASS] T5z real config target NOT deleted
+[PASS] T5aa skill symlink untouched on symlink config
+[PASS] T5ab broken symlink --config rejected with exit 2
+[PASS] T5ac broken symlink --config NOT deleted
+[PASS] T5ad directory --config rejected with exit 2
+[PASS] T5ae directory --config untouched
+[PASS] T5af unrelated regular file --config rejected with exit 2
+[PASS] T5ag unrelated regular file NOT deleted
+[PASS] T5ah mixed safe+unsafe agents rejected with exit 2
+[PASS] T5ai pre-flight preserves safe agent link on abort
+[PASS] T5aj pre-flight preserves unsafe agent link on abort
+[PASS] T5ak pre-flight preserves config on abort
+[PASS] T5al missing skills key rejected with exit 2
+[PASS] T5am missing skills error mentions skills on stderr
+[PASS] T5an missing skills roles.conf NOT purged
+[PASS] T5ao missing skills preserves claude/teamwork-workflow
+[PASS] T5ap missing skills preserves claude/git-branch-workflow
+[PASS] T5aq missing skills preserves claude/bdd-acceptance
+[PASS] T5ar empty skills= rejected with exit 2
+[PASS] T5as empty skills= error mentions skills on stderr
+[PASS] T5at empty skills= roles.conf NOT purged
+[PASS] T5au empty skills= preserves claude/teamwork-workflow
+[PASS] T5av empty skills= preserves claude/git-branch-workflow
+[PASS] T5aw empty skills= preserves claude/bdd-acceptance
+[PASS] T6a custom skills dir installed
+[PASS] T6b uninstall with WORKFLOW_SKILLS_DIR_CLAUDE exit 0
+[PASS] T6c custom skills dir symlink removed
+[PASS] T6d custom install config purged
+[PASS] T7a sentinel detects modified roles.conf
+[PASS] T7b sentinel detects modified nested skill file
+[PASS] T7c sentinel detects deleted symlink
+[PASS] T7d real HOME untouched
+Summary: 120 passed, 0 failed (EXPECTED=120)
+--- Running tests/test-reviewer-adapter.sh ---
+[PASS] T0.1 invoke-reviewer.sh exists and is executable
+[PASS] T0.2 invoke-reviewer.sh passes bash -n
+[PASS] T0.3 invoke-reviewer.sh contains no here-doc/here-string
+[PASS] T1.1 3-agent dry-run exits 0
+[PASS] T1.2 dry-run shows workdir
+[PASS] T1.3 dry-run shows base-sha
+[PASS] T1.4 dry-run shows review-sha
+[PASS] T1.5 dry-run shows output
+[PASS] T1.6 dry-run shows agent codex
+[PASS] T1.7 dry-run shows isolation external-cli
+[PASS] T1.8 dry-run shows command with -s read-only
+[PASS] T1.9 dry-run writes no output, prompt, or parent dir
+[PASS] T1.10 3-agent fallback reviewer (codex) exits 0
+[PASS] T1.11 output confirms passed verdict
+[PASS] T1.12 prompt file cleaned up after exit 0
+[PASS] T1.13 codex invoked with -s
+[PASS] T1.14 codex invoked with read-only
+[PASS] T1.15 codex invoked with -- separator
+[PASS] T1.16 3-agent codex reviewer (no continuation flags)
+[PASS] T1.17 prompt contains base SHA
+[PASS] T1.18 prompt contains review SHA
+[PASS] T1.19 prompt contains handoff path
+[PASS] T1.20 prompt references 4.4 and dual-layer blocking
+[PASS] T1.21 prompt enforces dual-layer blocking
+[PASS] T1.22 prompt enforces strict verdict line
+[PASS] T1.23 3-agent prompt (agent-neutral prompt)
+[PASS] T1.24 explicit role.reviewer=claude exits 0 on 需修正 verdict
+[PASS] T1.25 output confirms 需修正 verdict
+[PASS] T1.26 claude uses --permission-mode
+[PASS] T1.27 claude uses plan
+[PASS] T1.28 claude uses --no-session-persistence
+[PASS] T1.29 claude uses -- separator
+[PASS] T1.30 explicit claude reviewer (no continuation flags)
+[PASS] T2.1 2-agent claude+codex reviewer (codex) exits 0
+[PASS] T2.2 2-agent agy+claude reviewer (claude) exits 0
+[PASS] T2.3 2-agent agy+codex dry-run exits 0
+[PASS] T2.4 2-agent agy+codex resolves to codex
+[PASS] T2.5 1-agent claude reviewer exits 0 (fresh process)
+[PASS] T2.6 1-agent claude reviewer (no continuation flags)
+[PASS] T2.7 1-agent codex reviewer exits 0 (fresh process)
+[PASS] T2.8 1-agent codex reviewer (no continuation flags)
+[PASS] T2.9 1-agent agy dry-run exits 0
+[PASS] T2.10 1-agent agy dry-run reports host-subtask
+[PASS] T2.11 agy dry-run creates no prompt/output files
+[PASS] T2.12 1-agent agy non-dry-run exits 5
+[PASS] T2.13 agy exit 5 preserves non-empty prompt file
+[PASS] T2.14 agy exit 5 prints prompt path
+[PASS] T2.15 agy exit 5 prints output path
+[PASS] T2.16 agy exit 5 warns against self-review
+[PASS] T2.17 agy preserved prompt (agent-neutral prompt)
+[PASS] T3.1 --diff-range + --agent/--tier/--model dry-run exits 0
+[PASS] T3.2 --diff-range sets base-sha
+[PASS] T3.3 --diff-range sets review-sha
+[PASS] T3.4 --model overrides --tier
+[PASS] T3.5 --tier high model opus overridden
+[PASS] T3.6 --diff-range real run exits 0
+[PASS] T3.7 extra instruction included in prompt
+[PASS] T3.8 WORKFLOW_CONFIG env var works
+[PASS] T3.9 WORKFLOW_CONFIG resolves codex
+[PASS] T3.10 symlinked skill dir invocation exits 0
+[PASS] T3.11 symlinked skill dir resolves repo root & codex
+[PASS] T3.12 direct script symlink invocation exits 0
+[PASS] T3.13 direct script symlink resolves repo root & codex
+[PASS] T4.1 missing --review-sha returns exit 1
+[PASS] T4.2 malformed --diff-range returns exit 1
+[PASS] T4.3 nonexistent workdir returns exit 1
+[PASS] T4.4 nonexistent handoff returns exit 1
+[PASS] T4.5 missing config returns exit 2
+[PASS] T4.6 prompt file cleaned up on exit 2
+[PASS] T4.7 missing CLI returns exit 3
+[PASS] T4.8 prompt file cleaned up on exit 3
+[PASS] T4.9 underlying CLI exit 17 preserved
+[PASS] T4.10 prompt file cleaned up on CLI error
+[PASS] T4.11 verdict with trailing punctuation returns exit 1
+[PASS] T4.12 verdict not on last non-empty line returns exit 1
+[PASS] T4.13 whitespace-only output returns exit 1
+[PASS] T5.1 --help exits 0
+[PASS] T5.2 --help lists --rag-db
+[PASS] T5.3 --help lists --rag-harness-root
+[PASS] T5.4 --dry-run with RAG flags exits 0
+[PASS] T5.5 --dry-run prints [DRY-RUN] rag with db
+[PASS] T5.6 --dry-run with root-only RAG exits 0
+[PASS] T5.7 --dry-run prints [DRY-RUN] rag cli mode
+[PASS] T5.8 real run with RAG flags exits 0
+[PASS] T5.9 prompt receives tw_adapter.py auditor --db
+[PASS] T5.10 prompt receives Read-Only RAG Context Guidance
+[PASS] T5.11 --rag-db missing value exits 1
+[PASS] T5.12 --rag-db empty value exits 1
+[PASS] T5.13 --rag-harness-root missing value exits 1
+[PASS] T5.14 --rag-harness-root empty value exits 1
+[PASS] T5.15 --dry-run without RAG flags exits 0
+[PASS] T5.16 --dry-run without RAG flags omits [DRY-RUN] rag
+[PASS] T5.17 prompt without RAG flags omits RAG guidance
+Summary: 93 passed, 0 failed (EXPECTED=93)
+--- Running tests/test-i18n.sh ---
+[PASS] T0 executable: lib/i18n.sh
+[PASS] T0 executable: locales/en.sh
+[PASS] T0 executable: locales/zh-TW.sh
+[PASS] T0 bash -n: lib/i18n.sh
+[PASS] T0 bash -n: locales/en.sh
+[PASS] T0 bash -n: locales/zh-TW.sh
+[PASS] T0 no heredoc/herestring: lib/i18n.sh
+[PASS] T0 no heredoc/herestring: locales/en.sh
+[PASS] T0 no heredoc/herestring: locales/zh-TW.sh
+[PASS] T1.1 WORKFLOW_LANG overrides LC_ALL/LC_MESSAGES/LANG
+[PASS] T1.2 LC_ALL overrides LC_MESSAGES and LANG
+[PASS] T1.3 LC_MESSAGES overrides LANG
+[PASS] T1.4 LC_ALL=C overrides LANG=zh_TW.UTF-8
+[PASS] T1.5 variant zh_TW.UTF-8 -> zh-TW
+[PASS] T1.5 variant zh_HK.UTF-8 -> zh-TW
+[PASS] T1.5 variant zh_MO -> zh-TW
+[PASS] T1.5 variant zh-Hant -> zh-TW
+[PASS] T1.5 variant zh-Hant-TW -> zh-TW
+[PASS] T1.5 variant zh-TW -> zh-TW
+[PASS] T1.5 variant zh -> zh-TW
+[PASS] T1.6 variant en_US.UTF-8 -> en
+[PASS] T1.6 variant en -> en
+[PASS] T1.6 variant C -> en
+[PASS] T1.6 variant C.UTF-8 -> en
+[PASS] T1.6 variant POSIX -> en
+[PASS] T1.7 empty env -> en
+[PASS] T1.8 unknown fr_FR.UTF-8 -> en
+[PASS] T2.1a zh-TW wf_msg/wf_msgln exit 0
+[PASS] T2.1b zh-TW wf_msg/wf_msgln output
+[PASS] T2.2a en wf_msg/wf_msgln exit 0
+[PASS] T2.2b en wf_msg/wf_msgln output
+[PASS] T2.3 unknown key falls back to key name
+[PASS] T2.4a partial locale exit 0
+[PASS] T2.4b partial locale falls back to en for missing key
+[PASS] T2.5 unsafe locale (../evil) exit 0
+[PASS] T2.5 unsafe locale (../evil) no marker
+[PASS] T2.5 unsafe locale (../evil) falls back to en
+[PASS] T2.5 unsafe locale (/Users/eason/playground/workflow-s2-p1/.tmp-wf-test.oy7pP8/sec-test/evil) exit 0
+[PASS] T2.5 unsafe locale (/Users/eason/playground/workflow-s2-p1/.tmp-wf-test.oy7pP8/sec-test/evil) no marker
+[PASS] T2.5 unsafe locale (/Users/eason/playground/workflow-s2-p1/.tmp-wf-test.oy7pP8/sec-test/evil) falls back to en
+[PASS] T2.5 unsafe locale (zh;id) exit 0
+[PASS] T2.5 unsafe locale (zh;id) no marker
+[PASS] T2.5 unsafe locale (zh;id) falls back to en
+[PASS] T2.5 unsafe locale ($(touch /Users/eason/playground/workflow-s2-p1/.tmp-wf-test.oy7pP8/sec-test/pwned.marker)) exit 0
+[PASS] T2.5 unsafe locale ($(touch /Users/eason/playground/workflow-s2-p1/.tmp-wf-test.oy7pP8/sec-test/pwned.marker)) no marker
+[PASS] T2.5 unsafe locale ($(touch /Users/eason/playground/workflow-s2-p1/.tmp-wf-test.oy7pP8/sec-test/pwned.marker)) falls back to en
+[PASS] T2.5 unsafe locale (-bad) exit 0
+[PASS] T2.5 unsafe locale (-bad) no marker
+[PASS] T2.5 unsafe locale (-bad) falls back to en
+[PASS] T2.5 unsafe locale (_bad) exit 0
+[PASS] T2.5 unsafe locale (_bad) no marker
+[PASS] T2.5 unsafe locale (_bad) falls back to en
+[PASS] T2.5 unsafe locale (zh..tw) exit 0
+[PASS] T2.5 unsafe locale (zh..tw) no marker
+[PASS] T2.5 unsafe locale (zh..tw) falls back to en
+[PASS] T2.5 unsafe locale (zh tw) exit 0
+[PASS] T2.5 unsafe locale (zh tw) no marker
+[PASS] T2.5 unsafe locale (zh tw) falls back to en
+[PASS] T3.1a custom ja.sh exit 0
+[PASS] T3.1b custom ja.sh translates header and falls back to en
+[PASS] T3.2a subtag ja_JP.UTF-8 exit 0
+[PASS] T3.2b subtag ja_JP.UTF-8 resolves to ja
+[PASS] T3.3a install.sh --help with custom ja exit 0
+[PASS] T3.3b install.sh --help with ja prints Japanese header
+[PASS] T3.3c install.sh --help with ja falls back to Options:
+[PASS] T3.4a symlinked install.sh --help exit 0
+[PASS] T3.4b symlinked install.sh resolves locales zh-TW
+[PASS] T4 zh-TW --help exit 0: install.sh
+[PASS] T4 zh-TW --help has 用法: install.sh
+[PASS] T4 zh-TW --help has no Usage:: install.sh
+[PASS] T4 zh-TW --help preserves flags: install.sh
+[PASS] T4 en --help exit 0: install.sh
+[PASS] T4 en --help has Usage:: install.sh
+[PASS] T4 en --help has no 用法: install.sh
+[PASS] T4 en --help preserves flags: install.sh
+[PASS] T4 zh-TW --help exit 0: uninstall.sh
+[PASS] T4 zh-TW --help has 用法: uninstall.sh
+[PASS] T4 zh-TW --help has no Usage:: uninstall.sh
+[PASS] T4 zh-TW --help preserves flags: uninstall.sh
+[PASS] T4 en --help exit 0: uninstall.sh
+[PASS] T4 en --help has Usage:: uninstall.sh
+[PASS] T4 en --help has no 用法: uninstall.sh
+[PASS] T4 en --help preserves flags: uninstall.sh
+[PASS] T4 zh-TW --help exit 0: lib/wf-dispatch.sh
+[PASS] T4 zh-TW --help has 用法: lib/wf-dispatch.sh
+[PASS] T4 zh-TW --help has no Usage:: lib/wf-dispatch.sh
+[PASS] T4 zh-TW --help preserves flags: lib/wf-dispatch.sh
+[PASS] T4 en --help exit 0: lib/wf-dispatch.sh
+[PASS] T4 en --help has Usage:: lib/wf-dispatch.sh
+[PASS] T4 en --help has no 用法: lib/wf-dispatch.sh
+[PASS] T4 en --help preserves flags: lib/wf-dispatch.sh
+[PASS] T4 zh-TW --help exit 0: git-branch-workflow/skill/scripts/invoke-reviewer.sh
+[PASS] T4 zh-TW --help has 用法: git-branch-workflow/skill/scripts/invoke-reviewer.sh
+[PASS] T4 zh-TW --help has no Usage:: git-branch-workflow/skill/scripts/invoke-reviewer.sh
+[PASS] T4 zh-TW --help preserves flags: git-branch-workflow/skill/scripts/invoke-reviewer.sh
+[PASS] T4 en --help exit 0: git-branch-workflow/skill/scripts/invoke-reviewer.sh
+[PASS] T4 en --help has Usage:: git-branch-workflow/skill/scripts/invoke-reviewer.sh
+[PASS] T4 en --help has no 用法: git-branch-workflow/skill/scripts/invoke-reviewer.sh
+[PASS] T4 en --help preserves flags: git-branch-workflow/skill/scripts/invoke-reviewer.sh
+[PASS] T4 zh-TW --help exit 0: teamwork-workflow/skill/scripts/invoke-planner.sh
+[PASS] T4 zh-TW --help has 用法: teamwork-workflow/skill/scripts/invoke-planner.sh
+[PASS] T4 zh-TW --help has no Usage:: teamwork-workflow/skill/scripts/invoke-planner.sh
+[PASS] T4 zh-TW --help preserves flags: teamwork-workflow/skill/scripts/invoke-planner.sh
+[PASS] T4 en --help exit 0: teamwork-workflow/skill/scripts/invoke-planner.sh
+[PASS] T4 en --help has Usage:: teamwork-workflow/skill/scripts/invoke-planner.sh
+[PASS] T4 en --help has no 用法: teamwork-workflow/skill/scripts/invoke-planner.sh
+[PASS] T4 en --help preserves flags: teamwork-workflow/skill/scripts/invoke-planner.sh
+[PASS] T4 zh-TW --help exit 0: teamwork-workflow/skill/scripts/invoke-auditor.sh
+[PASS] T4 zh-TW --help has 用法: teamwork-workflow/skill/scripts/invoke-auditor.sh
+[PASS] T4 zh-TW --help has no Usage:: teamwork-workflow/skill/scripts/invoke-auditor.sh
+[PASS] T4 zh-TW --help preserves flags: teamwork-workflow/skill/scripts/invoke-auditor.sh
+[PASS] T4 en --help exit 0: teamwork-workflow/skill/scripts/invoke-auditor.sh
+[PASS] T4 en --help has Usage:: teamwork-workflow/skill/scripts/invoke-auditor.sh
+[PASS] T4 en --help has no 用法: teamwork-workflow/skill/scripts/invoke-auditor.sh
+[PASS] T4 en --help preserves flags: teamwork-workflow/skill/scripts/invoke-auditor.sh
+[PASS] T4 zh-TW --help exit 0: workflow-qa/check-agent-neutrality.sh
+[PASS] T4 zh-TW --help has 用法: workflow-qa/check-agent-neutrality.sh
+[PASS] T4 zh-TW --help has no Usage:: workflow-qa/check-agent-neutrality.sh
+[PASS] T4 zh-TW --help preserves flags: workflow-qa/check-agent-neutrality.sh
+[PASS] T4 en --help exit 0: workflow-qa/check-agent-neutrality.sh
+[PASS] T4 en --help has Usage:: workflow-qa/check-agent-neutrality.sh
+[PASS] T4 en --help has no 用法: workflow-qa/check-agent-neutrality.sh
+[PASS] T4 en --help preserves flags: workflow-qa/check-agent-neutrality.sh
+[PASS] T4 zh-TW --help exit 0: workflow-qa/doc-size-gate.sh
+[PASS] T4 zh-TW --help has 用法: workflow-qa/doc-size-gate.sh
+[PASS] T4 zh-TW --help has no Usage:: workflow-qa/doc-size-gate.sh
+[PASS] T4 zh-TW --help preserves flags: workflow-qa/doc-size-gate.sh
+[PASS] T4 en --help exit 0: workflow-qa/doc-size-gate.sh
+[PASS] T4 en --help has Usage:: workflow-qa/doc-size-gate.sh
+[PASS] T4 en --help has no 用法: workflow-qa/doc-size-gate.sh
+[PASS] T4 en --help preserves flags: workflow-qa/doc-size-gate.sh
+[PASS] T5 unknown-opt nonzero: install.sh
+[PASS] T5 unknown-opt stderr has zh-TW usage: install.sh
+[PASS] T5 unknown-opt nonzero: uninstall.sh
+[PASS] T5 unknown-opt stderr has zh-TW usage: uninstall.sh
+[PASS] T5 unknown-opt nonzero: lib/wf-dispatch.sh
+[PASS] T5 unknown-opt stderr has zh-TW usage: lib/wf-dispatch.sh
+[PASS] T5 unknown-opt nonzero: git-branch-workflow/skill/scripts/invoke-reviewer.sh
+[PASS] T5 unknown-opt stderr has zh-TW usage: git-branch-workflow/skill/scripts/invoke-reviewer.sh
+[PASS] T5 unknown-opt nonzero: teamwork-workflow/skill/scripts/invoke-planner.sh
+[PASS] T5 unknown-opt stderr has zh-TW usage: teamwork-workflow/skill/scripts/invoke-planner.sh
+[PASS] T5 unknown-opt nonzero: teamwork-workflow/skill/scripts/invoke-auditor.sh
+[PASS] T5 unknown-opt stderr has zh-TW usage: teamwork-workflow/skill/scripts/invoke-auditor.sh
+[PASS] T5 unknown-opt nonzero: workflow-qa/check-agent-neutrality.sh
+[PASS] T5 unknown-opt stderr has zh-TW usage: workflow-qa/check-agent-neutrality.sh
+[PASS] T5 unknown-opt nonzero: workflow-qa/doc-size-gate.sh
+[PASS] T5 unknown-opt stderr has zh-TW usage: workflow-qa/doc-size-gate.sh
+[PASS] T6.1a interactive zh-TW exit 0
+[PASS] T6.1b interactive zh-TW shows 可用
+[PASS] T6.1c interactive zh-TW shows 選擇
+[PASS] T6.1d interactive zh-TW shows 預設
+[PASS] T6.1e interactive zh-TW shows isolation notice
+[PASS] T6.1f interactive zh-TW wrote roles.conf
+[PASS] T6.2a interactive en override exit 0
+[PASS] T6.2b interactive en shows Available AI agents
+[PASS] T6.2c interactive en shows Default role assignment
+[PASS] T6.3a dry-run under zh-TW exit 0
+[PASS] T6.3b dry-run under zh-TW keeps [DRY-RUN]
+[PASS] T6.3c status under zh-TW exit 0
+[PASS] T6.3d status under zh-TW keeps claude/teamwork-workflow: ok
+[PASS] T6.3e uninstall preview under zh-TW exit 0
+[PASS] T6.3f uninstall preview keeps DRY-RUN
+[PASS] T6.3g uninstall preview keeps with --yes
+[PASS] T6.4a standalone check-agent-neutrality.sh --help exit 0
+[PASS] T6.4b standalone check-agent-neutrality.sh fallback Usage:
+[PASS] T6.4c standalone doc-size-gate.sh --help exit 0
+[PASS] T6.4d standalone doc-size-gate.sh fallback Usage:
+Summary: 167 passed, 0 failed (EXPECTED=167)
+--- Running tests/test-rag-config.sh ---
+[PASS] T1a wf_cfg_write 7-arg matches wf_cfg_write_rag with empty rag byte-for-byte
+[PASS] T1b wf_cfg_write 8-arg matches wf_cfg_write_rag with empty rag byte-for-byte
+[PASS] T2a write config with rag_harness_root only
+[PASS] T2b validate config with rag_harness_root only
+[PASS] T2c get rag_harness_root
+[PASS] T2d omitted rag_db_path returns non-zero on get
+[PASS] T2e write config with rag_harness_root and rag_db_path
+[PASS] T2f validate config with both rag keys
+[PASS] T2g get rag_harness_root
+[PASS] T2h get rag_db_path
+[PASS] T2i rag_harness_root follows skills and precedes rag_db_path
+[PASS] T3a relative rag_harness_root (exit 2)
+[PASS] T3b relative rag_db_path (exit 2)
+[PASS] T3c double-quote in rag_harness_root (exit 2)
+[PASS] T3d backslash in rag_db_path (exit 2)
+[PASS] T3e dollar sign in rag_harness_root (exit 2)
+[PASS] T3f control char (tab) in rag_db_path (exit 2)
+[PASS] T3g rag_db_path without rag_harness_root (exit 2)
+[PASS] T3h wf_cfg_write_rag rejects relative rag_root (exit 2)
+[PASS] T3i failed write preserves previous rag_harness_root
+[PASS] T3j wf_cfg_write_rag rejects rag_db without rag_root (exit 2)
+[PASS] T4a wf_format_cfg_content 7-arg equals 9-arg with empty rag
+[PASS] T4b wf_config_state ok without rag
+[PASS] T4c wf_config_state ok with rag_root only
+[PASS] T4d wf_config_state ok with rag_root and rag_db
+[PASS] T4e wf_config_state conflict-file when expected rag off but file has rag
+[PASS] T4f wf_config_state conflict-file when expected rag on but file has no rag
+[PASS] T4g wf_config_state missing for nonexistent path
+[PASS] T5a wf_rag_harness_ok rejects empty root
+[PASS] T5b wf_rag_harness_ok rejects missing directory
+[PASS] T5c wf_rag_harness_ok rejects missing tw_adapter.py
+[PASS] T5d wf_rag_harness_ok rejects missing rag_mcp.py
+[PASS] T5e wf_rag_harness_ok rejects directory instead of regular file
+[PASS] T5f wf_rag_harness_ok accepts valid harness root
+[PASS] T5g wf_rag_harness_ok accepts valid harness root with trailing slash
+[PASS] T6a wf_load_agent still succeeds for 6-function adapter
+[PASS] T6b wf_agent_rag_mode fallback exit 0
+[PASS] T6c wf_agent_rag_mode fallback returns cli
+[PASS] T6d wf_agent_mcp_config_relpath fallback exit 0
+[PASS] T6e wf_agent_mcp_config_relpath fallback returns empty
+[PASS] T6f wf_agent_mcp_config_format fallback exit 0
+[PASS] T6g wf_agent_mcp_config_format fallback returns empty
+[PASS] T6h wf_agent_rag_mode returns declared mcp
+[PASS] T6i wf_agent_mcp_config_relpath returns declared relpath
+[PASS] T6j wf_agent_mcp_config_format returns declared format
+[PASS] T6k wf_agent_rag_mode rejects unknown agent
+[PASS] T7a en and zh-TW have identical key sets
+[PASS] T7b en resolves install.usage.opt_with_rag
+[PASS] T7c zh-TW resolves install.usage.opt_with_rag
+[PASS] T7b en resolves install.usage.opt_rag_db
+[PASS] T7c zh-TW resolves install.usage.opt_rag_db
+[PASS] T7b en resolves install.usage.opt_rag_repo_url
+[PASS] T7c zh-TW resolves install.usage.opt_rag_repo_url
+[PASS] T7b en resolves install.prompt.enable_rag
+[PASS] T7c zh-TW resolves install.prompt.enable_rag
+[PASS] T7b en resolves install.prompt.rag_root
+[PASS] T7c zh-TW resolves install.prompt.rag_root
+[PASS] T7b en resolves install.prompt.rag_db
+[PASS] T7c zh-TW resolves install.prompt.rag_db
+[PASS] T7b en resolves install.rag.cloning
+[PASS] T7c zh-TW resolves install.rag.cloning
+[PASS] T7b en resolves install.rag.clone_dry_run
+[PASS] T7c zh-TW resolves install.rag.clone_dry_run
+[PASS] T7b en resolves install.rag.clone_failed
+[PASS] T7c zh-TW resolves install.rag.clone_failed
+[PASS] T7b en resolves install.rag.harness_missing
+[PASS] T7c zh-TW resolves install.rag.harness_missing
+[PASS] T7b en resolves install.rag.cli_fallback
+[PASS] T7c zh-TW resolves install.rag.cli_fallback
+[PASS] T7b en resolves install.rag.status_header
+[PASS] T7c zh-TW resolves install.rag.status_header
+[PASS] T7b en resolves dispatch.usage.opt_rag_db
+[PASS] T7c zh-TW resolves dispatch.usage.opt_rag_db
+[PASS] T7b en resolves dispatch.usage.opt_rag_harness_root
+[PASS] T7c zh-TW resolves dispatch.usage.opt_rag_harness_root
+[PASS] T7b en resolves dispatch.rag.missing_harness_warn
+[PASS] T7c zh-TW resolves dispatch.rag.missing_harness_warn
+[PASS] T7b en resolves planner.usage.opt_rag_db
+[PASS] T7c zh-TW resolves planner.usage.opt_rag_db
+[PASS] T7b en resolves planner.usage.opt_rag_harness_root
+[PASS] T7c zh-TW resolves planner.usage.opt_rag_harness_root
+[PASS] T7b en resolves auditor.usage.opt_rag_db
+[PASS] T7c zh-TW resolves auditor.usage.opt_rag_db
+[PASS] T7b en resolves auditor.usage.opt_rag_harness_root
+[PASS] T7c zh-TW resolves auditor.usage.opt_rag_harness_root
+[PASS] T8a wf_cfg_write 7-arg matches wf_cfg_write_rag_ac with empty rag and ac byte-for-byte
+[PASS] T8b wf_cfg_write_rag matches wf_cfg_write_rag_ac with empty ac byte-for-byte
+[PASS] T8c wf_cfg_write_rag_ac rejects wrong arg count (exit 1)
+[PASS] T8d write config with all four ac_* keys
+[PASS] T8e validate config with all four ac_* keys
+[PASS] T8f get ac_root
+[PASS] T8g get ac_python
+[PASS] T8h get ac_config_dir
+[PASS] T8i get ac_local_config
+[PASS] T8j ac_* keys follow rag_db_path in expected order
+[PASS] T8k write config with ac_root only
+[PASS] T8l validate config with ac_root only
+[PASS] T8m get ac_root from ac_root-only config
+[PASS] T8n omitted ac_python returns non-zero on get
+[PASS] T8o omitted ac_config_dir returns non-zero on get
+[PASS] T8p omitted ac_local_config returns non-zero on get
+[PASS] T9a relative ac_root (exit 2)
+[PASS] T9b leading dash ac_root (exit 2)
+[PASS] T9c relative ac_python (exit 2)
+[PASS] T9d dollar sign in ac_root (exit 2)
+[PASS] T9e backtick in ac_python (exit 2)
+[PASS] T9f double-quote in ac_config_dir (exit 2)
+[PASS] T9g single-quote in ac_local_config (exit 2)
+[PASS] T9h backslash in ac_root (exit 2)
+[PASS] T9i control char (tab) in ac_python (exit 2)
+[PASS] T9j forbidden keyword rebuild in ac_root (exit 2)
+[PASS] T9k forbidden keyword reconcile in ac_python (exit 2)
+[PASS] T9l forbidden keyword index in ac_config_dir (exit 2)
+[PASS] T9m forbidden keyword worker in ac_local_config (exit 2)
+[PASS] T9n ac_python without ac_root (exit 2)
+[PASS] T9o ac_config_dir without ac_root (exit 2)
+[PASS] T9p ac_local_config without ac_root (exit 2)
+[PASS] T9q wf_cfg_write_rag_ac rejects forbidden keyword index (exit 2)
+[PASS] T9r failed ac write preserves previous ac_root
+[PASS] T9s wf_cfg_write_rag_ac rejects ac_python without ac_root (exit 2)
+[PASS] T10a wf_format_cfg_content 9-arg equals wf_format_cfg_content_ac with empty ac
+[PASS] T10b wf_format_cfg_content_ac with empty ac matches cfg_rag_both byte-for-byte
+[PASS] T10c wf_config_state_ac ok with all four ac_* keys
+[PASS] T10d wf_config_state_ac ok with ac_root only
+[PASS] T10e wf_config_state 10-arg ok without ac
+[PASS] T10f wf_config_state conflict-file when expected ac off but file has ac
+[PASS] T10g wf_config_state_ac conflict-file when expected ac on but file has no ac
+[PASS] T10h wf_config_state_ac missing for nonexistent path
+Summary: 128 passed, 0 failed (EXPECTED=128)
+--- Running tests/test-rag-adapters.sh ---
+[PASS] agy: wf_agent_rag_mode exit 0
+[PASS] agy: wf_agent_rag_mode value
+[PASS] agy: wf_agent_mcp_config_relpath exit 0
+[PASS] agy: wf_agent_mcp_config_relpath value
+[PASS] agy: wf_agent_mcp_config_format exit 0
+[PASS] agy: wf_agent_mcp_config_format value
+[PASS] claude: wf_agent_rag_mode exit 0
+[PASS] claude: wf_agent_rag_mode value
+[PASS] claude: wf_agent_mcp_config_relpath exit 0
+[PASS] claude: wf_agent_mcp_config_relpath value
+[PASS] claude: wf_agent_mcp_config_format exit 0
+[PASS] claude: wf_agent_mcp_config_format value
+[PASS] codex: wf_agent_rag_mode exit 0
+[PASS] codex: wf_agent_rag_mode value
+[PASS] codex: wf_agent_mcp_config_relpath exit 0
+[PASS] codex: wf_agent_mcp_config_relpath value
+[PASS] codex: wf_agent_mcp_config_format exit 0
+[PASS] codex: wf_agent_mcp_config_format value
+[PASS] wf_agent_list exit 0
+[PASS] wf_agent_list includes agy
+[PASS] wf_agent_list includes claude
+[PASS] wf_agent_list includes codex
+[PASS] wf_load_agent agy succeeds
+[PASS] wf_load_agent claude succeeds
+[PASS] wf_load_agent codex succeeds
+[PASS] wf_load_agent accepts 6-function adapter
+[PASS] wf_load_agent rejects 5-function adapter missing tier_model
+[PASS] legacy6: wf_agent_rag_mode exit 0
+[PASS] legacy6: wf_agent_rag_mode value
+[PASS] legacy6: wf_agent_mcp_config_relpath exit 0
+[PASS] legacy6: wf_agent_mcp_config_relpath value
+[PASS] legacy6: wf_agent_mcp_config_format exit 0
+[PASS] legacy6: wf_agent_mcp_config_format value
+[PASS] wf_agent_list with temp WORKFLOW_AGENTS_DIR exit 0
+[PASS] wf_agent_list includes legacy6
+[PASS] wf_agent_list excludes broken5
+Summary: 36 passed, 0 failed (EXPECTED=36)
+--- Running tests/test-rag-mcp-config.sh ---
+[PASS] J1a json missing check exit 0
+[PASS] J1b json missing check outputs missing
+[PASS] J1c json missing check does not create file
+[PASS] J1d json missing apply exit 0
+[PASS] J1e json missing apply outputs created
+[PASS] J1f json missing apply creates file
+[PASS] J1g created json structure valid
+[PASS] J2a json idempotent check exit 0
+[PASS] J2b json idempotent check outputs unchanged
+[PASS] J2c json idempotent apply exit 0
+[PASS] J2d json idempotent apply outputs unchanged
+[PASS] J2e json unchanged apply preserves exact bytes
+[PASS] J3a json empty check exit 0
+[PASS] J3b json empty check outputs missing
+[PASS] J3c json empty apply exit 0
+[PASS] J3d json empty apply outputs created
+[PASS] J4a json mismatch check exit 0
+[PASS] J4b json mismatch check outputs mismatch
+[PASS] J4c json update apply exit 0
+[PASS] J4d json update apply outputs updated
+[PASS] J4e json update preserves other fields and servers
+[PASS] J5a invalid json apply returns exit 2
+[PASS] J5b invalid json file bytes untouched
+[PASS] J5c json non-object root returns exit 2
+[PASS] J5d json non-dict mcpServers returns exit 2
+[PASS] J5e json non-dict mcpServers bytes untouched
+[PASS] J6a json symlink apply exit 0
+[PASS] J6b json symlink remains a symlink
+[PASS] J6c json symlink writes to real target
+[PASS] T1a toml missing check exit 0
+[PASS] T1b toml missing check outputs missing
+[PASS] T1c toml missing check does not create file
+[PASS] T1d toml missing apply exit 0
+[PASS] T1e toml missing apply outputs created
+[PASS] T1f toml created contains header
+[PASS] T2a toml idempotent check exit 0
+[PASS] T2b toml idempotent check outputs unchanged
+[PASS] T2c toml idempotent apply exit 0
+[PASS] T2d toml idempotent apply outputs unchanged
+[PASS] T2e toml unchanged apply preserves exact bytes
+[PASS] T2f toml empty check exit 0
+[PASS] T2g toml empty check outputs missing
+[PASS] T2h toml empty apply exit 0
+[PASS] T2i toml empty apply outputs created
+[PASS] T3a toml mismatch check exit 0
+[PASS] T3b toml mismatch check outputs mismatch
+[PASS] T3c toml update apply exit 0
+[PASS] T3d toml update apply outputs updated
+[PASS] T3e toml preserves top comment
+[PASS] T3f toml preserves other section
+[PASS] T3g toml preserves tui section
+[PASS] T3h toml preserves pre-section comment
+[PASS] T3i toml removes old subtable
+[PASS] T3j toml writes new rag_mcp_py
+[PASS] T3k toml post-update check outputs unchanged
+[PASS] T3l tomllib verified updated toml
+[PASS] T4a toml crlf apply exit 0
+[PASS] T4b toml crlf apply outputs updated
+[PASS] T4c toml crlf preserves CRLF on every line
+[PASS] T4d toml dotted server apply exit 0
+[PASS] T4e toml dotted server quotes key
+[PASS] T4f toml dotted server second check unchanged
+[PASS] T5a corrupt toml unclosed header returns exit 2
+[PASS] T5b corrupt toml bytes untouched
+[PASS] T5c corrupt toml unquoted scalar returns exit 2
+[PASS] T5d corrupt toml duplicate table returns exit 2
+[PASS] T5e toml multiline string with brackets apply exit 0
+[PASS] T5f toml multiline string with brackets outputs updated
+[PASS] T5g toml multiline string second check unchanged
+[PASS] T6a toml inline-parent missing target check exit 0
+[PASS] T6b toml inline-parent missing target check outputs mismatch
+[PASS] T6c toml inline-parent apply exit 0
+[PASS] T6d toml inline-parent apply outputs updated
+[PASS] T6e toml inline-parent preserves comments and sections
+[PASS] T6f toml inline-parent preserves other server
+[PASS] T6g toml inline-parent does not append duplicate table header
+[PASS] T6h tomllib verified inline-parent add
+[PASS] T6i toml inline-parent post-update check exit 0
+[PASS] T6j toml inline-parent post-update check outputs unchanged
+[PASS] T6k toml inline-parent second apply exit 0
+[PASS] T6l toml inline-parent second apply outputs unchanged
+[PASS] T6m toml inline-parent second apply preserves exact bytes
+[PASS] T7a toml inline-parent mismatch check exit 0
+[PASS] T7b toml inline-parent mismatch check outputs mismatch
+[PASS] T7c toml inline-parent update apply exit 0
+[PASS] T7d toml inline-parent update apply outputs updated
+[PASS] T7e toml inline-parent update preserves other
+[PASS] T7f toml inline-parent update removes old path
+[PASS] T7g toml inline-parent update does not append table header
+[PASS] T7h tomllib verified inline-parent update
+[PASS] T7i toml inline-parent update post-check unchanged
+[PASS] T7j toml inline-parent update second apply unchanged
+[PASS] T7k toml inline-parent update second apply preserves exact bytes
+[PASS] T8a toml multiline-array inline-parent apply exit 0
+[PASS] T8b toml multiline-array inline-parent outputs updated
+[PASS] T8c toml multiline-array inline-parent post-check unchanged
+[PASS] T8d toml multiline-array inline-parent preserves other
+[PASS] T8e toml decoy inline mcp_servers apply exit 0
+[PASS] T8f toml decoy inline appends top-level section
+[PASS] T8g toml decoy inline post-check unchanged
+[PASS] T8h check mode exits 2 if generated TOML would be invalid
+[PASS] T8i check mode exits 2 on missing target if generated TOML invalid
+[PASS] T8j preflight check does not create missing file on error
+[PASS] T9a toml array-of-tables subtable check exit 0
+[PASS] T9b toml array-of-tables subtable check outputs mismatch
+[PASS] T9c toml array-of-tables subtable apply exit 0
+[PASS] T9d toml array-of-tables subtable apply outputs updated
+[PASS] T9e toml array-of-tables preserves both elements and subtables
+[PASS] T9f toml array-of-tables post-apply check exit 0
+[PASS] T9g toml array-of-tables post-apply check outputs unchanged
+[PASS] T9h toml duplicate subtable in same array element check returns exit 2
+[PASS] T9i toml duplicate subtable in same array element apply returns exit 2
+[PASS] T9j toml duplicate subtable in same array element bytes untouched
+[PASS] T9k toml nested array-of-tables apply exit 0
+[PASS] T9l toml nested array-of-tables post-apply check unchanged
+[PASS] T10a invalid date 2026-99-99 check without tomllib returns exit 2
+[PASS] T10b invalid date 2026-99-99 apply without tomllib returns exit 2
+[PASS] T10c invalid date 2026-99-99 bytes untouched
+[PASS] T10d invalid date 2026-02-30 check without tomllib returns exit 2
+[PASS] T10e invalid date 2026-02-30 apply without tomllib returns exit 2
+[PASS] T10f invalid date 2026-02-30 bytes untouched
+[PASS] T10g invalid space-separated datetime apply without tomllib returns exit 2
+[PASS] T10h invalid space-separated datetime bytes untouched
+[PASS] T10i invalid tz offset hour returns exit 2 without tomllib
+[PASS] T10j invalid tz offset minute returns exit 2 without tomllib
+[PASS] T10k invalid second 61 returns exit 2 without tomllib
+[PASS] T10l valid date/time/leap-second apply without tomllib returns exit 0
+[PASS] T10m valid date/time post-apply check outputs unchanged
+[PASS] S1a reject rag_draft.py (exit 3)
+[PASS] S1b reject rag_draft.py does not create file
+[PASS] S1c reject trailing slash on rag_mcp.py (exit 3)
+[PASS] S1d reject relative rag_mcp_py (exit 3)
+[PASS] S1e reject relative db_path (exit 3)
+[PASS] S1f reject double-quote in db_path (exit 3)
+[PASS] S1g reject backslash in rag_mcp_py (exit 3)
+[PASS] S1h reject control char in db_path (exit 3)
+[PASS] S1i reject invalid server_name (exit 3)
+[PASS] B1a WF_RAG_MCP_SERVER_NAME constant
+[PASS] B1b agy config path uses TEST_HOME
+[PASS] B1c claude config path uses TEST_HOME
+[PASS] B1d codex config path uses TEST_HOME
+[PASS] B2a wf_rag_mcp_state claude mismatch exit 0
+[PASS] B2b wf_rag_mcp_state claude mismatch output
+[PASS] B2c wf_rag_mcp_state codex missing exit 0
+[PASS] B2d wf_rag_mcp_state codex missing output
+[PASS] B3a dry_run=1 mismatch exit 0
+[PASS] B3b dry_run=1 prints updated
+[PASS] B3c dry_run=1 backup=1 prints cp -p preview
+[PASS] B3d dry_run=1 preserves claude file hash
+[PASS] B3e dry_run=1 creates no backup file
+[PASS] B3f dry_run=1 missing exit 0
+[PASS] B3g dry_run=1 missing prints created
+[PASS] B3h dry_run=1 does not create codex file
+[PASS] B4a apply=1 backup=1 claude exit 0
+[PASS] B4b apply prints BACKUP cp -p
+[PASS] B4c apply prints OK updated
+[PASS] B4d backup=1 created 1 backup copy
+[PASS] B4e backup copy matches pre-update hash
+[PASS] B4f updated claude.json keeps other fields and servers
+[PASS] B5a second apply exit 0
+[PASS] B5b second apply outputs unchanged
+[PASS] B5c second apply creates no extra backup
+[PASS] B5d wf_rag_mcp_state now unchanged
+[PASS] B5e dry_run=1 unchanged exit 0
+[PASS] B5f dry_run=1 unchanged prints unchanged
+[PASS] B5g dry_run=1 unchanged skips backup preview
+[PASS] B5h wf_rag_mcp_state rejects empty rag_root (exit 3)
+[PASS] B6a cli adapter state exit 0
+[PASS] B6b cli adapter state outputs cli
+[PASS] B6c cli adapter apply exit 0
+[PASS] B7a wf_rag_mcp_state invalid json returns exit 2
+[PASS] B7b wf_rag_mcp_apply invalid json returns exit 2
+[PASS] B7c invalid json bytes untouched by wrapper
+[PASS] B7d invalid json creates no backup
+[PASS] B8a sentinel HOME completely untouched
+[PASS] T11a dotted-key duplicate table check (no tomllib) exits 2
+[PASS] T11b dotted-key duplicate table apply (no tomllib) exits 2
+[PASS] T11c dotted-key duplicate table bytes untouched
+[PASS] T12a U+2028 toml check exits 0
+[PASS] T12b U+2028 toml check outputs mismatch
+[PASS] T12c U+2028 toml apply exits 0
+[PASS] T12d U+2028 toml apply outputs updated
+[PASS] T12e U+2028 toml preserves [other]
+[PASS] T12f U+2028 toml writes new rag_mcp_py
+[PASS] T12g U+2028 toml post-update check outputs unchanged
+[PASS] B8b real HOME completely untouched
+Summary: 186 passed, 0 failed (EXPECTED=186)
+--- Running tests/test-rag-installer.sh ---
+[PASS] T0a --help exit 0
+[PASS] T0b --help lists --with-rag
+[PASS] T0c --help lists --rag-db
+[PASS] T0d --help lists --rag-repo-url
+[PASS] T0e --rag-db without --with-rag returns exit 2
+[PASS] T0f --rag-repo-url without --with-rag returns exit 2
+[PASS] T0g invalid url (-u/tmp/evil) returns exit 2
+[PASS] T0g invalid url (http://insecure.example.com/repo.git) returns exit 2
+[PASS] T0g invalid url (ftp://example.com/repo.git) returns exit 2
+[PASS] T0g invalid url (https://example.com/$evil.git) returns exit 2
+[PASS] T0h unsafe rag_harness_root returns exit 2
+[PASS] T0i unsafe rag_db_path returns exit 2
+[PASS] T0j non-empty missing harness returns exit 2
+[PASS] T0k non-empty dir file preserved
+[PASS] T0l non-empty error writes no config
+[PASS] T1a non-interactive --with-rag + --rag-db exit 0
+[PASS] T1b roles.conf rag_harness_root
+[PASS] T1c roles.conf rag_db_path
+[PASS] T1d agy json created
+[PASS] T1e claude json created
+[PASS] T1f codex toml created
+[PASS] T1g agy and claude JSON entries valid
+[PASS] T1h codex TOML has server header
+[PASS] T1i codex TOML has rag_mcp.py
+[PASS] T1j codex TOML has db path
+[PASS] T1k CLI mode (--with-rag only) exit 0
+[PASS] T1l CLI mode sets rag_harness_root
+[PASS] T1m CLI mode leaves rag_db_path unset
+[PASS] T1n CLI mode does not create .claude.json
+[PASS] T1o CLI mode prints CLI fallback notice
+[PASS] T2a auto git clone from local repo exit 0
+[PASS] T2b cloned harness passes wf_rag_harness_ok
+[PASS] T2c cloned install wrote roles.conf
+[PASS] T2d cloned install wrote .claude.json
+[PASS] T2e clone into empty dir via file:// exit 0
+[PASS] T2f empty dir cloned harness ok
+[PASS] T3a incomplete cloned repo returns exit 2
+[PASS] T3b incomplete clone writes no roles.conf
+[PASS] T3c incomplete clone writes no symlinks
+[PASS] T3d incomplete clone writes no .claude.json
+[PASS] T4a baseline non-RAG install exit 0
+[PASS] T4b interactive N exit 0
+[PASS] T4c interactive N matches baseline roles.conf byte-for-byte
+[PASS] T4d interactive N creates no .claude.json
+[PASS] T4e interactive EOF exit 0
+[PASS] T4f interactive EOF matches baseline roles.conf byte-for-byte
+[PASS] T4g interactive EOF creates no .claude.json
+[PASS] T5a interactive y + root + db exit 0
+[PASS] T5b interactive y wrote rag_harness_root
+[PASS] T5c interactive y wrote rag_db_path
+[PASS] T5d interactive y created .claude.json
+[PASS] T5e interactive y created .codex/config.toml
+[PASS] T6a --dry-run exit 0
+[PASS] T6b --dry-run tree snapshot identical before/after
+[PASS] T6c --dry-run previews git clone
+[PASS] T6d --dry-run previews rag_harness_root
+[PASS] T6e --dry-run previews rag_db_path
+[PASS] T6f --dry-run previews MCP created
+[PASS] T6g non-RAG --dry-run exit 0
+[PASS] T6h non-RAG --dry-run omits rag_harness_root
+[PASS] T7a --backup install exit 0
+[PASS] T7b .claude.json backup created
+[PASS] T7c config.toml backup created
+[PASS] T7d updated .claude.json keeps other fields and servers
+[PASS] T7e updated config.toml keeps user comment
+[PASS] T7f updated config.toml keeps other server
+[PASS] T8a idempotent second install exit 0
+[PASS] T8b idempotent config unchanged
+[PASS] T8c idempotent agy mcp unchanged
+[PASS] T8d idempotent claude mcp unchanged
+[PASS] T8e idempotent codex mcp unchanged
+[PASS] T8f agy json bytes unchanged
+[PASS] T8g claude json bytes unchanged
+[PASS] T8h codex toml bytes unchanged
+[PASS] T9a --status RAG enabled exit 0
+[PASS] T9b --status shows RAG integration header
+[PASS] T9c --status shows rag_harness_root
+[PASS] T9d --status shows rag_db_path
+[PASS] T9e --status shows harness: ok
+[PASS] T9f --status shows claude mcp unchanged
+[PASS] T9g --status shows codex mcp unchanged
+[PASS] T9h --status non-RAG exit 0
+[PASS] T9i --status non-RAG omits RAG section
+[PASS] T10a corrupt JSON pre-flight aborts with exit 2
+[PASS] T10b corrupt JSON untouched
+[PASS] T10c pre-flight prevented git clone
+[PASS] T10d pre-flight prevented roles.conf write
+[PASS] T10e pre-flight prevented claude skill symlinks
+[PASS] T10f pre-flight prevented agy skill symlinks
+[PASS] T10g pre-flight prevented codex mcp config
+[PASS] T11a uninstall.sh on RAG config exit 0
+[PASS] T11b uninstall removed roles.conf
+[PASS] T11c uninstall removed claude skill symlink
+[PASS] T11d D3 preserved .claude.json
+[PASS] T11e D3 preserved agy mcp_config.json
+[PASS] T11f D3 preserved codex config.toml
+[PASS] T13a detected DB + Enter exit 0
+[PASS] T13b detected DB prompt shown
+[PASS] T13c detected DB + Enter writes rag_db_path
+[PASS] T13d detected DB + Enter creates .claude.json
+[PASS] T13e detected DB + none exit 0
+[PASS] T13f detected DB + none leaves rag_db_path unset
+[PASS] T13g detected DB + none creates no .claude.json
+[PASS] T13h detected DB + dash exit 0
+[PASS] T13i detected DB + dash leaves rag_db_path unset
+[PASS] T13j detected DB + dash creates no .claude.json
+[PASS] T13k no DB + Enter exit 0
+[PASS] T13l no DB shows plain-language rag_db_hint
+[PASS] T13m no DB + Enter leaves rag_db_path unset
+[PASS] T13n no DB + Enter creates no .claude.json
+[PASS] T13o no DB + Enter enters CLI mode
+[PASS] T13p space in root DB detect + Enter exit 0
+[PASS] T13q space in root writes rag_harness_root
+[PASS] T13r space in root writes rag_db_path
+[PASS] T13s space in root .claude.json valid
+[PASS] T13t space in root conflict N exit 1
+[PASS] T13u space in root stderr has quoted --backup rerun cmd
+[PASS] T13v space in root rerun cmd executes exit 0
+[PASS] T13w space in root rerun cmd sets rag_db_path
+[PASS] T14a roles.conf conflict interactive y exit 0
+[PASS] T14b conflict backup prompt shown
+[PASS] T14c roles.conf .bak.* created
+[PASS] T14d roles.conf backup preserves old content
+[PASS] T14e roles.conf updated with new agents
+[PASS] T14f symlink conflict interactive y exit 0
+[PASS] T14g symlink conflict .bak.* created
+[PASS] T14h symlink conflict backup preserves old file
+[PASS] T14i symlink conflict replaced with symlink
+[PASS] T14j symlink conflict points to skill dir
+[PASS] T14k conflict abort (N) exit 1
+[PASS] T14l conflict abort (N) old file unchanged
+[PASS] T14m conflict abort (N) creates no .bak
+[PASS] T14n conflict abort (N) stderr has --backup hint
+[PASS] T14o R4 rerun command from stderr executes exit 0
+[PASS] T14p R4 rerun created .bak.*
+[PASS] T14q R4 rerun wrote new roles.conf
+[PASS] T14r R4 rerun installed skill symlink
+[PASS] T14k conflict abort (maybe) exit 1
+[PASS] T14l conflict abort (maybe) old file unchanged
+[PASS] T14m conflict abort (maybe) creates no .bak
+[PASS] T14n conflict abort (maybe) stderr has --backup hint
+[PASS] T14k conflict abort (eof) exit 1
+[PASS] T14l conflict abort (eof) old file unchanged
+[PASS] T14m conflict abort (eof) creates no .bak
+[PASS] T14n conflict abort (eof) stderr has --backup hint
+[PASS] T14s non-interactive conflict exit 1
+[PASS] T14t non-interactive conflict old file unchanged
+[PASS] T14u non-interactive conflict stderr has --backup hint
+[PASS] T14v interactive --dry-run conflict (no --backup) exit 1
+[PASS] T14w interactive --dry-run conflict does not prompt backup
+[PASS] T14x interactive --dry-run conflict writes nothing
+[PASS] T14y interactive --dry-run --backup conflict exit 0
+[PASS] T14z interactive --dry-run --backup does not prompt
+[PASS] T14za interactive --dry-run --backup previews backup
+[PASS] T14zb interactive --dry-run --backup writes nothing
+[PASS] T15a CLI next-steps exit 0
+[PASS] T15b CLI next-steps has Next steps header
+[PASS] T15c CLI next-steps has --status
+[PASS] T15d CLI next-steps has rag.py rebuild
+[PASS] T15e CLI next-steps has full upgrade command
+[PASS] T15f MCP next-steps with custom 6-fn CLI agent exit 0
+[PASS] T15g MCP next-steps lists claude,codex
+[PASS] T15h MCP next-steps omits 6-fn CLI agent
+[PASS] T15i MCP next-steps has restart reminder
+[PASS] T15j 6-fn CLI agent uses CLI mode
+[PASS] T15k non-RAG next-steps exit 0
+[PASS] T15l non-RAG next-steps has --status
+[PASS] T15m non-RAG next-steps omits RAG sections
+[PASS] T15n RAG --dry-run exit 0
+[PASS] T15o RAG --dry-run omits Next steps header
+[PASS] T15p non-RAG --dry-run omits Next steps header
+[PASS] T16a zh-TW interactive DB detect + MCP exit 0
+[PASS] T16b zh-TW shows enable_rag prompt
+[PASS] T16c zh-TW shows rag_db_detected prompt
+[PASS] T16d zh-TW shows next steps header and status
+[PASS] T16e zh-TW shows MCP done and restart
+[PASS] T16f zh-TW shows restart reminder
+[PASS] T16g zh-TW has no fallback install.* key
+[PASS] T16h zh-TW no-DB + conflict N exit 1
+[PASS] T16i zh-TW shows rag_db_hint
+[PASS] T16j zh-TW shows conflict_backup prompt
+[PASS] T16k zh-TW shows rerun_hint
+[PASS] T16l zh-TW conflict output has no fallback install.* key
+[PASS] T17a partial 'y' without newline before EOF exits 1
+[PASS] T17b partial 'y' EOF preserves existing config
+[PASS] T17c partial 'y' EOF prints --backup rerun hint
+[PASS] T17d CLI mode with space in harness root exits 0
+[PASS] T17e CLI index hint quotes full rag.py path with spaces
+[PASS] T18a --help lists --ac-root
+[PASS] T18b --help lists --ac-python
+[PASS] T18c --help lists --ac-config-dir
+[PASS] T18d --help lists --ac-local-config
+[PASS] T18e empty --ac-root returns exit 2
+[PASS] T18f empty --ac-root prints zh-TW error
+[PASS] T18e2 missing arg for --ac-root returns exit 2
+[PASS] T18f2 missing arg for --ac-root prints zh-TW error
+[PASS] T18e empty --ac-python returns exit 2
+[PASS] T18f empty --ac-python prints zh-TW error
+[PASS] T18e2 missing arg for --ac-python returns exit 2
+[PASS] T18f2 missing arg for --ac-python prints zh-TW error
+[PASS] T18e empty --ac-config-dir returns exit 2
+[PASS] T18f empty --ac-config-dir prints zh-TW error
+[PASS] T18e2 missing arg for --ac-config-dir returns exit 2
+[PASS] T18f2 missing arg for --ac-config-dir prints zh-TW error
+[PASS] T18e empty --ac-local-config returns exit 2
+[PASS] T18f empty --ac-local-config prints zh-TW error
+[PASS] T18e2 missing arg for --ac-local-config returns exit 2
+[PASS] T18f2 missing arg for --ac-local-config prints zh-TW error
+[PASS] T18g --ac-python without --ac-root returns exit 2
+[PASS] T18h --ac-python without --ac-root prints zh-TW error
+[PASS] T18g --ac-config-dir without --ac-root returns exit 2
+[PASS] T18h --ac-config-dir without --ac-root prints zh-TW error
+[PASS] T18g --ac-local-config without --ac-root returns exit 2
+[PASS] T18h --ac-local-config without --ac-root prints zh-TW error
+[PASS] T18i invalid --ac-root (relative/ac) returns exit 2
+[PASS] T18j invalid --ac-root (relative/ac) prints zh-TW error
+[PASS] T18i invalid --ac-root (-dash/ac) returns exit 2
+[PASS] T18j invalid --ac-root (-dash/ac) prints zh-TW error
+[PASS] T18i invalid --ac-root (/tmp/bad$dir) returns exit 2
+[PASS] T18j invalid --ac-root (/tmp/bad$dir) prints zh-TW error
+[PASS] T18i invalid --ac-root (/tmp/bad`id`/ac) returns exit 2
+[PASS] T18j invalid --ac-root (/tmp/bad`id`/ac) prints zh-TW error
+[PASS] T18i invalid --ac-root (/tmp/bad"ac) returns exit 2
+[PASS] T18j invalid --ac-root (/tmp/bad"ac) prints zh-TW error
+[PASS] T18i invalid --ac-root (/tmp/bad'ac) returns exit 2
+[PASS] T18j invalid --ac-root (/tmp/bad'ac) prints zh-TW error
+[PASS] T18i invalid --ac-root (/tmp/bad\ac) returns exit 2
+[PASS] T18j invalid --ac-root (/tmp/bad\ac) prints zh-TW error
+[PASS] T18i invalid --ac-root (/tmp/rebuild/../ok) returns exit 2
+[PASS] T18j invalid --ac-root (/tmp/rebuild/../ok) prints zh-TW error
+[PASS] T18i invalid --ac-root (/tmp/reconcile/ac) returns exit 2
+[PASS] T18j invalid --ac-root (/tmp/reconcile/ac) prints zh-TW error
+[PASS] T18i invalid --ac-root (/tmp/ac-index/dir) returns exit 2
+[PASS] T18j invalid --ac-root (/tmp/ac-index/dir) prints zh-TW error
+[PASS] T18i invalid --ac-root (/tmp/worker/ac) returns exit 2
+[PASS] T18j invalid --ac-root (/tmp/worker/ac) prints zh-TW error
+[PASS] T18k failed --ac-* validations write no roles.conf
+[PASS] T18l non-interactive --ac-* install exit 0
+[PASS] T18m roles.conf ac_root normalized
+[PASS] T18n roles.conf ac_python normalized
+[PASS] T18o roles.conf ac_config_dir
+[PASS] T18p roles.conf ac_local_config
+[PASS] T18q idempotent rerun without --ac-* exit 0
+[PASS] T18r idempotent rerun reports config unchanged
+[PASS] T18s idempotent rerun preserves ac_root
+[PASS] T18t idempotent rerun preserves ac_python
+[PASS] T18u rerun with --ac-python override exit 0
+[PASS] T18v rerun preserves ac_root
+[PASS] T18w rerun updates ac_python
+[PASS] T18x rerun preserves ac_config_dir
+[PASS] T18y rerun preserves ac_local_config
+[PASS] T18z --status with ac_* exit 0
+[PASS] T18aa --status shows agent-context header
+[PASS] T18ab --status shows ac_root
+[PASS] T18ac --status shows ac_python
+[PASS] T18ad --status shows ac_config_dir
+[PASS] T18ae --status shows ac_local_config
+[PASS] T18af --status without ac_* omits agent-context
+[PASS] T18ag --dry-run with ac_* exit 0
+[PASS] T18ah --dry-run shows ac_root
+[PASS] T18ai --dry-run shows ac_python
+[PASS] T18aj --dry-run shows ac_config_dir
+[PASS] T18ak --dry-run shows ac_local_config
+[PASS] T18al non-AC --dry-run omits ac_root
+[PASS] T18am --ac-* conflict without --backup exit 1
+[PASS] T18an conflict stderr rerun cmd includes --ac-root
+[PASS] T18ao --ac-* conflict rerun cmd executes exit 0
+[PASS] T18ap --ac-* conflict rerun writes ac_root
+[PASS] T18aq --ac-* conflict rerun writes ac_python
+[PASS] T12a real HOME untouched
+Summary: 270 passed, 0 failed (EXPECTED=270)
+--- Running tests/test-rag-dispatch.sh ---
+[PASS] T0.1 lib/wf-dispatch.sh exists and is executable
+[PASS] T0.2 lib/wf-dispatch.sh passes bash -n
+[PASS] T0.3 lib/wf-dispatch.sh contains no here-doc/here-string
+[PASS] T0.4 --help exits 0
+[PASS] T0.5 --help lists --rag-db
+[PASS] T0.6 --help lists --rag-harness-root
+[PASS] T1.1 planner with RAG exits 0
+[PASS] T1.2 planner receives WORKFLOW_RAG_HARNESS_ROOT
+[PASS] T1.3 planner receives WORKFLOW_RAG_DB
+[PASS] T1.4 planner prompt includes rag_query
+[PASS] T1.5 planner prompt includes rag_verify
+[PASS] T1.6 planner prompt includes tw_adapter.py planner --db
+[PASS] T1.7 auditor with RAG exits 0
+[PASS] T1.8 auditor receives WORKFLOW_RAG_HARNESS_ROOT
+[PASS] T1.9 auditor receives WORKFLOW_RAG_DB
+[PASS] T1.10 auditor prompt includes tw_adapter.py auditor --db
+[PASS] T1.11 reviewer with RAG exits 0
+[PASS] T1.12 reviewer prompt maps to tw_adapter.py auditor --db
+[PASS] T1.13 planner with root-only RAG (cli mode) exits 0
+[PASS] T1.14 cli mode exports WORKFLOW_RAG_HARNESS_ROOT
+[PASS] T1.15 cli mode leaves WORKFLOW_RAG_DB unset
+[PASS] T1.16 cli mode prompt includes tw_adapter.py planner without --db
+[PASS] T2.1 env overrides config exits 0
+[PASS] T2.2 env root overrides config root
+[PASS] T2.3 env db overrides config db
+[PASS] T2.4 CLI overrides env and config exits 0
+[PASS] T2.5 CLI root wins over env and config
+[PASS] T2.6 CLI db wins over env and config
+[PASS] T2.7 partial CLI --rag-db + config root exits 0
+[PASS] T2.8 partial override keeps config root
+[PASS] T2.9 partial override uses CLI db
+[PASS] T2.10 --agent mode uses env+CLI exits 0
+[PASS] T2.11 --agent mode gets env root
+[PASS] T2.12 --agent mode CLI db overrides env db
+[PASS] T3.1 unset RAG exits 0
+[PASS] T3.2 unset RAG leaves WORKFLOW_RAG_HARNESS_ROOT unset
+[PASS] T3.3 unset RAG leaves WORKFLOW_RAG_DB unset
+[PASS] T3.4 unset RAG preserves exact prompt content
+[PASS] T3.5 unset RAG dry-run (external-cli) exits 0
+[PASS] T3.6 unset RAG dry-run has no [DRY-RUN] rag:
+[PASS] T3.7 unset RAG dry-run (host-subtask) exits 0
+[PASS] T3.8 unset RAG host-subtask dry-run has no [DRY-RUN] rag:
+[PASS] T3.9 unset RAG host-subtask exits 5
+[PASS] T3.10 unset RAG host-subtask has no [HOST-SUBTASK] rag:
+[PASS] T4.1 rejects invalid/writable --rag-db (/tmp/rag_draft.db) with exit 4
+[PASS] T4.1 rejects invalid/writable --rag-db (/tmp/stage_draft/x.db) with exit 4
+[PASS] T4.1 rejects invalid/writable --rag-db (/tmp/rebuild/x.db) with exit 4
+[PASS] T4.1 rejects invalid/writable --rag-db (/tmp/--write/x.db) with exit 4
+[PASS] T4.1 rejects invalid/writable --rag-db (--write) with exit 4
+[PASS] T4.1 rejects invalid/writable --rag-db (--write=1) with exit 4
+[PASS] T4.1 rejects invalid/writable --rag-db (-bad) with exit 4
+[PASS] T4.1 rejects invalid/writable --rag-db (relative/path.db) with exit 4
+[PASS] T4.1 rejects invalid/writable --rag-db (/tmp/bad"quote.db) with exit 4
+[PASS] T4.1 rejects invalid/writable --rag-db (/tmp/bad\slash.db) with exit 4
+[PASS] T4.1 rejects invalid/writable --rag-db (/tmp/bad$var.db) with exit 4
+[PASS] T4.2 rejects invalid/writable --rag-harness-root (/tmp/rag_draft) with exit 4
+[PASS] T4.2 rejects invalid/writable --rag-harness-root (/tmp/stage_draft) with exit 4
+[PASS] T4.2 rejects invalid/writable --rag-harness-root (/tmp/rebuild) with exit 4
+[PASS] T4.2 rejects invalid/writable --rag-harness-root (--write) with exit 4
+[PASS] T4.2 rejects invalid/writable --rag-harness-root (-root) with exit 4
+[PASS] T4.2 rejects invalid/writable --rag-harness-root (relative/root) with exit 4
+[PASS] T4.3 rejects writable WORKFLOW_RAG_DB with exit 4
+[PASS] T4.4 rejects writable rag_db_path in config with exit 4
+[PASS] T4.5 rejects --rag-db without rag_harness_root with exit 4
+[PASS] T4.6 rejects WORKFLOW_RAG_DB without WORKFLOW_RAG_HARNESS_ROOT with exit 4
+[PASS] T4.7 tampered adapter bad_rag_draft rejected with exit 4
+[PASS] T4.7 tampered adapter bad_stage_draft rejected with exit 4
+[PASS] T4.7 tampered adapter bad_rebuild rejected with exit 4
+[PASS] T4.7 tampered adapter bad_write_flag rejected with exit 4
+[PASS] T4.7 tampered adapter bad_write_eq rejected with exit 4
+[PASS] T4.7 tampered adapter bad_model_rebuild rejected with exit 4
+[PASS] T5.1 prompt mentioning rag_draft/stage_draft/rebuild/--write passes without RAG (exit 0)
+[PASS] T5.2 prompt mentioning rag_draft/stage_draft/rebuild/--write passes with RAG (exit 0)
+[PASS] T6.1 missing harness degrades without aborting (exit 0)
+[PASS] T6.2 missing harness emits warning
+[PASS] T6.3 missing harness does not leak WORKFLOW_RAG_HARNESS_ROOT
+[PASS] T6.4 missing harness does not leak WORKFLOW_RAG_DB
+[PASS] T6.5 missing harness does not inject RAG guidance
+[PASS] T6.6 missing harness dry-run exits 0
+[PASS] T6.7 missing harness dry-run emits warning
+[PASS] T6.8 missing harness dry-run omits [DRY-RUN] rag:
+[PASS] T7.1 agy host-subtask dry-run with RAG exits 0
+[PASS] T7.2 agy dry-run displays [DRY-RUN] rag: root & db
+[PASS] T7.2b agy host-subtask dry-run does not modify prompt file
+[PASS] T7.3 agy host-subtask with RAG exits 5
+[PASS] T7.4 agy exit 5 displays [HOST-SUBTASK] rag: root & db
+[PASS] T7.4a agy exit 5 prompt includes Read-Only RAG Context Guidance
+[PASS] T7.4b agy exit 5 prompt includes WORKFLOW_RAG_HARNESS_ROOT
+[PASS] T7.4c agy exit 5 prompt includes WORKFLOW_RAG_DB
+[PASS] T7.4d agy exit 5 prompt includes rag_query
+[PASS] T7.4e agy exit 5 prompt includes rag_verify
+[PASS] T7.4f agy exit 5 prompt includes tw_adapter.py planner --db
+[PASS] T7.4g agy exit 5 prompt includes strictly read-only restriction
+[PASS] T7.4j writable prompt host-subtask omits rag-guidance-begin on stderr
+[PASS] T7.4h agy host-subtask rerun exits 5
+[PASS] T7.4i agy host-subtask rerun does not duplicate RAG guidance
+[PASS] T7.5 agy dry-run CLI mode (no db) exits 0
+[PASS] T7.6 agy dry-run CLI mode displays mode=cli
+[PASS] T7.7 external-cli dry-run with RAG exits 0
+[PASS] T7.8 external-cli dry-run displays [DRY-RUN] rag:
+[PASS] T7.9 external-cli runs do not modify original prompt file
+[PASS] T7.10 unset RAG host-subtask exits 5
+[PASS] T7.11 unset RAG host-subtask does not modify prompt file
+[PASS] T7.12 degraded RAG host-subtask exits 5
+[PASS] T7.13 degraded RAG host-subtask does not modify prompt file
+[PASS] T7.14 read-only prompt file host-subtask exits 5 cleanly
+[PASS] T7.15 read-only prompt file remains unmodified
+[PASS] T7.15a read-only prompt host-subtask outputs [HOST-SUBTASK] rag: root & db
+[PASS] T7.15b read-only prompt host-subtask outputs rag-guidance-begin marker
+[PASS] T7.15c read-only prompt host-subtask outputs rag-guidance-end marker
+[PASS] T7.15d read-only prompt handoff includes Read-Only RAG Context Guidance
+[PASS] T7.15e read-only prompt handoff includes WORKFLOW_RAG_HARNESS_ROOT
+[PASS] T7.15f read-only prompt handoff includes WORKFLOW_RAG_DB
+[PASS] T7.15g read-only prompt handoff includes rag_query
+[PASS] T7.15h read-only prompt handoff includes rag_verify
+[PASS] T7.15i read-only prompt handoff includes tw_adapter.py planner --db
+[PASS] T7.15j read-only prompt handoff includes strictly read-only restriction
+[PASS] T8.1 external-cli with spaces in RAG paths exits 0
+[PASS] T8.2 external-cli quotes adapter path with spaces
+[PASS] T8.3 host-subtask with spaces in RAG paths exits 5
+[PASS] T8.4 host-subtask prompt includes space-containing root
+[PASS] T8.5 host-subtask prompt includes space-containing db
+[PASS] T8.6 host-subtask prompt quotes CLI paths with spaces (reviewer->auditor)
+Summary: 123 passed, 0 failed (EXPECTED=123)
+--- Running tests/test-ac-dispatch.sh ---
+[PASS] T0.1 lib/wf-dispatch.sh exists and is executable
+[PASS] T0.2 lib/wf-dispatch.sh passes bash -n
+[PASS] T0.3 lib/wf-dispatch.sh contains no here-doc/here-string
+[PASS] T0.4 tests/test-ac-dispatch.sh contains no here-doc/here-string
+[PASS] T1.1 unset AC without RAG exits 0
+[PASS] T1.2 unset AC leaves WORKFLOW_AC_ROOT unset
+[PASS] T1.3 unset AC leaves WORKFLOW_AC_PYTHON unset
+[PASS] T1.4 unset AC leaves WORKFLOW_AC_CONFIG_DIR unset
+[PASS] T1.5 unset AC leaves WORKFLOW_AC_LOCAL_CONFIG unset
+[PASS] T1.6 unset AC preserves prompt byte-for-byte
+[PASS] T1.7 unset AC omits Read-Only Local Memory Context Guidance
+[PASS] T1.8 unset AC external-cli dry-run exits 0
+[PASS] T1.9 unset AC external-cli dry-run omits [DRY-RUN] ac:
+[PASS] T1.9b unset AC external-cli dry-run omits [DRY-RUN] ac-guidance-begin
+[PASS] T1.10 unset AC host-subtask dry-run exits 0
+[PASS] T1.11 unset AC host-subtask dry-run omits [DRY-RUN] ac:
+[PASS] T1.11b unset AC host-subtask dry-run omits [DRY-RUN] ac-guidance-begin
+[PASS] T1.12 unset AC host-subtask exits 5
+[PASS] T1.13 unset AC host-subtask omits [HOST-SUBTASK] ac:
+[PASS] T2.1 RAG-only exits 0
+[PASS] T2.2 RAG-only exports WORKFLOW_RAG_HARNESS_ROOT
+[PASS] T2.3 RAG-only leaves WORKFLOW_AC_ROOT unset
+[PASS] T2.4 RAG-only leaves WORKFLOW_AC_PYTHON unset
+[PASS] T2.5 RAG-only includes RAG guidance
+[PASS] T2.6 RAG-only omits AC guidance
+[PASS] T3.1 AC-only (all 4 fields) exits 0
+[PASS] T3.2 AC-only exports WORKFLOW_AC_ROOT
+[PASS] T3.3 AC-only exports WORKFLOW_AC_PYTHON
+[PASS] T3.4 AC-only exports WORKFLOW_AC_CONFIG_DIR
+[PASS] T3.5 AC-only exports WORKFLOW_AC_LOCAL_CONFIG
+[PASS] T3.6 AC-only leaves WORKFLOW_RAG_HARNESS_ROOT unset
+[PASS] T3.7 AC-only leaves WORKFLOW_RAG_DB unset
+[PASS] T3.8 AC-only omits RAG guidance
+[PASS] T3.9 AC-only includes AC guidance header
+[PASS] T3.10 AC-only includes WORKFLOW_AC_ROOT line
+[PASS] T3.11 AC-only includes WORKFLOW_AC_PYTHON line
+[PASS] T3.12 AC-only includes WORKFLOW_AC_CONFIG_DIR line
+[PASS] T3.13 AC-only includes WORKFLOW_AC_LOCAL_CONFIG line
+[PASS] T3.14 AC-only includes MCP tools line
+[PASS] T3.15 AC-only includes CLI line with --config-dir and --local-config
+[PASS] T3.16 AC-only includes strictly read-only line
+[PASS] T3.17 AC guidance block contains none of the 11 forbidden neutrality words
+[PASS] T3.18 AC-only (no optional fields) exits 0
+[PASS] T3.19 AC-only (no optional fields) leaves WORKFLOW_AC_CONFIG_DIR unset
+[PASS] T3.20 AC-only (no optional fields) leaves WORKFLOW_AC_LOCAL_CONFIG unset
+[PASS] T3.21 AC-only (no optional fields) omits WORKFLOW_AC_CONFIG_DIR line
+[PASS] T3.22 AC-only (no optional fields) omits WORKFLOW_AC_LOCAL_CONFIG line
+[PASS] T3.23 AC-only (no optional fields) omits --config-dir and --local-config from CLI
+[PASS] T4.1 dual-layer RAG+AC exits 0
+[PASS] T4.2 dual-layer exports WORKFLOW_RAG_HARNESS_ROOT
+[PASS] T4.3 dual-layer exports WORKFLOW_AC_ROOT
+[PASS] T4.4 dual-layer exports WORKFLOW_AC_PYTHON
+[PASS] T4.5 dual-layer prompt includes RAG guidance
+[PASS] T4.6 dual-layer prompt includes AC guidance
+[PASS] T4.7 dual-layer places RAG guidance strictly before AC guidance
+[PASS] T5.1 auditor role exits 0
+[PASS] T5.2 auditor CLI role is auditor
+[PASS] T5.3 reviewer role exits 0
+[PASS] T5.4 reviewer CLI role maps to auditor
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.1 rejects invalid WORKFLOW_AC_ROOT with exit 4
+[PASS] T6.2 rejects invalid WORKFLOW_AC_PYTHON with exit 4
+[PASS] T6.2 rejects invalid WORKFLOW_AC_PYTHON with exit 4
+[PASS] T6.2 rejects invalid WORKFLOW_AC_PYTHON with exit 4
+[PASS] T6.3 rejects invalid WORKFLOW_AC_CONFIG_DIR with exit 4
+[PASS] T6.3 rejects invalid WORKFLOW_AC_CONFIG_DIR with exit 4
+[PASS] T6.3 rejects invalid WORKFLOW_AC_CONFIG_DIR with exit 4
+[PASS] T6.4 rejects invalid WORKFLOW_AC_LOCAL_CONFIG with exit 4
+[PASS] T6.4 rejects invalid WORKFLOW_AC_LOCAL_CONFIG with exit 4
+[PASS] T6.4 rejects invalid WORKFLOW_AC_LOCAL_CONFIG with exit 4
+[PASS] T6.5 rejects WORKFLOW_AC_PYTHON without WORKFLOW_AC_ROOT (exit 4)
+[PASS] T6.6 rejects WORKFLOW_AC_CONFIG_DIR without WORKFLOW_AC_ROOT (exit 4)
+[PASS] T6.7 rejects WORKFLOW_AC_LOCAL_CONFIG without WORKFLOW_AC_ROOT (exit 4)
+[PASS] T6.8 rejects invalid ac_root in roles.conf (/tmp/rebuild/ac) with exit 4
+[PASS] T6.8 rejects invalid ac_root in roles.conf (/tmp/my-index/ac) with exit 4
+[PASS] T6.8 rejects invalid ac_root in roles.conf (relative/ac) with exit 4
+[PASS] T6.9 rejects ac_python without ac_root in roles.conf with exit 4
+[PASS] T6.10 preserves exit 2 for non-AC config error (missing version)
+[PASS] T6.11 rejects trailing CR in roles.conf ac_root with exit 4
+[PASS] T7.1 prompt with forbidden words passes without AC (exit 0)
+[PASS] T7.2 prompt with forbidden words passes with AC (exit 0)
+[PASS] T7.3 prompt with forbidden words + AC still injects AC guidance
+[PASS] T8.1 missing ac_root dir degrades (exit 0)
+[PASS] T8.2 missing ac_root dir emits warning
+[PASS] T8.3 missing ac_root dir leaves WORKFLOW_AC_ROOT unset
+[PASS] T8.4 missing ac_root dir leaves WORKFLOW_AC_PYTHON unset
+[PASS] T8.5 missing ac_root dir leaves WORKFLOW_AC_CONFIG_DIR unset
+[PASS] T8.6 missing ac_root dir leaves WORKFLOW_AC_LOCAL_CONFIG unset
+[PASS] T8.7 missing ac_root dir omits AC guidance
+[PASS] T8.8 non-executable ac_python degrades (exit 0)
+[PASS] T8.9 non-executable ac_python emits warning
+[PASS] T8.10 non-executable ac_python leaves WORKFLOW_AC_ROOT unset
+[PASS] T8.11 non-executable ac_python omits AC guidance
+[PASS] T8.12 missing src/agent_context degrades (exit 0)
+[PASS] T8.13 missing src/agent_context emits warning
+[PASS] T8.14 missing src/agent_context leaves WORKFLOW_AC_ROOT unset
+[PASS] T8.15 missing src/agent_context omits AC guidance
+[PASS] T8.16 empty ac_python degrades (exit 0)
+[PASS] T8.17 empty ac_python emits warning
+[PASS] T8.18 empty ac_python leaves WORKFLOW_AC_ROOT unset
+[PASS] T8.19 degraded AC dry-run exits 0
+[PASS] T8.20 degraded AC dry-run omits [DRY-RUN] ac:
+[PASS] T8.20b degraded AC dry-run omits [DRY-RUN] ac-guidance-begin
+[PASS] T8.21 degraded AC host-subtask exits 5
+[PASS] T8.22 degraded AC host-subtask leaves prompt file unmodified
+[PASS] T9.1 roles.conf AC config works (exit 0)
+[PASS] T9.2 roles.conf ac_root exported
+[PASS] T9.3 roles.conf ac_python exported
+[PASS] T9.4 roles.conf ac_config_dir exported
+[PASS] T9.5 roles.conf ac_local_config exported
+[PASS] T9.6 env overrides roles.conf (exit 0)
+[PASS] T9.7 env WORKFLOW_AC_ROOT overrides config
+[PASS] T9.8 env WORKFLOW_AC_PYTHON overrides config
+[PASS] T9.9 env WORKFLOW_AC_CONFIG_DIR overrides config
+[PASS] T9.10 env WORKFLOW_AC_LOCAL_CONFIG overrides config
+[PASS] T9.11 partial env override keeps config ac_root/ac_python (exit 0)
+[PASS] T9.12 partial override retains config ac_root
+[PASS] T9.13 partial override applies env ac_config_dir
+[PASS] T9.14 --agent mode ignores roles.conf ac_* (exit 0)
+[PASS] T9.15 --agent mode leaves WORKFLOW_AC_ROOT unset when env unset
+[PASS] T9.16 --agent mode honors WORKFLOW_AC_* env vars (exit 0)
+[PASS] T9.17 --agent mode exports env WORKFLOW_AC_ROOT
+[PASS] T10.1 external-cli dry-run exits 0
+[PASS] T10.2 external-cli dry-run displays [DRY-RUN] ac:
+[PASS] T10.2a external-cli dry-run displays [DRY-RUN] ac-guidance-begin
+[PASS] T10.2b external-cli dry-run displays [DRY-RUN] ac-guidance-end
+[PASS] T10.2c external-cli dry-run includes Read-Only Local Memory Context Guidance
+[PASS] T10.2d external-cli dry-run includes search_context, get_context
+[PASS] T10.2e external-cli dry-run does not modify prompt file
+[PASS] T10.3 host-subtask dry-run exits 0
+[PASS] T10.4 host-subtask dry-run displays [DRY-RUN] ac:
+[PASS] T10.4a host-subtask dry-run displays [DRY-RUN] ac-guidance-begin
+[PASS] T10.4b host-subtask dry-run displays [DRY-RUN] ac-guidance-end
+[PASS] T10.4c host-subtask dry-run includes Read-Only Local Memory Context Guidance
+[PASS] T10.4d host-subtask dry-run includes search_context, get_context
+[PASS] T10.5 host-subtask dry-run does not modify prompt file
+[PASS] T10.6 host-subtask (RAG+AC) writable prompt exits 5
+[PASS] T10.7 host-subtask stderr displays [HOST-SUBTASK] rag:
+[PASS] T10.8 host-subtask stderr displays [HOST-SUBTASK] ac:
+[PASS] T10.9 host-subtask writable prompt includes AC guidance
+[PASS] T10.10 host-subtask places RAG guidance before AC guidance
+[PASS] T10.11 host-subtask writable omits ac-guidance-begin on stderr
+[PASS] T10.12 host-subtask rerun exits 5
+[PASS] T10.13 host-subtask rerun does not duplicate AC guidance
+[PASS] T10.14 host-subtask read-only prompt exits 5
+[PASS] T10.15 host-subtask read-only prompt remains unmodified
+[PASS] T10.16 host-subtask read-only emits ac-guidance-begin
+[PASS] T10.17 host-subtask read-only emits ac-guidance-end
+[PASS] T10.18 host-subtask read-only stderr includes AC guidance
+[PASS] T10.19 spaces in AC paths quoted properly (exit 0)
+[PASS] T10.20 spaces in AC paths shell-quoted in CLI guidance
+[PASS] T11.1 external-cli with sentinel ac_python exits 0
+[PASS] T11.2 external-cli never executed ac_python
+[PASS] T11.3 external-cli dry-run with sentinel ac_python exits 0
+[PASS] T11.4 external-cli dry-run never executed ac_python
+[PASS] T11.5 host-subtask with sentinel ac_python exits 5
+[PASS] T11.6 host-subtask never executed ac_python
+[PASS] T11.7 host-subtask dry-run with sentinel ac_python exits 0
+[PASS] T11.8 host-subtask dry-run never executed ac_python
+Summary: 171 passed, 0 failed (EXPECTED=171)
+--- Running teamwork-workflow/tests/test-entries.sh ---
+[PASS] T0.1 invoke-planner.sh exists and is executable
+[PASS] T0.2 invoke-auditor.sh exists and is executable
+[PASS] T0.3 invoke-planner.sh contains no here-doc or here-string
+[PASS] T0.4 invoke-auditor.sh contains no here-doc or here-string
+[PASS] T1.1 3-agent invoke-planner exits 0
+[PASS] T1.2 3-agent invoke-planner verifies milestones
+[PASS] T1.3 3-agent invoke-planner writes milestones output
+[PASS] T1.4 3-agent invoke-planner removes temporary prompt file on success
+[PASS] T1.5 planner prompt uses neutral Planner role
+[PASS] T1.6 planner prompt contains no Claude/Codex agent name
+[PASS] T1.7 planner prompt has section 規劃總覽
+[PASS] T1.8 planner prompt has section 介面契約與共用規範
+[PASS] T1.9 planner prompt has section 里程碑清單
+[PASS] T1.10 planner prompt has section 平行工作軌與風險控管
+[PASS] T1.11 planner prompt enforces 高風險獨立切片
+[PASS] T1.12a planner prompt enforces 半號插隊必補子任務
+[PASS] T1.12b planner prompt mentions M2.5
+[PASS] T1.13 planner prompt includes 自動化驗收指令 and 對應驗收標準
+[PASS] T1.14 planner prompt includes 對應驗收標準
+[PASS] T1.15 planner prompt includes context file
+[PASS] T1.16 3-agent invoke-auditor milestone exits 0
+[PASS] T1.17 3-agent invoke-auditor verifies audit report
+[PASS] T1.18 3-agent invoke-auditor writes audit output
+[PASS] T1.19 3-agent invoke-auditor removes temporary prompt file on success
+[PASS] T1.20 auditor prompt uses neutral Auditor role
+[PASS] T1.21 auditor prompt contains no Codex/Claude agent name
+[PASS] T1.22 auditor prompt keeps literal <命令> guidance
+[PASS] T1.23 auditor prompt includes verdict keywords
+[PASS] T1.24 auditor prompt uses default checklist path
+[PASS] T1.25 3-agent invoke-auditor confirm-round 3C exits 0
+[PASS] T1.26 3C prompt includes 確認輪 3C
+[PASS] T1.27 3C prompt restricts to 第 3 輪修正 diff
+[PASS] T1.28 3C prompt enforces 第一層硬阻塞
+[PASS] T1.29 3C prompt includes exact confirm-scope
+[PASS] T1.30 3C prompt contains no Codex
+[PASS] T1.31 3-agent invoke-auditor final exits 0
+[PASS] T1.32 final prompt mentions Final Success Audit
+[PASS] T2.1 2-agent (claude,codex) planner exits 0
+[PASS] T2.2 2-agent (claude,codex) auditor exits 0
+[PASS] T2.3 2-agent (agy,codex) planner returns exit 5 (host-subtask)
+[PASS] T2.4 2-agent (agy,codex) planner keeps unique prompt file
+[PASS] T2.5 agy planner exit 5 notice mentions check-artifacts.sh milestones
+[PASS] T2.6 2-agent (agy,codex) auditor exits 0
+[PASS] T2.7 2-agent (agy,claude) planner returns exit 5
+[PASS] T2.8 2-agent (agy,claude) auditor dispatches to claude and exits 0
+[PASS] T2.9 1-agent (claude) planner exits 0
+[PASS] T2.10 1-agent (claude) auditor exits 0
+[PASS] T2.11 1-agent (codex) planner exits 0
+[PASS] T2.12 1-agent (codex) auditor exits 0
+[PASS] T2.13 1-agent (agy) planner returns exit 5
+[PASS] T2.14 1-agent (agy) planner retains unique prompt file
+[PASS] T2.15 agy planner prompt file contains contract keywords
+[PASS] T2.16 agy planner exit 5 output includes unique prompt path
+[PASS] T2.17 agy planner exit 5 output includes output path
+[PASS] T2.18 agy planner exit 5 output includes check-artifacts.sh milestones
+[PASS] T2.19 1-agent (agy) auditor returns exit 5
+[PASS] T2.20 1-agent (agy) auditor retains unique prompt file
+[PASS] T2.21 agy auditor prompt file contains neutral Auditor role
+[PASS] T2.22 agy auditor exit 5 output includes unique prompt path
+[PASS] T2.23 agy auditor exit 5 output includes output path
+[PASS] T2.24 agy auditor exit 5 output includes check-artifacts.sh audit
+[PASS] T3.1 planner --dry-run exits 0 even without CLI in PATH
+[PASS] T3.2 planner --dry-run prints normalized workdir
+[PASS] T3.3 planner --dry-run prints normalized request
+[PASS] T3.4 planner --dry-run prints normalized context
+[PASS] T3.5 planner --dry-run prints normalized output
+[PASS] T3.6 planner --dry-run prints agent
+[PASS] T3.7 planner --dry-run prints isolation
+[PASS] T3.8 planner --dry-run prints readonly command
+[PASS] T3.9 planner --dry-run contains no .. segment
+[PASS] T3.10 planner --dry-run creates no output directory
+[PASS] T3.11 planner --dry-run creates no temp prompt file
+[PASS] T3.12 auditor milestone+3C --dry-run exits 0
+[PASS] T3.13 auditor --dry-run prints mode
+[PASS] T3.14 auditor --dry-run prints confirm-round: 1
+[PASS] T3.15 auditor --dry-run prints confirm-scope
+[PASS] T3.16 auditor --dry-run prints workdir
+[PASS] T3.17 auditor --dry-run prints request
+[PASS] T3.18 auditor --dry-run prints milestones
+[PASS] T3.19 auditor --dry-run prints checklist
+[PASS] T3.20 auditor --dry-run prints output
+[PASS] T3.21 auditor --dry-run prints agent
+[PASS] T3.22 auditor --dry-run prints isolation
+[PASS] T3.23 auditor --dry-run prints readonly command
+[PASS] T3.24 auditor git workdir omits --skip-git-repo-check
+[PASS] T3.25 auditor --dry-run creates no output directory
+[PASS] T3.26 auditor final non-git --dry-run exits 0
+[PASS] T3.27 auditor final --dry-run prints confirm-round: 0
+[PASS] T3.28 auditor non-git adds --skip-git-repo-check
+[PASS] T3.29 auditor non-git --dry-run creates no output dir
+[PASS] T3.30 agy planner --dry-run exits 0
+[PASS] T3.31 agy planner --dry-run prints isolation: host-subtask
+[PASS] T3.32 agy planner --dry-run creates no output dir
+[PASS] T3.33 planner --dry-run succeeds under read-only output parent
+[PASS] T3.34 auditor --dry-run succeeds under read-only output parent
+[PASS] T3.35 planner --dry-run with missing config exits 2
+[PASS] T3.36 auditor --dry-run with missing config exits 2
+[PASS] T4.1 milestone without --milestone exits 1
+[PASS] T4.2 milestone without --round exits 1
+[PASS] T4.3 --confirm-round without --confirm-scope exits 1
+[PASS] T4.4 --confirm-round with empty --confirm-scope exits 1
+[PASS] T4.5 --confirm-scope without --confirm-round exits 1
+[PASS] T4.6 --mode final with --confirm-round + --confirm-scope exits 1
+[PASS] T4.7 --mode final with --confirm-round exits 1
+[PASS] T4.8 --mode final with --confirm-scope exits 1
+[PASS] T5.1 planner missing config exits 2
+[PASS] T5.2 planner missing config cleans up temp prompt file
+[PASS] T5.3 auditor missing config exits 2
+[PASS] T5.4 auditor missing config cleans up temp prompt file
+[PASS] T5.5 planner missing CLI exits 3
+[PASS] T5.6 planner missing CLI cleans up temp prompt file
+[PASS] T5.7 auditor missing CLI exits 3
+[PASS] T5.8 auditor missing CLI cleans up temp prompt file
+[PASS] T5.9 planner propagates CLI exit 7
+[PASS] T5.10 planner cleans up temp prompt file on CLI failure
+[PASS] T5.11 planner rejects invalid milestones via check-artifacts.sh
+[PASS] T5.12 auditor rejects invalid audit via check-artifacts.sh
+[PASS] T5.13 planner --agent claude --tier fast works without config
+[PASS] T5.14 planner --tier fast resolves sonnet model
+[PASS] T5.15 auditor --agent codex works without config
+[PASS] T6.1 symlinked invoke-planner.sh resolves repo root and succeeds
+[PASS] T6.2 symlinked invoke-auditor.sh resolves repo root and succeeds
+[PASS] T7.1 planner exit 0 with pre-existing .prompt.md succeeds
+[PASS] T7.2 planner exit 0 preserves pre-existing .prompt.md content
+[PASS] T7.3 planner exit 0 cleans up unique temp prompt file
+[PASS] T7.4 planner exit 2 with pre-existing .prompt.md exits 2
+[PASS] T7.5 planner exit 2 preserves pre-existing .prompt.md content
+[PASS] T7.6 planner exit 2 cleans up unique temp prompt file
+[PASS] T7.7 planner exit 5 with pre-existing .prompt.md returns 5
+[PASS] T7.8 planner exit 5 preserves pre-existing .prompt.md content
+[PASS] T7.9 planner exit 5 retained prompt differs from /Users/eason/playground/workflow-s2-p1/.tmp-wf-test.RgIJQf/b1-preserve/p-reg.md.prompt.md
+[PASS] T7.10 planner exit 5 retains new unique prompt file
+[PASS] T7.11 planner exit 0 with symlink .prompt.md succeeds
+[PASS] T7.12 planner exit 0 keeps symlink intact
+[PASS] T7.13 planner exit 0 preserves symlink target content
+[PASS] T7.14 planner exit 0 cleans up unique temp prompt file (symlink case)
+[PASS] T7.15 planner exit 2 with symlink .prompt.md exits 2
+[PASS] T7.16 planner exit 2 keeps symlink intact
+[PASS] T7.17 planner exit 2 preserves symlink target content
+[PASS] T7.18 planner exit 5 with symlink .prompt.md returns 5
+[PASS] T7.19 planner exit 5 keeps symlink intact
+[PASS] T7.20 planner exit 5 preserves symlink target content
+[PASS] T7.21 planner exit 5 retained prompt differs from symlink path
+[PASS] T7.22 planner exit 5 retains new unique prompt file (symlink case)
+[PASS] T7.23 planner exit 0 with overlapping --request succeeds
+[PASS] T7.24 planner exit 0 preserves overlapping --request file
+[PASS] T7.25 planner exit 0 cleans up unique temp prompt file (overlap case)
+[PASS] T7.26 planner exit 2 with overlapping --request exits 2
+[PASS] T7.27 planner exit 2 preserves overlapping --request file
+[PASS] T7.28 planner exit 5 with overlapping --request returns 5
+[PASS] T7.29 planner exit 5 preserves overlapping --request file
+[PASS] T7.30 planner exit 5 retained prompt differs from overlapping --request
+[PASS] T7.31 planner exit 5 retains new unique prompt file (overlap case)
+[PASS] T7.32 planner exit 5 retained prompt references overlapping --request
+[PASS] T7.33 auditor exit 0 with pre-existing .prompt.md succeeds
+[PASS] T7.34 auditor exit 0 preserves pre-existing .prompt.md content
+[PASS] T7.35 auditor exit 0 cleans up unique temp prompt file
+[PASS] T7.36 auditor exit 2 with pre-existing .prompt.md exits 2
+[PASS] T7.37 auditor exit 2 preserves pre-existing .prompt.md content
+[PASS] T7.38 auditor exit 2 cleans up unique temp prompt file
+[PASS] T7.39 auditor exit 5 with pre-existing .prompt.md returns 5
+[PASS] T7.40 auditor exit 5 preserves pre-existing .prompt.md content
+[PASS] T7.41 auditor exit 5 retained prompt differs from /Users/eason/playground/workflow-s2-p1/.tmp-wf-test.RgIJQf/b1-preserve/a-reg.md.prompt.md
+[PASS] T7.42 auditor exit 5 retains new unique prompt file
+[PASS] T7.43 auditor exit 0 with symlink .prompt.md succeeds
+[PASS] T7.44 auditor exit 0 keeps symlink intact
+[PASS] T7.45 auditor exit 0 preserves symlink target content
+[PASS] T7.46 auditor exit 0 cleans up unique temp prompt file (symlink case)
+[PASS] T7.47 auditor exit 2 with symlink .prompt.md exits 2
+[PASS] T7.48 auditor exit 2 keeps symlink intact
+[PASS] T7.49 auditor exit 2 preserves symlink target content
+[PASS] T7.50 auditor exit 5 with symlink .prompt.md returns 5
+[PASS] T7.51 auditor exit 5 keeps symlink intact
+[PASS] T7.52 auditor exit 5 preserves symlink target content
+[PASS] T7.53 auditor exit 5 retained prompt differs from symlink path
+[PASS] T7.54 auditor exit 5 retains new unique prompt file (symlink case)
+[PASS] T7.55 auditor exit 0 with overlapping --request succeeds
+[PASS] T7.56 auditor exit 0 preserves overlapping --request file
+[PASS] T7.57 auditor exit 0 cleans up unique temp prompt file (overlap case)
+[PASS] T7.58 auditor exit 2 with overlapping --request exits 2
+[PASS] T7.59 auditor exit 2 preserves overlapping --request file
+[PASS] T7.60 auditor exit 5 with overlapping --request returns 5
+[PASS] T7.61 auditor exit 5 preserves overlapping --request file
+[PASS] T7.62 auditor exit 5 retained prompt differs from overlapping --request
+[PASS] T7.63 auditor exit 5 retains new unique prompt file (overlap case)
+[PASS] T7.64 auditor exit 5 retained prompt references overlapping --request
+[PASS] T7.65 planner mktemp failure under read-only dir exits 1
+[PASS] T7.66 auditor mktemp failure under read-only dir exits 1
+[PASS] T8.1 planner --help exits 0
+[PASS] T8.2 planner --help lists --rag-db
+[PASS] T8.3 planner --help lists --rag-harness-root
+[PASS] T8.4 auditor --help exits 0
+[PASS] T8.5 auditor --help lists --rag-db
+[PASS] T8.6 auditor --help lists --rag-harness-root
+[PASS] T8.7 planner --dry-run with RAG flags exits 0
+[PASS] T8.8 planner --dry-run prints [DRY-RUN] rag with db
+[PASS] T8.9 planner --dry-run with root-only RAG exits 0
+[PASS] T8.10 planner --dry-run prints [DRY-RUN] rag cli mode
+[PASS] T8.11 auditor --dry-run with RAG flags exits 0
+[PASS] T8.12 auditor --dry-run prints [DRY-RUN] rag with db
+[PASS] T8.13 planner real run with RAG flags exits 0
+[PASS] T8.14 planner prompt receives tw_adapter.py planner --db
+[PASS] T8.15 planner prompt receives Read-Only RAG Context Guidance
+[PASS] T8.16 auditor real run with RAG flags exits 0
+[PASS] T8.17 auditor prompt receives tw_adapter.py auditor --db
+[PASS] T8.18 auditor prompt receives Read-Only RAG Context Guidance
+[PASS] T8.19 planner --rag-db missing value exits 1
+[PASS] T8.20 planner --rag-db empty value exits 1
+[PASS] T8.21 planner --rag-harness-root missing value exits 1
+[PASS] T8.22 auditor --rag-db missing value exits 1
+[PASS] T8.23 auditor --rag-harness-root empty value exits 1
+[PASS] T8.24 planner --dry-run without RAG flags exits 0
+[PASS] T8.25 planner --dry-run without RAG flags omits [DRY-RUN] rag
+[PASS] T8.26 planner prompt without RAG flags omits RAG guidance
+[PASS] T8.27 auditor --dry-run without RAG flags exits 0
+[PASS] T8.28 auditor --dry-run without RAG flags omits [DRY-RUN] rag
+[PASS] T8.29 auditor prompt without RAG flags omits RAG guidance
+Summary: 217 passed, 0 failed (EXPECTED=217)
+--- Running teamwork-workflow/tests/selftest.sh ---
+[PASS] SKILL.md exists
+[PASS] SKILL.md has name: teamwork-workflow
+[PASS] SKILL.md has description
+[PASS] Referenced path exists: ../teamwork-spec.md
+[PASS] Referenced path exists: ./references/runtime-adapters.md
+[PASS] Referenced path exists: ./references/roles.md
+[PASS] Referenced path exists: ./references/artifacts.md
+[PASS] Referenced path exists: ./references/audit-checklist.md
+[PASS] Referenced path exists: ./scripts/init-run.sh
+[PASS] Referenced path exists: ./scripts/invoke-claude-planner.sh
+[PASS] Referenced path exists: ./scripts/invoke-codex-auditor.sh
+[PASS] Referenced path exists: ./scripts/check-artifacts.sh
+[PASS] Referenced path exists: ./scripts/check-stale.sh
+[PASS] SKILL.md has no hardcoded invoke_subagent
+[PASS] SKILL.md has no hardcoded ask_question
+[PASS] SKILL.md has no hardcoded flash_lite
+[PASS] SKILL.md has no hardcoded EnterPlanMode
+[PASS] SKILL.md has no hardcoded ExitPlanMode
+[PASS] SKILL.md has no hardcoded AskUserQuestion
+[PASS] SKILL.md has no hardcoded PreToolUse
+[PASS] SKILL.md has no hardcoded Workflow
+[PASS] SKILL.md has no hardcoded sonnet
+[PASS] SKILL.md has no hardcoded opus
+[PASS] SKILL.md has no hardcoded haiku
+[PASS] SKILL.md size (12423 bytes) < 16000
+[PASS] teamwork-spec.md size (13639 bytes) < 24000
+[PASS] bash -n check-artifacts.sh
+[PASS] bash -n check-stale.sh
+[PASS] bash -n init-run.sh
+[PASS] bash -n invoke-auditor.sh
+[PASS] bash -n invoke-claude-planner.sh
+[PASS] bash -n invoke-codex-auditor.sh
+[PASS] bash -n invoke-planner.sh
+[PASS] bash -n pre-audit.sh
+[PASS] bash -n scaffold-artifact.sh
+[PASS] bash -n slice-milestone.sh
+[PASS] bash -n selftest.sh
+[PASS] init-run.sh creates run dir
+[PASS] request.md passes check-artifacts
+[PASS] progress.md created
+[PASS] valid milestones.md passes
+[PASS] milestones.md with goal and verify passes
+[PASS] milestones.md with half-number subtasks and unreviewed override passes
+[PASS] half-number milestone without subtasks fails
+[PASS] milestone without subtasks or verify command fails
+[PASS] milestones.md with Plan-Audit-Status: reviewed passes
+[PASS] milestones.md with Plan-Audit-Status trailing comment fails
+[PASS] artifacts.md milestones example passes check-artifacts directly
+[PASS] milestones.md with invalid Plan-Audit-Status fails
+[PASS] milestones.md without ### M1: fails
+[PASS] milestones.md using fullwidth comma instead of colon fails under LC_ALL=C
+[PASS] valid handover.md passes
+[PASS] incomplete handover.md fails
+[PASS] audit report with 通過 passes
+[PASS] audit report with 需修正 passes
+[PASS] audit report without valid verdict fails
+[PASS] audit report with blocking file:line evidence passes
+[PASS] audit report with backticked file:line passes
+[PASS] audit report with file:start-end range passes
+[PASS] audit report with labeled command + exit code passes
+[PASS] audit report with 實測： command + exit code passes
+[PASS] audit report with 命令： + 退出碼 passes
+[PASS] audit report with backtick path + 第N行 passes
+[PASS] audit report with backtick path + line N passes
+[PASS] audit report with bold numbered blocking item + 命令： rc=1 passes
+[PASS] audit report with #L15 anchor passes
+[PASS] audit report with heading [阻塞] + next-line path:line passes
+[PASS] audit report with list [阻塞] + indented multiline command passes
+[PASS] audit report ignores [阻塞] inside fenced code block
+[PASS] audit report with blocking item lacking evidence fails
+[PASS] audit report with keyword-only blocking item fails
+[PASS] audit report with bare backticked Error blocking item fails
+[PASS] audit report with single-word backtick command fails
+[PASS] audit report with unlabeled command + exit fails
+[PASS] audit report with unlabeled rc/FAIL fails
+[PASS] audit report with exit code only inside backticks fails
+[PASS] audit report with command lacking exit/result marker fails
+[PASS] audit report with path lacking line/anchor fails
+[PASS] audit report with * [阻塞] lacking evidence fails
+[PASS] audit report with 1. [阻塞] lacking evidence fails
+[PASS] audit report with heading ### [阻塞] lacking evidence fails
+[PASS] audit report heading [阻塞] does not borrow evidence from next list item
+[PASS] audit report heading [阻塞] does not borrow evidence from fenced block
+[PASS] audit report cannot disguise unreviewed override as passing
+[PASS] audit report with standalone **[阻塞] 無。** passes when 通過
+[PASS] audit report with - **[阻塞] 無。** + summary passes when 通過
+[PASS] audit report with - [阻塞] 無 passes when 通過
+[PASS] audit report with - **[阻塞] 無** passes when 通過
+[PASS] audit report with ### [阻塞] 無 heading passes when 通過
+[PASS] audit report with - [阻塞] 無阻塞問題 passes when 通過
+[PASS] audit report with - [阻塞] 無（本輪無阻塞） passes when 通過
+[PASS] audit report with - [阻塞] None passes when 通過
+[PASS] audit report with - [阻塞] N/A passes when 通過
+[PASS] audit report with 1. **[阻塞]：** 無發現。 passes when 通過
+[PASS] audit report with * [阻塞] 無阻塞項目 (no issues) passes when 通過
+[PASS] audit report with [阻塞] 無法通過單元測試 still fails even when 通過
+[PASS] audit report with [阻塞] 無論如何都必須補測試 still fails even when 通過
+[PASS] audit report with [阻塞] 無效參數未檢查 still fails even when 通過
+[PASS] audit report with **[阻塞] 無。** fails when 需修正
+[PASS] audit report with ### [阻塞] 無 + non-empty body fails
+[PASS] audit report with **[阻塞] 無** + indented sub-item fails
+[PASS] audit report with [阻塞] 無，但實際缺少整合測試 fails
+[PASS] audit report with [阻塞] 無（註）但實際缺少整合測試 fails
+[PASS] audit report with - [阻塞] None.No blocking issues passes when 通過
+[PASS] audit report with - **[阻塞] 無.**未發現問題 passes when 通過
+[PASS] audit report with standalone **[阻塞] 無。** followed by blank line and paragraph passes
+[PASS] audit report with - [阻塞] 無 + unindented next-line body fails
+[PASS] audit report with - [阻塞] 無 + indented fenced block fails
+[PASS] audit report with ### [阻塞] 無 + fenced block fails
+[PASS] valid review-pack passes
+[PASS] truncated review-pack without sentinel fails
+[PASS] review-pack with trailing text after sentinel fails
+[PASS] review-pack missing 純事實清單 fails
+[PASS] valid doc-only skip record passes
+[PASS] skip record with empty changed files fails
+[PASS] skip record with empty reason fails
+[PASS] skip record containing .sh file fails
+[PASS] skip record containing .py file fails
+[PASS] skip record containing .ps1 file fails
+[PASS] skip record containing unknown .xyz extension fails
+[PASS] skip record containing extensionless Makefile fails
+[PASS] skip record with valid single-path variants and trailing notes passes
+[PASS] skip record with backticked multi-path (.ps1 + .md) fails
+[PASS] skip record with plain multi-path (.ps1 + .md) fails
+[PASS] skip record with two whitelisted paths on one line fails
+[PASS] skip record with fullwidth-comma multi-path fails
+[PASS] skip record with wildcard glob path fails
+[PASS] skip record with .. traversal path fails
+[PASS] skip record with non-list text line in changed files fails
+[PASS] skip record hiding another path in trailing note fails
+[PASS] skip record passes under UTF-8 locale (en_US.UTF-8)
+[PASS] claude planner dry-run uses --permission-mode plan
+[PASS] claude planner dry-run restricts tools to Read,Glob,Grep
+[PASS] claude planner dry-run uses --no-session-persistence
+[PASS] codex milestone dry-run uses -s read-only
+[PASS] codex milestone dry-run uses -o output
+[PASS] codex milestone dry-run defaults confirm-round to 0
+[PASS] codex --confirm-round dry-run prints confirm-round: 1
+[PASS] codex --confirm-scope dry-run prints confirm-scope
+[PASS] codex --confirm-round without --confirm-scope fails in dry-run
+[PASS] codex --confirm-scope without --confirm-round fails
+[PASS] codex --mode final with --confirm-scope fails
+[PASS] codex --mode final with --confirm-round fails
+[PASS] codex final dry-run uses -s read-only
+[PASS] codex milestone mode without --milestone fails
+[PASS] claude planner relative dry-run normalizes workdir
+[PASS] claude planner relative dry-run normalizes request
+[PASS] claude planner relative dry-run normalizes context
+[PASS] claude planner relative dry-run normalizes output
+[PASS] claude planner relative dry-run has no '..' segment
+[PASS] claude planner dry-run does not create output dir
+[PASS] codex auditor relative dry-run normalizes workdir
+[PASS] codex auditor relative dry-run normalizes request
+[PASS] codex auditor relative dry-run normalizes milestones
+[PASS] codex auditor relative dry-run normalizes checklist
+[PASS] codex auditor relative dry-run normalizes output
+[PASS] codex auditor relative dry-run passes absolute -C and -o
+[PASS] codex auditor relative dry-run has no '..' segment
+[PASS] codex auditor dry-run does not create output dir
+[PASS] codex auditor adds --skip-git-repo-check for non-git workdir
+[PASS] codex auditor omits --skip-git-repo-check for git repo workdir
+[PASS] claude planner non-dry-run writes relative output from caller cwd
+[PASS] claude planner output exists in caller dir
+[PASS] claude planner output not written into workdir
+[PASS] claude planner prompt enforces high-risk slicing
+[PASS] claude planner prompt mentions payment/permission/batch-delete
+[PASS] claude planner prompt enforces M2.5 subtask completion
+[PASS] codex auditor non-dry-run writes relative output from caller cwd
+[PASS] codex auditor output exists in caller dir
+[PASS] codex auditor output not written into workdir
+[PASS] codex auditor --confirm-round without --confirm-scope fails
+[PASS] codex auditor --confirm-round --confirm-scope passes 3C rules and scope in prompt
+[PASS] codex 3C prompt includes 確認輪 3C
+[PASS] codex 3C prompt restricts scope to 第 3 輪修正 diff
+[PASS] codex 3C prompt enforces 第一層硬阻塞
+[PASS] codex 3C prompt with --confirm-scope receives exact range
+[PASS] codex prompt keeps literal backticked command guidance
+[PASS] fresh progress.md passes check-stale
+[PASS] stale running progress.md fails check-stale
+[PASS] done progress.md ignores staleness
+[PASS] roles.md documents explorer RAG conditional step
+[PASS] roles.md documents planner RAG conditional step
+[PASS] roles.md documents builder RAG conditional step
+[PASS] roles.md documents auditor RAG conditional step
+[PASS] roles.md documents sentinel RAG conditional step
+[PASS] artifacts.md context-map template includes ## 相關知識庫約束
+[PASS] audit-checklist.md includes approved ruling check
+[PASS] audit-checklist.md includes SOURCE_HASH_MISMATCH check
+[PASS] roles.md includes local memory section for WORKFLOW_AC_ROOT
+[PASS] roles.md documents WORKFLOW_AC_PYTHON
+[PASS] roles.md documents agent_context.cli workflow <role>
+[PASS] roles.md documents explorer local memory rule
+[PASS] roles.md documents planner local memory rule
+[PASS] roles.md documents builder local memory rule
+[PASS] roles.md documents auditor local memory rule
+[PASS] roles.md documents sentinel local memory rule
+[PASS] roles.md documents read-only MCP search_context and get_context
+[PASS] roles.md documents [ac:SRC_ID/REL_PATH] citation format
+[PASS] roles.md documents sentinel fixed exit 64
+[PASS] audit-checklist.md includes WORKFLOW_AC_ROOT check
+[PASS] audit-checklist.md includes [ac:SRC_ID/REL_PATH] and context-map.md check
+[PASS] audit-checklist.md includes read-only MCP and auditor CLI check
+[PASS] artifacts.md context-map template includes ## 本機記憶脈絡
+[PASS] artifacts.md documents WORKFLOW_AC_ROOT and [ac:SRC_ID/REL_PATH]
+========================================
+Selftest summary: PASS=204 FAIL=0
+--- Running git-branch-workflow/sim-v0.6.sh ---
+S1 正常流程
+  PASS: 4.5 squash 成功
+  PASS: 4.5 squash commit 記錄 Reviewed-SHA
+  PASS: 4.5 squash commit 的父節點是原整合分支
+  PASS: 4.6 步驟 1 設定受測版本
+  PASS: 4.6 步驟 2 成功
+  PASS: 4.6 Validated-SHA 指向 squash commit
+  PASS: 4.6 驗證 commit 沒有變更
+  PASS: 4.6 已推送
+  PASS: 4.8 清理成功
+  PASS: 4.8 遠端階段分支已刪除
+  PASS: 4.8 worktree 已移除
+  PASS: 4.8 本機階段分支已刪除
+  PASS: 4.7 步驟 1a 成功
+  PASS: 4.7 步驟 1b 成功
+  PASS: 4.7 Main-Base 等於併入的 main
+  PASS: 4.7 步驟 2 核對通過
+  PASS: 4.7 步驟 3 合併並推送
+  PASS: main 的合併來源是 4.7 驗證紀錄 commit
+S2 審查後又推送 H2，4.5 應擋下
+  PASS: 4.5 不執行 squash
+  PASS: 整合分支未變且乾淨
+S3 squash 衝突
+  PASS: 4.5 squash 失敗
+  PASS: 確實是合併衝突（p1.txt 未合併）
+  PASS: git merge --abort 無效
+  PASS: git reset --merge 還原乾淨
+S4 驗證期間產生暫存變更
+  PASS: 4.6 步驟 2 不建立紀錄
+  PASS: HEAD 與遠端都未變
+S5 驗證指令失敗
+  PASS: 4.6 步驟 2 不建立紀錄
+  PASS: HEAD 與遠端都未變、工作目錄乾淨
+  PASS: 4.7 步驟 1a 後驗證失敗，1b 不建立紀錄
+  PASS: 沒有 Main-Base 紀錄被推送
+S6 步驟 1 時工作目錄不乾淨
+  PASS: 4.6 步驟 1 不設定受測版本
+  PASS: 4.6 步驟 2 不建立紀錄
+  PASS: HEAD 未變
+S7 本機 main 有額外 commit
+  PASS: 步驟 2 核對通過（遠端未變）
+  PASS: 步驟 3 不合併
+  PASS: 本機與遠端 main 都未變
+S8 驗證後遠端 main 更新
+  PASS: 步驟 2 核對不通過
+  PASS: 步驟 2 未設定 FINAL / MAIN_BASE
+  PASS: 步驟 3 不合併
+  PASS: 本機 main 未變
+S9 核對後、合併前遠端 main 更新（push 被拒絕）
+  PASS: 步驟 3 push 被拒絕
+  PASS: ORIG_HEAD 撤回本機合併
+S10 清理前已推送 H2
+  PASS: 4.8 不清理
+  PASS: 遠端分支仍為 H2、worktree 與本機分支仍在
+S11 核對通過後、刪除前才推送 H2（時間差）
+  PASS: 4.8 遠端刪除被拒絕
+  PASS: 遠端分支仍在且不是 H1
+  PASS: worktree 與本機分支仍在
+S12 遠端刪除後、本機刪除前本機分支被移動
+  PASS: 4.8 本機刪除被拒絕
+  PASS: 本機分支仍在（指向被移動後的位置）
+S13 在沒有本機階段分支的另一份 clone 清理
+  PASS: 4.8 清理成功
+  PASS: 4.8 遠端階段分支已刪除
+S14 只做 4.5、沒有 4.6 驗證紀錄
+  PASS: 4.8 不清理
+  PASS: 遠端分支、worktree 與本機分支都仍在
+S15 GitHub 式 squash（只有一個 squash commit）後同步、驗證、清理
+  PASS: 4.9 同步與核對通過
+  PASS: 4.6 驗證紀錄建立並推送
+  PASS: 4.8 清理成功
+S16 GitLab 式 squash（squash commit 加 merge commit）後同步、驗證、清理
+  PASS: 整合分支頂端是 merge commit
+  PASS: 4.9 同步與核對通過
+  PASS: 4.6 與 4.8 成功
+S17 平台用預設 squash 訊息（沒有 trailer）
+  PASS: 4.9 核對不通過
+  PASS: 接著執行 4.6 也不建立紀錄
+  PASS: 遠端整合分支未變、本機沒有驗證紀錄
+S18 平台合併時刪除了來源分支
+  PASS: 4.9 核對不通過
+  PASS: 4.6 不建立紀錄
+S19 平台尚未合併（排隊中，讀不到 PLATFORM_SHA）
+  PASS: 4.9 核對不通過
+  PASS: 4.6 不建立紀錄
+S20 平台以 merge commit 合併回 main
+  PASS: 4.7 合併結果核對通過
+S21 平台誤用 squash 合併回 main
+  PASS: 4.7 合併結果核對不通過
+S22 P0-1：驗證失敗或未追蹤檔干擾時，不得建立 chore(verify) commit（git stash -u 不可省 -u）
+  PASS: 未追蹤檔殘留（git stash 省 -u）時 4.6 步驟 1 擋下
+  PASS: 未追蹤檔干擾時 4.6 步驟 2 不建立 chore(verify)
+  PASS: HEAD 與遠端未變且無 Validated-SHA
+  PASS: git stash -u 清除未追蹤檔後 4.6 步驟 1 通過
+  PASS: 驗證失敗時 4.6 步驟 2 不建立 chore(verify)
+  PASS: 驗證失敗後 HEAD 與遠端仍未變且無 chore(verify)
+S23 契約變更 1 正向：合法 Skip-Review + Skip-Reviewed-SHA 通過 interpret-trailers 與 4.5／4.6／4.8
+  PASS: 合法 Skip-Review 訊息檔通過 git interpret-trailers --parse
+  PASS: 4.5 Skip-Review squash 成功並設定 MERGED_SHA
+  PASS: 4.5 squash commit 具 Skip-Review 與 Skip-Reviewed-SHA 且無 Reviewed-SHA
+  PASS: 4.6 整合驗證通過並建立 chore(verify)
+  PASS: 4.8 依 Skip-Reviewed-SHA 清理成功並移除階段分支與 worktree
+S24 契約變更 1 負向：空行拆斷 Skip-Review 或企圖偽造 Reviewed-SHA 時被擋下
+  PASS: 合法一般審查訊息檔通過 commit 前 interpret-trailers 核對
+  PASS: 一般審查路徑夾帶 Skip-Review 與 Skip-Reviewed-SHA 時核對擋下
+  PASS: 空行拆斷 Phase 與 Skip-Review 時 interpret-trailers 核對擋下
+  PASS: 空行拆斷 Skip-Review 與 Skip-Reviewed-SHA 時核對擋下
+  PASS: Skip-Review 夾帶偽造 Reviewed-SHA 時核對擋下
+  PASS: 免審路徑含兩行互相矛盾（含他階段）Skip-Review 時核對擋下
+  PASS: 免審路徑僅有他階段 Skip-Review 時核對擋下
+  PASS: 免審路徑 Skip-Review 理由為空時核對擋下
+  PASS: 偽造／過期 Reviewed-SHA（與遠端頂端不符）時 4.5 擋下
+  PASS: 整合分支缺少完整連續 Skip-Review trailer 時 4.8 拒絕清理
+  PASS: 4.8 擋下後遠端階段分支、worktree 與本機分支仍保留
+
+結果：90 過 0 敗，共 90 項（預期 90 項）
+--- Running workflow-qa/tests/test-agent-neutrality.sh ---
+[PASS] T1 clean neutral docs pass (exit 0)
+[PASS] T2 word boundary avoids false positives (professional/progress/project/prompt/profile/subprocess/flashy)
+[PASS] T3a detects Claude
+[PASS] T3b detects Codex
+[PASS] T3c detects AGY
+[PASS] T3d detects Antigravity
+[PASS] T3e detects opus
+[PASS] T3f detects sonnet
+[PASS] T3g detects haiku
+[PASS] T3h detects flash
+[PASS] T3i detects flash_lite
+[PASS] T3j detects gemini
+[PASS] T3k detects pro
+[PASS] T3l detects case-insensitive punctuation-bounded token
+[PASS] T4 file: allowlist exempts entire file
+[PASS] T5a marker: allows banned words inside marker block
+[PASS] T5b marker: still catches banned words outside marker block
+[PASS] T5c marker: unclosed start marker fails
+[PASS] T5d marker: unmatched end marker fails
+[PASS] T5e unlisted file cannot bypass with marker comments
+[PASS] T5f block: alias works identically to marker:
+[PASS] T6a --only scopes check to matching prefix
+[PASS] T6b --only catches hit inside selected scope
+[PASS] T6c --only with no matching targets exits 2
+[PASS] T7a --ci rejects symlink target file
+[PASS] T7b --ci rejects symlink targets config
+[PASS] T7c --ci rejects symlink allowlist config
+[PASS] T7d --ci passes on clean non-symlink fixture
+========================================
+Summary: PASS=28 FAIL=0 EXPECTED=28
+--- Running workflow-qa/tests/test-doc-size-gate.sh ---
+[PASS] T1a normal size passes in --staged (including UTF-8 path)
+[PASS] T1b normal size passes in --ci (including UTF-8 path)
+[PASS] T2a oversized growth fails in --staged
+[PASS] T2b oversized file fails in --ci
+[PASS] T3a already-oversized file shrinking passes in --staged
+[PASS] T3b already-oversized file unchanged size passes in --staged
+[PASS] T3c already-oversized file growing fails in --staged
+[PASS] T3d already-oversized file still fails in --ci
+[PASS] T4 same-commit limit bump is ignored (uses HEAD limit 100)
+[PASS] T5a --ci rejects symlink target file
+[PASS] T5b --ci rejects symlink config file
+[PASS] T5c --ci rejects missing target file
+[PASS] T6a >12 digit overflow limit fails
+[PASS] T6b negative limit fails
+[PASS] T6c non-numeric limit fails
+[PASS] T6d zero limit fails
+[PASS] T6e malformed line without '=' fails
+[PASS] T6f empty config fails
+[PASS] T7 max 12-digit limit (999999999999) passes
+========================================
+Summary: PASS=19 FAIL=0 EXPECTED=19
+[PASS] 3/6 all 17 shell test suites passed with clean quiet-error scan
+
+=== 4/6 Core quality gates ===
+OK: teamwork-workflow/skill/SKILL.md 12423 <= 16000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: teamwork-workflow/skill/references/roles.md 12600 <= 14000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: teamwork-workflow/skill/references/artifacts.md 6130 <= 8000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: teamwork-workflow/skill/references/audit-checklist.md 5162 <= 7000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: teamwork-workflow/skill/references/runtime-adapters.md 4818 <= 7000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: teamwork-workflow/skill/references/memory-rag.md 3993 <= 6000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: teamwork-workflow/teamwork-spec.md 13639 <= 24000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: git-branch-workflow/skill/SKILL.md 14326 <= 20000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: bdd-acceptance/skill/SKILL.md 29320 <= 36000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: agent-neutrality check passed (11 targets checked, 1 exempted by file allowlist)
+[PASS] 4/6 core quality gates passed
+
+=== 5/6 Python unittest suites (bdd-acceptance & CLI BDD) ===
+...........................................................................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 267 tests in 185.874s
+
+OK
+......................................
+----------------------------------------------------------------------
+Ran 38 tests in 68.147s
+
+OK
+[PASS] 5/6 python unittest suites passed
+
+=== 6/6 Clean working tree check ===
+[PASS] 6/6 working tree is clean
+
+=== ALL EXECUTABLE LOCAL CHECKS PASSED ===
+Summary: syntax (47 .sh) passed, shellcheck passed (47 scripts), 17 shell suites passed, 2 quality gates passed, bdd-acceptance tests passed, clean working tree verified.
+EXIT=0
