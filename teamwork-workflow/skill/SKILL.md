@@ -36,7 +36,7 @@ description: >-
 | **Utility**（可選） | 宿主 subagent | `lite` | 機械搬運／摘要 |
 | **Auditor** | 依 `roles.conf`（`role.auditor`）解析 | 獨立唯讀程序或 `host-subtask` | Milestone Audit 與 Final Success Audit |
 
-詳細 Prompt 模板、讀檔／精簡回報與舉證／對抗查證規範見 [references/roles.md](./references/roles.md)。
+詳細 Prompt 模板、讀檔／精簡回報與舉證／對抗查證規範見 [references/roles.md](./references/roles.md)；記憶層與知識庫單點約束快取規範見 [references/memory-rag.md](./references/memory-rag.md)。
 
 ---
 
@@ -48,7 +48,7 @@ description: >-
    ```
 2. **結構化訪談**：向使用者提問釐清目標、非目標、邊界限制、**可執行的驗收標準**（聚焦 *What* 而非 *How*）與驗證指令。
 3. **寫入 `request.md`**：依 [references/artifacts.md](./references/artifacts.md) 格式產出，執行 `bash ./scripts/check-artifacts.sh request <run-dir>/request.md`，並請使用者確認。
-4. **盤點現況（既有專案）**：以 `fast` 等級執行唯讀 `Explorer` 產出 `<run-dir>/context-map.md`；全新專案可略過。
+4. **盤點現況與單點約束快取（既有專案）**：以 `fast` 等級執行唯讀 `Explorer` 產出 `<run-dir>/context-map.md`；若啟用知識庫或本機記憶，依 [references/memory-rag.md](./references/memory-rag.md) 透過 `bash ./scripts/scaffold-artifact.sh --type constraints --topic <slug> --output <run-dir>/constraints.md` 建立單點約束快取（全新專案無既定約束可略過）。
 5. **交給 Planner 規劃**（依 `roles.conf` 解析 `role.planner` 並經中立調度層執行唯讀規劃）：
    ```bash
    bash ./scripts/invoke-planner.sh \
@@ -76,21 +76,21 @@ description: >-
 
 ### 2. 里程碑迴圈（Orchestrator / Sentinel）
 對每個可執行的里程碑 `M<N>`（無相依衝突且宿主支援平行時可並行）：
-1. **里程碑精準切片**：執行 `bash ./scripts/slice-milestone.sh --milestones <run-dir>/milestones.md --milestone M<N> --request <run-dir>/request.md --output <run-dir>/slice-m<N>.md`，僅將共用契約、目標里程碑與對應 AC 交給 Builder／Auditor，降低無關上下文。
+1. **里程碑精準切片**：執行 `bash ./scripts/slice-milestone.sh --milestones <run-dir>/milestones.md --milestone M<N> --request <run-dir>/request.md [--constraints <run-dir>/constraints.md] --output <run-dir>/slice-m<N>.md`，僅將共用契約、目標里程碑、對應 AC 與命中路徑約束交給 Builder／Auditor，降低無關上下文。
 2. **執行／派發 Builder**：依 `slice-m<N>.md` 指定的檔案邊界與模型等級（預設 `fast`）實作並跑自動化測試；平行寫檔必使用隔離工作區（原生 worktree 或標準 `git worktree`）。派工顯式附上檔案路徑與總行數，回報遵守「1 行結論＋最多 5 行事實＋長 log 存檔」。
 3. **零 Token 前置機械閘門（`pre-audit.sh`）**：收集實測輸出與 diff 後、送審前先執行：
    ```bash
    bash ./scripts/pre-audit.sh \
      --workdir <target-repo-dir> --milestones <run-dir>/milestones.md \
      --milestone M<N> --round <R> --request <run-dir>/request.md \
-     --base-ref <milestone-base-sha> \
+     [--constraints <run-dir>/constraints.md] --base-ref <milestone-base-sha> \
      --verify-cmd "<cmd>" --output <run-dir>/review-pack.md
    ```
    - 若 Builder 已 commit 變更，須傳入 `--base-ref <milestone-base-sha>`（該里程碑起點 SHA）；否則預設僅比對 `HEAD` 未提交變動。
    - 若回傳 **exit 2**（越界改檔、範圍外未追蹤殘留檔、驗收指令失敗或污染工作樹），直接依 `review-pack.md` 退回 Builder 修正，不消耗 Auditor 輪次；通過（exit 0）再送審。
 4. **純文件／微改動 `SKIP` 留痕（僅限白名單）**：
    - 白名單僅限純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；**排除**程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；**嚴禁以改動行數少跳過程式碼審查**。
-   - 跳審須寫出 `<run-dir>/audit-m<N>-skip.md` 並執行 `bash ./scripts/check-artifacts.sh skip <run-dir>/audit-m<N>-skip.md`，將 `progress.md` 記為 `skipped-audit`（**Final Success Audit 不可免除**）。
+   - 跳審可用 `bash ./scripts/scaffold-artifact.sh --type skip --milestone M<N> --output <run-dir>/audit-m<N>-skip.md` 產生骨架並填妥後，執行 `bash ./scripts/check-artifacts.sh skip <run-dir>/audit-m<N>-skip.md`，將 `progress.md` 記為 `skipped-audit`（**Final Success Audit 不可免除**）。
 5. **單里程碑審計合併與交給 Auditor 做 Milestone Audit**：
    - **單里程碑審計合併**：若全程僅 **1 個非 skip 里程碑**，免跑重複的 Milestone Audit，於 `pre-audit.sh` 通過後直接執行下節 `invoke-auditor.sh --mode final`（須附 `--slice` 與 `--review-pack`）。
    - 多里程碑時，即使 `role.auditor` 與 `role.host` 同為一個 Agent，仍必走本腳本開**獨立唯讀**程序或 `host-subtask` 隔離子任務，**禁止同對話自我審查**：
@@ -122,7 +122,7 @@ description: >-
 - 單一里程碑超過 **3 輪**修正。
 
 步驟：
-1. 依 [references/artifacts.md](./references/artifacts.md) 寫入 `<run-dir>/handover.md`。
+1. 依 [references/artifacts.md](./references/artifacts.md) 以 `bash ./scripts/scaffold-artifact.sh --type handover --gen <G> --output <run-dir>/handover.md` 建立骨架並補齊交接內容。
 2. 執行 `bash ./scripts/check-artifacts.sh handover <run-dir>/handover.md`。
 3. 接班方式依宿主能力（見 [references/runtime-adapters.md](./references/runtime-adapters.md)）：
    - **支援自動換 subagent**：Sentinel 關閉舊 Orchestrator，派發新 Orchestrator 讀取 `request.md` + `milestones.md` + `handover.md` 續跑。

@@ -1,6 +1,6 @@
 # Teamwork 角色 Prompt 模板與呼叫規範（宿主中立）
 
-派發各角色時，依下列模板組裝自包含 prompt（所有佔位符 `<...>` 必須替換為實際值）。中立模型等級（`high` / `default` / `fast` / `lite`）依 [runtime-adapters.md](./runtime-adapters.md) 對應至目前宿主。
+派發各角色時，依下列模板組裝自包含 prompt（所有佔位符 `<...>` 必須替換為實際值）。中立模型等級（`high` / `default` / `fast` / `lite`）依 [runtime-adapters.md](./runtime-adapters.md) 對應至目前宿主；知識庫與本機記憶（`constraints.md` 單點快取與 `--constraints` 過濾）完整規則見 [memory-rag.md](./memory-rag.md)，交接檔骨架可用 `scripts/scaffold-artifact.sh` 生成。
 
 ---
 
@@ -31,7 +31,7 @@
 輸出路徑：<run-dir>/context-map.md
 
 任務：
-1. （可選知識庫）若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），先呼叫 `tw_adapter.py explorer`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），盤點相關規範與裁示。
+1. （可選知識庫）若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），先呼叫 `tw_adapter.py explorer`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），將生效裁示單點萃取至 `<run-dir>/constraints.md`（詳見 memory-rag.md）。
 2. 閱讀 request.md，盤點目標專案與需求相關的目錄結構、關鍵模組、共用介面／型別、既有測試與驗證指令。
 3. 指出可能衝突的共用檔案（如設定檔、入口檔、schema）與高風險相依。
 4. 依 artifacts.md 的 context-map.md 格式整理結果寫入 <run-dir>/context-map.md（啟用知識庫時補上 `## 相關知識庫約束`）。
@@ -75,12 +75,12 @@ Run 目錄：<run-dir>
 - <run-dir>/handover.md（若為接班輪次，優先閱讀）
 
 職責：
-1. 依 milestones.md 依序或平行派發 Builder（預設等級 fast；多 slice 寫檔必做 worktree 隔離；里程碑數 <= 2 且無平行軌時由 Sentinel 兼任編排，不另開獨立 Orchestrator）。派工前先執行 scripts/slice-milestone.sh 切出 <run-dir>/slice-m<N>.md，顯式附上路徑與總行數。
-2. 每完成一個里程碑，先執行 scripts/pre-audit.sh（若 Builder 已 commit 變更須傳入 --base-ref <milestone-base-sha>，否則預設僅比對 HEAD 未提交變動）產出 <run-dir>/review-pack.md（結尾含 <<<審查包結束>>>；exit 2 直接退回 Builder 不送審）；若僅 1 個非 skip 里程碑則直接送 scripts/invoke-auditor.sh --mode final（附 --slice 與 --review-pack），否則執行 Milestone Audit（附 --slice、--review-pack，僅修正輪次 R >= 2 且已有前輪報告時帶入 --prev-audit；遇 exit 5 host-subtask 則由 Host 開全新獨立唯讀子任務並補跑 check-artifacts.sh audit）。
-   - 若屬白名單純文件／微改動（純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；排除程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；禁以改動行數少跳過程式碼審查），可寫出 <run-dir>/audit-m<N>-skip.md 並通過 check-artifacts.sh skip 檢核，將 progress.md 標為 skipped-audit。Final Success Audit 不可免除。
+1. 依 milestones.md 依序或平行派發 Builder（預設等級 fast；多 slice 寫檔必做 worktree 隔離；里程碑數 <= 2 且無平行軌時由 Sentinel 兼任編排，不另開獨立 Orchestrator）。派工前先執行 scripts/slice-milestone.sh（啟用約束快取時加 --constraints <run-dir>/constraints.md）切出 <run-dir>/slice-m<N>.md，顯式附上路徑與總行數。
+2. 每完成一個里程碑，先執行 scripts/pre-audit.sh（若 Builder 已 commit 變更須傳入 --base-ref <milestone-base-sha>，否則預設僅比對 HEAD 未提交變動；啟用約束快取時加 --constraints <run-dir>/constraints.md）產出 <run-dir>/review-pack.md（結尾含 <<<審查包結束>>>；exit 2 直接退回 Builder 不送審）；若僅 1 個非 skip 里程碑則直接送 scripts/invoke-auditor.sh --mode final（附 --slice 與 --review-pack），否則執行 Milestone Audit（附 --slice、--review-pack，僅修正輪次 R >= 2 且已有前輪報告時帶入 --prev-audit；遇 exit 5 host-subtask 則由 Host 開全新獨立唯讀子任務並補跑 check-artifacts.sh audit）。
+   - 若屬白名單純文件／微改動（純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；排除程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；禁以改動行數少跳過程式碼審查），可用 scripts/scaffold-artifact.sh --type skip 產生 <run-dir>/audit-m<N>-skip.md 並通過 check-artifacts.sh skip 檢核，將 progress.md 標為 skipped-audit。Final Success Audit 不可免除。
 3. 審計結論為「需修正」時，先對照檔案與命令實測對抗查證（預設批評也可能是錯的，不表決），確認後開新 Builder 附上審計報告路徑修正；同一里程碑連續 2 輪未過時，自動升級 Builder 等級（fast -> default -> high）；第 3 輪仍未過且無第一層硬阻塞時，呈報使用者決定是否進入單次確認輪 --confirm-round（3C）。
 4. 每次狀態變化都更新 <run-dir>/progress.md（含 Updated-At 時間戳）。
-5. 滿足 Self-Succession 條件（每完成 2 個里程碑、累計派發 >6 次子任務、或單一里程碑 >3 輪修正）時，寫完 handover.md 並通過 check-artifacts.sh 檢核，立即請求接班並結束。
+5. 滿足 Self-Succession 條件（每完成 2 個里程碑、累計派發 >6 次子任務、或單一里程碑 >3 輪修正）時，以 scripts/scaffold-artifact.sh --type handover 生成並補齊 handover.md 且通過 check-artifacts.sh 檢核，立即請求接班並結束。
 
 限制：
 - 不親自投入大型實作；不略過白名單外之獨立審計；遇調度／CLI 失敗（exit 2/3/4）或規格矛盾立即上報。
@@ -130,16 +130,12 @@ Run 目錄：<run-dir>
 
 ## 7. 啟用本機記憶層（`WORKFLOW_AC_ROOT`）時
 
-當環境同時啟用 `WORKFLOW_AC_ROOT` 與 `WORKFLOW_AC_PYTHON`（或 `roles.conf` 的 `ac_root` / `ac_python`，選配 `WORKFLOW_AC_CONFIG_DIR` / `WORKFLOW_AC_LOCAL_CONFIG`）時，本機記憶層與專案知識庫（`WORKFLOW_RAG_DB`）並存互補（注入順序：RAG 在前、本機記憶指引在後），且**全程嚴格唯讀**：
+啟用 `WORKFLOW_AC_ROOT` 與 `WORKFLOW_AC_PYTHON`（或 `roles.conf` 之 `ac_root` / `ac_python`）時，與 `WORKFLOW_RAG_DB` 並存且**全程嚴格唯讀**（格式、引用 `[ac:SRC_ID/REL_PATH]`、雜湊與單點快取 `constraints.md` 詳見 [memory-rag.md](./memory-rag.md)）：
 
-- **唯讀介面與引用**：
-  - CLI：`PYTHONPATH=<WORKFLOW_AC_ROOT>/src <WORKFLOW_AC_PYTHON> -B -m agent_context.cli workflow <role>`（stdout 為單行 JSON `{"ok","payload","role"}`）。
-  - MCP：僅限唯讀工具 `search_context`、`get_context`。
-  - 引用格式：於 `context-map.md`、`milestones.md` 或審查報告引用本機記憶來源時，統一標記為 `[ac:SRC_ID/REL_PATH]`。
-- **五角色查詢職責**：
-  - **Explorer**：執行 `agent_context.cli workflow explorer --text <關鍵字>`（或 `search_context` / `get_context`），盤點相關本機記憶與規劃脈絡，並於 `context-map.md` 的 `## 本機記憶脈絡` 記錄摘要與 `[ac:SRC_ID/REL_PATH]` 來源。
-  - **Planner**：執行 `agent_context.cli workflow planner --text <規劃主題>`（或唯讀 MCP），取得 `constraints`（`approved` 且 `active`）與 `excluded` 清單納入規劃與檔案邊界設計。
-  - **Builder**：實作前可執行 `agent_context.cli workflow builder --doc SRC_ID/REL_PATH`（或 `get_context`），核對受影響模組之本機記憶與先前記錄的 `[ac:SRC_ID/REL_PATH]` 內容。
-  - **Auditor**：審計前執行 `agent_context.cli workflow auditor --report <report-file>`（或 `get_context`），依 [audit-checklist.md](./audit-checklist.md) 驗證報告／規劃引用的 `[ac:SRC_ID/REL_PATH]` 有效性與 `context-map.md` 記錄完整性。
-  - **Sentinel**：訪談或巡檢需查閱本機記憶時僅可使用 `search_context` / `get_context` 唯讀讀取；**嚴禁寫回**（`agent_context.cli workflow sentinel` 固定回傳 exit `64`）。
-- **嚴禁寫回與護欄**：所有角色皆不得寫入本機記憶庫、更新索引或執行 `rebuild`、`reconcile`、`index`、`worker` 等狀態變更子命令或參數。
+- **唯讀介面**：CLI `PYTHONPATH=<WORKFLOW_AC_ROOT>/src <WORKFLOW_AC_PYTHON> -B -m agent_context.cli workflow <role>`；MCP `search_context` / `get_context`。嚴禁寫回或呼叫 `rebuild`、`reconcile`、`index`、`worker`。
+- **五角色職責**：
+  - **Explorer**：`agent_context.cli workflow explorer --text <關鍵字>`（或 `search_context` / `get_context`），記錄 `## 本機記憶脈絡` 與 `[ac:SRC_ID/REL_PATH]`。
+  - **Planner**：`agent_context.cli workflow planner --text <主題>`，將 `constraints` 與 `excluded` 納入規劃與 `constraints.md`。
+  - **Builder**：實作前優先閱讀 `slice-m<N>.md` 命中約束，必要時以 `agent_context.cli workflow builder --doc SRC_ID/REL_PATH`（或 `get_context`）核對 `[ac:SRC_ID/REL_PATH]`。
+  - **Auditor**：`agent_context.cli workflow auditor --report <report-file>`（或 `get_context`）搭配 `review-pack.md` 命中約束清單，依 [audit-checklist.md](./audit-checklist.md) 驗證引用與 `context-map.md`。
+  - **Sentinel**：僅用 `search_context` / `get_context` 唯讀查閱；`agent_context.cli workflow sentinel` 固定回傳 exit `64`。

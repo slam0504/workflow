@@ -8,6 +8,7 @@ export LC_ALL=C
 MILESTONES=""
 MILESTONE=""
 REQUEST=""
+CONSTRAINTS=""
 OUTPUT=""
 
 usage() {
@@ -21,6 +22,7 @@ usage() {
     '  --milestone <M<N>>    Target milestone ID, e.g. M1 or M2.5 (required)' \
     '  --output <file>       Output slice file path (required)' \
     '  --request <file>      Optional request.md for boundary limits and matching ACs' \
+    '  --constraints <file>  Optional constraints.md cache filtered by milestone paths' \
     '  -h, --help            Show this help message'
 }
 
@@ -95,6 +97,11 @@ while [ "$#" -gt 0 ]; do
       REQUEST="$2"
       shift 2
       ;;
+    --constraints)
+      require_opt_val "$1" "$#" "${2:-}"
+      CONSTRAINTS="$2"
+      shift 2
+      ;;
     --output)
       require_opt_val "$1" "$#" "${2:-}"
       OUTPUT="$2"
@@ -140,6 +147,14 @@ if [ -n "$REQUEST" ]; then
   REQUEST=$(abspath "$REQUEST")
 fi
 
+if [ -n "$CONSTRAINTS" ]; then
+  if [ ! -f "$CONSTRAINTS" ] || [ ! -r "$CONSTRAINTS" ]; then
+    printf 'Error: constraints file not found: %s\n' "$CONSTRAINTS" >&2
+    exit 1
+  fi
+  CONSTRAINTS=$(abspath "$CONSTRAINTS")
+fi
+
 MILESTONES=$(abspath "$MILESTONES")
 OUTPUT=$(abspath "$OUTPUT")
 
@@ -148,9 +163,13 @@ CONTRACT_FILE=""
 TARGET_FILE=""
 AC_LIST_FILE=""
 REQ_SLICE_FILE=""
+ALLOW_FILE=""
+CONSTRAINTS_IDX_FILE=""
+CONSTRAINTS_MATCH_NR_FILE=""
+MATCHED_CONSTRAINTS_FILE=""
 OUT_TMP=""
 cleanup() {
-  rm -f "${TMP_SLICE:-}" "${CONTRACT_FILE:-}" "${TARGET_FILE:-}" "${AC_LIST_FILE:-}" "${REQ_SLICE_FILE:-}" "${OUT_TMP:-}"
+  rm -f "${TMP_SLICE:-}" "${CONTRACT_FILE:-}" "${TARGET_FILE:-}" "${AC_LIST_FILE:-}" "${REQ_SLICE_FILE:-}" "${ALLOW_FILE:-}" "${CONSTRAINTS_IDX_FILE:-}" "${CONSTRAINTS_MATCH_NR_FILE:-}" "${MATCHED_CONSTRAINTS_FILE:-}" "${OUT_TMP:-}"
 }
 trap cleanup EXIT
 
@@ -159,6 +178,10 @@ CONTRACT_FILE=$(mktemp "${TMPDIR:-/tmp}/slice-contract.XXXXXX") || exit 1
 TARGET_FILE=$(mktemp "${TMPDIR:-/tmp}/slice-target.XXXXXX") || exit 1
 AC_LIST_FILE=$(mktemp "${TMPDIR:-/tmp}/slice-aclist.XXXXXX") || exit 1
 REQ_SLICE_FILE=$(mktemp "${TMPDIR:-/tmp}/slice-req.XXXXXX") || exit 1
+ALLOW_FILE=$(mktemp "${TMPDIR:-/tmp}/slice-allow.XXXXXX") || exit 1
+CONSTRAINTS_IDX_FILE=$(mktemp "${TMPDIR:-/tmp}/slice-cidx.XXXXXX") || exit 1
+CONSTRAINTS_MATCH_NR_FILE=$(mktemp "${TMPDIR:-/tmp}/slice-cnr.XXXXXX") || exit 1
+MATCHED_CONSTRAINTS_FILE=$(mktemp "${TMPDIR:-/tmp}/slice-cmatched.XXXXXX") || exit 1
 
 # Extract ## 介面契約與共用規範 and exact ### <MILESTONE>: section
 rc=0
@@ -362,6 +385,340 @@ if [ -n "$REQUEST" ]; then
   ' "$REQUEST" > "$REQ_SLICE_FILE"
 fi
 
+path_matches_one() {
+  local p="$1"
+  local pat="$2"
+  p="${p#./}"
+  pat="${pat#./}"
+  if [ "$p" = "$pat" ]; then
+    return 0
+  fi
+  case "$pat" in
+    */)
+      case "$p" in
+        "${pat}"*) return 0 ;;
+      esac
+      ;;
+    *\**|*\?*|*\[*)
+      # shellcheck disable=SC2254
+      case "$p" in
+        $pat) return 0 ;;
+      esac
+      ;;
+  esac
+  return 1
+}
+
+patterns_intersect() {
+  local p1="$1"
+  local p2="$2"
+  P1="$p1" P2="$p2" LC_ALL=C awk '
+    function norm_pat(p) {
+      while (sub(/^\.\//, "", p)) {}
+      if (p ~ /\/$/) p = p "*"
+      return p
+    }
+    function tokenize_glob(pat, types, vals,    p, len, i, ch, j, n, tag, close_tag, end_pos) {
+      delete types
+      delete vals
+      p = norm_pat(pat)
+      len = length(p)
+      n = 0
+      i = 1
+      while (i <= len) {
+        ch = substr(p, i, 1)
+        if (ch == "*") {
+          if (n > 0 && types[n] == "STAR") {
+            i++
+            continue
+          }
+          n++
+          types[n] = "STAR"
+          vals[n] = ""
+          i++
+        } else if (ch == "?") {
+          n++
+          types[n] = "ANY"
+          vals[n] = ""
+          i++
+        } else if (ch == "[") {
+          j = i + 1
+          if (j <= len && (substr(p, j, 1) == "!" || substr(p, j, 1) == "^")) {
+            j++
+          }
+          if (j <= len && substr(p, j, 1) == "]") {
+            j++
+          }
+          while (j <= len && substr(p, j, 1) != "]") {
+            if (substr(p, j, 1) == "\\" && j + 1 <= len) {
+              j += 2
+              continue
+            }
+            tag = substr(p, j, 2)
+            if (tag == "[:" || tag == "[." || tag == "[=") {
+              close_tag = substr(tag, 2, 1) "]"
+              end_pos = index(substr(p, j + 2), close_tag)
+              if (end_pos > 0) {
+                j = j + 2 + end_pos + 1
+                continue
+              }
+            }
+            j++
+          }
+          if (j <= len && substr(p, j, 1) == "]") {
+            n++
+            types[n] = "CLASS"
+            vals[n] = substr(p, i + 1, j - i - 1)
+            i = j + 1
+          } else {
+            n++
+            types[n] = "LIT"
+            vals[n] = "["
+            i++
+          }
+        } else if (ch == "\\" && i + 1 <= len) {
+          n++
+          types[n] = "LIT"
+          vals[n] = substr(p, i + 1, 1)
+          i += 2
+        } else {
+          n++
+          types[n] = "LIT"
+          vals[n] = ch
+          i++
+        }
+      }
+      return n
+    }
+    function posix_class_matches_byte(cname, b) {
+      if (cname == "alnum") return ((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122))
+      if (cname == "alpha") return ((b >= 65 && b <= 90) || (b >= 97 && b <= 122))
+      if (cname == "ascii") return (b >= 0 && b <= 127)
+      if (cname == "blank") return (b == 9 || b == 32)
+      if (cname == "cntrl") return ((b >= 0 && b <= 31) || b == 127)
+      if (cname == "digit") return (b >= 48 && b <= 57)
+      if (cname == "graph") return (b >= 33 && b <= 126)
+      if (cname == "lower") return (b >= 97 && b <= 122)
+      if (cname == "print") return (b >= 32 && b <= 126)
+      if (cname == "punct") return ((b >= 33 && b <= 47) || (b >= 58 && b <= 64) || (b >= 91 && b <= 96) || (b >= 123 && b <= 126))
+      if (cname == "space") return ((b >= 9 && b <= 13) || b == 32)
+      if (cname == "upper") return (b >= 65 && b <= 90)
+      if (cname == "xdigit") return ((b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102))
+      if (cname == "word") return ((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95)
+      return -1
+    }
+    function class_matches_byte(spec, b,    ch, len, pos, neg, matched, c1, c2, lo, hi, tag, close_tag, end_pos, cname, cres, next_pos) {
+      ch = chr[b]
+      len = length(spec)
+      if (len == 0) return 0
+      pos = 1
+      neg = 0
+      c1 = substr(spec, 1, 1)
+      if (c1 == "!" || c1 == "^") {
+        neg = 1
+        pos = 2
+      }
+      if (pos > len) return 0
+      matched = 0
+      while (pos <= len) {
+        tag = substr(spec, pos, 2)
+        if (tag == "[:" || tag == "[." || tag == "[=") {
+          close_tag = substr(tag, 2, 1) "]"
+          end_pos = index(substr(spec, pos + 2), close_tag)
+          if (end_pos > 0) {
+            if (tag == "[:") {
+              cname = substr(spec, pos + 2, end_pos - 1)
+              cres = posix_class_matches_byte(cname, b)
+              if (cres < 0) return 1
+              if (cres == 1) matched = 1
+              pos = pos + 2 + end_pos + 1
+              continue
+            }
+            return 1
+          }
+        }
+        if (substr(spec, pos, 1) == "\\" && pos + 1 <= len) {
+          c1 = substr(spec, pos + 1, 1)
+          next_pos = pos + 2
+        } else {
+          c1 = substr(spec, pos, 1)
+          next_pos = pos + 1
+        }
+        if (next_pos + 1 <= len && substr(spec, next_pos, 1) == "-") {
+          if (substr(spec, next_pos + 1, 1) == "\\" && next_pos + 2 <= len) {
+            c2 = substr(spec, next_pos + 2, 1)
+            pos = next_pos + 3
+          } else {
+            c2 = substr(spec, next_pos + 1, 1)
+            pos = next_pos + 2
+          }
+          lo = ord[c1]
+          hi = ord[c2]
+          if (lo <= b && b <= hi) matched = 1
+        } else {
+          if (c1 == ch) matched = 1
+          pos = next_pos
+        }
+      }
+      return neg ? !matched : matched
+    }
+    function tokens_overlap(t1, v1, t2, v2,    b) {
+      if (t1 == "ANY") {
+        if (t2 == "LIT" || t2 == "ANY") return 1
+        if (t2 == "CLASS") {
+          for (b = 1; b <= 255; b++) {
+            if (class_matches_byte(v2, b)) return 1
+          }
+        }
+        return 0
+      }
+      if (t2 == "ANY") {
+        if (t1 == "LIT") return 1
+        if (t1 == "CLASS") {
+          for (b = 1; b <= 255; b++) {
+            if (class_matches_byte(v1, b)) return 1
+          }
+        }
+        return 0
+      }
+      if (t1 == "LIT" && t2 == "LIT") {
+        return (v1 == v2) ? 1 : 0
+      }
+      if (t1 == "CLASS" && t2 == "LIT") {
+        return class_matches_byte(v1, ord[v2])
+      }
+      if (t1 == "LIT" && t2 == "CLASS") {
+        return class_matches_byte(v2, ord[v1])
+      }
+      if (t1 == "CLASS" && t2 == "CLASS") {
+        for (b = 1; b <= 255; b++) {
+          if (class_matches_byte(v1, b) && class_matches_byte(v2, b)) return 1
+        }
+        return 0
+      }
+      return 0
+    }
+    BEGIN {
+      for (k = 1; k <= 255; k++) {
+        c = sprintf("%c", k)
+        chr[k] = c
+        ord[c] = k
+      }
+      m = tokenize_glob(ENVIRON["P1"], A_t, A_v)
+      n = tokenize_glob(ENVIRON["P2"], B_t, B_v)
+      dp[m + 1, n + 1] = 1
+      for (i = m + 1; i >= 1; i--) {
+        for (j = n + 1; j >= 1; j--) {
+          if (i == m + 1 && j == n + 1) continue
+          if (i <= m && A_t[i] == "STAR") {
+            dp[i, j] = (dp[i + 1, j] || (j <= n && (B_t[j] == "STAR" || tokens_overlap("ANY", "", B_t[j], B_v[j])) && dp[i, j + 1])) ? 1 : 0
+          } else if (j <= n && B_t[j] == "STAR") {
+            dp[i, j] = (dp[i, j + 1] || (i <= m && (A_t[i] == "STAR" || tokens_overlap("ANY", "", A_t[i], A_v[i])) && dp[i + 1, j])) ? 1 : 0
+          } else if (i <= m && j <= n && tokens_overlap(A_t[i], A_v[i], B_t[j], B_v[j])) {
+            dp[i, j] = dp[i + 1, j + 1] ? 1 : 0
+          } else {
+            dp[i, j] = 0
+          }
+        }
+      }
+      exit (dp[1, 1] ? 0 : 1)
+    }
+  ' </dev/null
+}
+
+if [ -n "$CONSTRAINTS" ]; then
+  awk '
+    function is_none_token(tok,    lt) {
+      lt = tolower(tok)
+      return (lt == "" || lt == "-" || lt == "無" || lt == "無。" || lt == "(無)" || lt == "（無）" || lt == "none" || lt == "n/a")
+    }
+    function emit_tokens(raw,    i, n, arr, tok) {
+      gsub(/`/, "", raw)
+      gsub(/、/, " ", raw)
+      gsub(/[,;]/, " ", raw)
+      n = split(raw, arr, /[[:space:]]+/)
+      for (i = 1; i <= n; i++) {
+        tok = arr[i]
+        sub(/^[[:space:]]+/, "", tok)
+        sub(/[[:space:]]+$/, "", tok)
+        sub(/^\.\//, "", tok)
+        if (tok == "" || tok == "-" || tok == "。") continue
+        if (is_none_token(tok)) continue
+        if (!seen[tok]++) {
+          print tok
+        }
+      }
+    }
+    {
+      sub(/\r$/, "")
+      if ($0 ~ /^[[:space:]]*-[[:space:]]*\*\*允許修改檔案\*\*(：|:)/) {
+        in_field = 1
+        line = $0
+        sub(/^[[:space:]]*-[[:space:]]*\*\*允許修改檔案\*\*(：|:)[[:space:]]*/, "", line)
+        emit_tokens(line)
+        next
+      }
+      if (in_field) {
+        if ($0 ~ /^[[:space:]]*-[[:space:]]*\*\*[^*]+\*\*(：|:)/ || $0 ~ /^##/ || $0 ~ /^[[:space:]]*$/) {
+          in_field = 0
+          next
+        }
+        line = $0
+        sub(/^[[:space:]]*([-*]|[0-9]+\.)[[:space:]]+/, "", line)
+        emit_tokens(line)
+      }
+    }
+  ' "$TARGET_FILE" > "$ALLOW_FILE"
+
+  awk '{
+    sub(/\r$/, "")
+    raw = $0
+    if (match(raw, /\([[:space:]]*[Pp][Aa][Tt][Hh][Ss][[:space:]]*:[[:space:]]*[^)]*\)/)) {
+      inside = substr(raw, RSTART + 1, RLENGTH - 2)
+      sub(/^[[:space:]]*[Pp][Aa][Tt][Hh][Ss][[:space:]]*:[[:space:]]*/, "", inside)
+      gsub(/`/, "", inside)
+      gsub(/、/, " ", inside)
+      gsub(/[,;]/, " ", inside)
+      n = split(inside, arr, /[[:space:]]+/)
+      for (i = 1; i <= n; i++) {
+        t = arr[i]
+        sub(/^\.\//, "", t)
+        if (t != "") {
+          printf "%d %s\n", NR, t
+        }
+      }
+    }
+  }' "$CONSTRAINTS" > "$CONSTRAINTS_IDX_FILE"
+
+  : > "$CONSTRAINTS_MATCH_NR_FILE"
+  while IFS=' ' read -r nr c_pat || [ -n "$nr" ]; do
+    [ -z "$nr" ] && continue
+    [ -z "$c_pat" ] && continue
+    if [ "$c_pat" = "*" ]; then
+      printf '%s\n' "$nr" >> "$CONSTRAINTS_MATCH_NR_FILE"
+      continue
+    fi
+    if [ -s "$ALLOW_FILE" ]; then
+      while IFS= read -r t_pat || [ -n "$t_pat" ]; do
+        [ -z "$t_pat" ] && continue
+        if [ "$t_pat" = "*" ] || path_matches_one "$t_pat" "$c_pat" || path_matches_one "$c_pat" "$t_pat" || patterns_intersect "$t_pat" "$c_pat"; then
+          printf '%s\n' "$nr" >> "$CONSTRAINTS_MATCH_NR_FILE"
+          break
+        fi
+      done < "$ALLOW_FILE"
+    fi
+  done < "$CONSTRAINTS_IDX_FILE"
+
+  if [ -s "$CONSTRAINTS_MATCH_NR_FILE" ]; then
+    awk '
+      NR == FNR { keep[$1] = 1; next }
+      { sub(/\r$/, ""); if (FNR in keep) print $0 }
+    ' "$CONSTRAINTS_MATCH_NR_FILE" "$CONSTRAINTS" > "$MATCHED_CONSTRAINTS_FILE"
+  else
+    : > "$MATCHED_CONSTRAINTS_FILE"
+  fi
+fi
+
 MS_LINES=$(count_lines "$MILESTONES")
 
 {
@@ -380,6 +737,14 @@ MS_LINES=$(count_lines "$MILESTONES")
   if [ -n "$REQUEST" ] && [ -s "$REQ_SLICE_FILE" ]; then
     printf '\n'
     cat "$REQ_SLICE_FILE"
+  fi
+  if [ -n "$CONSTRAINTS" ]; then
+    printf '\n## 命中約束摘要\n'
+    if [ -s "$MATCHED_CONSTRAINTS_FILE" ]; then
+      cat "$MATCHED_CONSTRAINTS_FILE"
+    else
+      printf -- '- （無命中約束）\n'
+    fi
   fi
   printf '\n<<<切片結束>>>\n'
 } > "$TMP_SLICE"
