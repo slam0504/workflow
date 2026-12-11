@@ -123,6 +123,7 @@ wf_locale_lookup_zh_TW() {
     planner.usage.opt_request) printf '%s' '  --request <request.md>              需求規格檔案（必填）' ;;
     planner.usage.opt_output) printf '%s' '  --output <milestones.md>            里程碑輸出檔案（必填）' ;;
     planner.usage.opt_context) printf '%s' '  --context <context-map.md>          可選，程式碼庫現況盤點檔案' ;;
+    planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             安全內嵌檔案的位元組預算上限（預設：8192，0 表示不內嵌）' ;;
     planner.usage.opt_model) printf '%s' '  --model <model>                     明確指定模型名稱' ;;
     planner.usage.opt_agent) printf '%s' '  --agent <id>                        覆寫設定的 planner Agent ID' ;;
     planner.usage.opt_tier) printf '%s' '  --tier <tier>                       相對模型等級' ;;
@@ -145,6 +146,10 @@ wf_locale_lookup_zh_TW() {
     auditor.usage.opt_confirm_round) printf '%s' '  --confirm-round                     啟用 3C 確認輪審計範圍' ;;
     auditor.usage.opt_confirm_scope) printf '%s' '  --confirm-scope <diff-range-or-file> 3C 確認輪的 diff 區間或檔案範圍' ;;
     auditor.usage.opt_checklist) printf '%s' '  --checklist <audit-checklist.md>    覆寫審計檢查清單路徑' ;;
+    auditor.usage.opt_slice) printf '%s' '  --slice <slice.md>                  可選，單一里程碑切片檔案' ;;
+    auditor.usage.opt_review_pack) printf '%s' '  --review-pack <review-pack.md>      可選，純事實審查包檔案' ;;
+    auditor.usage.opt_prev_audit) printf '%s' '  --prev-audit <audit.md>             可選，前一輪審計報告檔案' ;;
+    auditor.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             安全內嵌檔案的位元組預算上限（預設：8192，0 表示不內嵌）' ;;
     auditor.usage.opt_model) printf '%s' '  --model <model>                     明確指定模型名稱' ;;
     auditor.usage.opt_agent) printf '%s' '  --agent <id>                        覆寫設定的 auditor Agent ID' ;;
     auditor.usage.opt_tier) printf '%s' '  --tier <tier>                       相對模型等級' ;;
