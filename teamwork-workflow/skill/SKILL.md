@@ -70,8 +70,8 @@ description: >-
 ## Phase 2：里程碑執行、審計與自我接班
 
 ### 1. 巡檢與編排啟動（Sentinel）
-- **支援主動排程的宿主**：啟動週期性巡檢（每 10 分鐘執行 `bash ./scripts/check-stale.sh <run-dir>/progress.md` 並檢查子代理狀態）。
-- **不支援排程的宿主**：改為在每次里程碑交接點執行 `check-stale.sh`。
+- **支援事件通知與條件計時器的宿主（首選）**：採**事件驅動為主＋單次條件逾時防呆**——派發子代理時設定單次條件逾時（收到子代理回覆即自動取消計時器）；僅於逾時觸發並經 `bash ./scripts/check-stale.sh <run-dir>/progress.md --alert-only` 回傳 exit `1`（`STALE`）時喚醒 Sentinel 介入。
+- **降級策略**：僅具備傳統週期排程的宿主退回低頻週期巡檢（搭配 `--alert-only` 避免無意義喚醒）；不支援排程的宿主維持於每次里程碑交接點執行 `check-stale.sh` 做**被動巡檢**。
 - **輕量內聯編排**：里程碑數 ≤ 2 且無平行工作軌時，由 **Sentinel** 直接兼任編排（不另派獨立 Orchestrator）；僅當里程碑數 > 2 或存在平行軌且宿主支援 subagent 時，派發 `Orchestrator`（`default` 或 `high`）。
 
 ### 2. 里程碑迴圈（Orchestrator / Sentinel）
@@ -117,9 +117,10 @@ description: >-
 
 ### 3. Self-Succession（自我接班）
 滿足任一條件即觸發：
-- 每完成 **2 個里程碑**；或
-- 累積派發超過 **6 次子任務**；或
-- 單一里程碑超過 **3 輪**修正。
+- 每完成 **3–4 個輕量里程碑**（高耦合／重型里程碑可提前於 2 個交接）；或
+- 累計派發超過 **8 次子任務**；或
+- 單一里程碑退回 **≥ 2 輪**；或
+- 宿主回報上下文（context）使用率 **> 55%**。
 
 步驟：
 1. 依 [references/artifacts.md](./references/artifacts.md) 以 `bash ./scripts/scaffold-artifact.sh --type handover --gen <G> --output <run-dir>/handover.md` 建立骨架並補齊交接內容。
@@ -141,4 +142,4 @@ description: >-
      --output <run-dir>/audit-final.md
    ```
 2. 僅在最後一行明確為 `審計結論：通過` 時結案；否則退回修正並重跑最終審計。
-3. 停止主動巡檢（若有）、清理暫存 worktree，將 `progress.md` 狀態改為 `done`，向使用者回報結案摘要與實測證據。
+3. 取消未觸發的防呆計時器或巡檢（若有）、清理暫存 worktree，將 `progress.md` 狀態改為 `done`，向使用者回報結案摘要與實測證據。

@@ -4,7 +4,7 @@
 
 本設計解決長任務的三大痛點：
 1. **Context 膨脹劣化** → 以「里程碑（Milestones）+ 結構化檔案交接（Artifact Handoff）+ 自我接班（Self-Succession）」取代單一長對話。
-2. **子任務卡死無人管** → 透過 `progress.md` 時間戳與 `check-stale.sh` 搭配主動排程或交接點被動巡檢。
+2. **子任務卡死無人管** → 透過 `progress.md` 時間戳與 `check-stale.sh --alert-only` 搭配事件驅動單次條件逾時防呆（或交接點被動巡檢）。
 3. **LLM 偷懶與假綠燈** → 以獨立唯讀的 Auditor 在每個里程碑邊界與最終結案進行反偷懶審計。
 
 ---
@@ -61,8 +61,8 @@
 
 ### Phase 2：Autonomous Execution（自主執行）
 1. **巡檢機制**：
-   - **支援主動排程的宿主**：每 10 分鐘執行 `check-stale.sh <run-dir>/progress.md` 並檢視子代理狀態。
-   - **不支援排程的宿主**：於每次里程碑切換或使用者互動時執行 `check-stale.sh` 做被動檢查。
+   - **支援事件通知與條件計時器的宿主（首選）**：採**事件驅動為主＋單次條件逾時防呆**（收到子代理回覆即自動取消計時器）；僅於逾時觸發並經 `check-stale.sh <run-dir>/progress.md --alert-only` 回傳 exit `1`（`STALE`）時喚醒 Sentinel 介入。
+   - **降級策略**：僅具備傳統週期排程的宿主退回低頻週期巡檢（搭配 `--alert-only` 避免無意義喚醒）；不支援排程的宿主維持於每次里程碑交接點執行 `check-stale.sh` 做**被動巡檢**。
 2. **里程碑迴圈（Orchestrator）**：
    - **派工切片與讀檔紀律**：執行 `slice-milestone.sh` 切出單一里程碑切片（僅含共用契約、目標里程碑與對應 AC），派工與調度顯式指明檔案路徑、總行數（依 `--inline-budget` 安全內嵌小檔）與結尾哨兵（大檔須分段讀完整區間）；子代理回報採「第 1 行結論＋最多 5 行事實＋長 log 存檔附路徑」。
    - **輕量內聯編排（≤2 里程碑）**：當里程碑數 ≤ 2 且無平行工作軌時，由 **Sentinel** 直接兼任編排，不另開獨立 Orchestrator；>2 里程碑或有平行軌時再派發獨立 Orchestrator（支援平行 subagent 的宿主對無相依衝突里程碑以獨立 worktree 平行派發 Builder）。
@@ -79,13 +79,13 @@
      - 連續第 3 輪修正仍未過且**已無第一層硬阻塞**時，使用者可選進入單次確認輪 `--confirm-round`（`3C`，僅審第 3 輪修正 diff；若引入第一層硬阻塞仍必 `需修正`）。
      - `審計結論：通過` → 更新 `progress.md`，進入下一里程碑；指令非 0 或無合法結論行 → 停止並回報，不得自行判定通過。
 3. **Self-Succession（自我接班）**：
-   - 觸發門檻（滿足任一）：每完成 **2 個里程碑**、累計派發超過 **6 次子任務**、或單一里程碑超過 **3 輪**修正。
+   - 觸發門檻（滿足任一）：每完成 **3–4 個輕量里程碑**（高耦合／重型里程碑可提前於 2 個交接）、累計派發超過 **8 次子任務**、單一里程碑退回 **≥ 2 輪**、或宿主回報上下文（context）使用率 **> 55%**。
    - 寫入 `handover.md` 並通過 `check-artifacts.sh handover`：
      - **支援自動接班的宿主**：由 Sentinel 關閉舊 Orchestrator，啟動全新 Orchestrator 讀取 `request.md` + `milestones.md` + `handover.md` 續跑。
      - **單一 session 宿主**：停止當前迴圈，向使用者回報 `handover.md` 路徑，請使用者開啟新對話／執行 `/compact` 後帶入 `handover.md` 接手。
 4. **Final Success Audit & Closeout（最終審計與結案，不可免除）**：
    - 全部里程碑完成（含 `skipped-audit`）後，**必須**執行 `invoke-auditor.sh --mode final`（可附 `--review-pack`）逐條核對 `request.md`（遇 `host-subtask` exit 5 時由 Host 開全新獨立唯讀子任務並補跑 `check-artifacts.sh audit`）。
-   - 僅在結尾為 `審計結論：通過` 時取消巡檢、清理暫存 worktree 並回報結案。
+   - 僅在結尾為 `審計結論：通過` 時取消未觸發的防呆計時器或巡檢、清理暫存 worktree 並回報結案。
 
 ---
 
