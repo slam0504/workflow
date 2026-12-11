@@ -1,18 +1,21 @@
-# 交接紀錄：tw-ctx-opt-s1-p1
+# 交接紀錄：tw-ctx-opt-s1-p1（r2 修正後）
 
-- **結論**：p1 實作與完整驗收全數通過（受審 SHA `807e5d85504c88314076a63f983876cd84b91c94`），準備進入 4.4 獨立審查。
+- **結論**：已依 `review-p1-r1.md` 完成 B1/B2/B3 阻塞修正與 S1/S2 文件同步並補齊回歸斷言（最新受審 SHA `6c206f0eb1d7a22e848fbc9ad91178decf3656e2`），進入 4.4 第 2 輪獨立審查。
 - **分支與基準**：
   - 階段分支：`feat/tw-ctx-opt-s1-p1-core`（已推送至 `origin`）
   - 基準 SHA（`origin/feat/tw-ctx-opt-s1` / `tw-ctx-opt-s1-base-v1`）：`a4a1beb9c62a488d22307f713e17adc27f43a0c5`
   - 紅燈 SHA：`7101f1271d19b413d927152ee4ae7e56ad8e0346`
-  - 受審 SHA：`807e5d85504c88314076a63f983876cd84b91c94`
+  - r1 受審 SHA：`807e5d85504c88314076a63f983876cd84b91c94`
+  - **r2 受審 SHA**：`6c206f0eb1d7a22e848fbc9ad91178decf3656e2`
   - Worktree：`/Users/eason/playground/workflow-p1`（工作目錄乾淨）
-- **核心變更檔案**：
-  - 新增：`teamwork-workflow/skill/scripts/slice-milestone.sh`、`teamwork-workflow/skill/scripts/pre-audit.sh`、`docs/acceptance/tw-ctx-opt-s1.tests.md`、`tests/test_tw_ctx_opt_s1_bdd.py`
-  - 修改：`teamwork-workflow/skill/scripts/invoke-auditor.sh`、`teamwork-workflow/skill/scripts/invoke-planner.sh`、`locales/en.sh`、`locales/zh-TW.sh`、`teamwork-workflow/skill/SKILL.md`、`teamwork-workflow/skill/references/roles.md`、`teamwork-workflow/teamwork-spec.md`
+- **r1 審查修正摘要（`807e5d8..6c206f0`）**：
+  - B1（`slice-milestone.sh`）：改用 `line_indent(s)` 與 `pending_blanks` 完整保留所選 AC 的巢狀子條列與空白後縮排續行；`test_TWS1_S01_1_slice_milestone_normal` 增補巢狀回歸斷言。
+  - B2（`pre-audit.sh`）：區分 `ALLOW_MODE`（`list` / `none` / `unset`），當宣告 `- **允許修改檔案**：無` 時阻斷任何追蹤與未追蹤檔變更（exit 2）；`test_TWS1_S02_2` 增補回歸案例。
+  - B3（`pre-audit.sh`）：建檔前拒絕 `--output` 或 `--log-dir` 落入 `--workdir`（exit 1）；先快照 `git status`、執行 `--verify-cmd` 後重採 diff／邊界／紅旗並比對前後 status（不一致記 `[硬阻塞:驗收指令污染工作樹]` exit 2）；`test_TWS1_S02_2` 增補回歸案例。
+  - S1/S2（`SKILL.md`、`roles.md`、`teamwork-spec.md`）：`--prev-audit` 限縮為 `R >= 2` 修正輪次且有前輪報告時帶入；`pre-audit.sh` 範例補上 `--base-ref <milestone-base-sha>` 指引。
 - **驗證與 BDD 證據**：
   - 核准紀錄：`tw-ctx-opt-s1/acceptance-approval-v1.md`（`--verify-chain` 通過）
   - 紅燈證據：`tw-ctx-opt-s1/red-p1.md`（12 個新增案例真實紅燈）
-  - 完整 BDD 驗收：`tw-ctx-opt-s1/acceptance-run-p1.md`（13/13 必驗案例通過，紅燈後測試檔無修改）
-  - 全套驗證：`/bin/bash tests/run-all.sh` 全過（46 `.sh` 語法、17 shell 套件、2 品質門禁、267 + 27 Python unittest、工作樹乾淨；`shellcheck` 本機未安裝，待 CI 驗證）
-- **下一步**：由整合者呼叫 `invoke-reviewer.sh` 執行 p1 r1 獨立唯讀審查。
+  - r2 完整 BDD 驗收：`tw-ctx-opt-s1/acceptance-run-p1-r2.md`（13/13 必驗案例通過；紅燈後僅於 `tests/test_tw_ctx_opt_s1_bdd.py` 增補 156 行回歸強化斷言，無削弱）
+  - 靜態與測試：`shellcheck -S warning`（6 支異動 `.sh`）exit 0、`/bin/bash -n` exit 0、`doc-size-gate.sh --ci` & `check-agent-neutrality.sh --ci` exit 0、`scan-quiet.sh` `test-entries.sh` & `selftest.sh`（PASS=203 FAIL=0）exit 0。
+- **下一步**：由整合者呼叫 `invoke-reviewer.sh` 執行 p1 r2 獨立唯讀審查。
