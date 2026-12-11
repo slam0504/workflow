@@ -889,6 +889,25 @@ if [ "${CMD[0]}" != "$CLI_BIN" ]; then
   exit 4
 fi
 
+MCP_ISO_FN="agent_${AGENT}_mcp_isolation_argv"
+if [ "$(type -t "$MCP_ISO_FN" 2>/dev/null || true)" = "function" ]; then
+  RAW_MCP_ARGV=""
+  if ! RAW_MCP_ARGV=$("$MCP_ISO_FN" "$RAG_ACTIVE" "$AC_ACTIVE" "${WORKFLOW_DISABLE_MCP_ISOLATION:-0}"); then
+    printf 'Error: guardrail violation: %s failed\n' "$MCP_ISO_FN" >&2
+    exit 4
+  fi
+  if [ -n "$RAW_MCP_ARGV" ]; then
+    REST="${RAW_MCP_ARGV}${NL}"
+    while [ -n "$REST" ]; do
+      LINE="${REST%%"${NL}"*}"
+      REST="${REST#*"${NL}"}"
+      if [ -n "$LINE" ]; then
+        CMD+=("$LINE")
+      fi
+    done
+  fi
+fi
+
 RESOLVED_MODEL=""
 if [ -n "$MODEL" ]; then
   RESOLVED_MODEL="$MODEL"

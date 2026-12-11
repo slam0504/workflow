@@ -62,3 +62,12 @@ agent_claude_mcp_config_relpath() {
 agent_claude_mcp_config_format() {
   printf '%s\n' "json"
 }
+
+agent_claude_mcp_isolation_argv() {
+  local rag_active="${1:-0}"
+  local ac_active="${2:-0}"
+  local disable_iso="${3:-0}"
+  if [ "$rag_active" -eq 0 ] && [ "$ac_active" -eq 0 ] && [ "$disable_iso" != "1" ]; then
+    printf '%s\n' "--strict-mcp-config"
+  fi
+}

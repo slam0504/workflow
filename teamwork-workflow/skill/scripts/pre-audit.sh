@@ -13,6 +13,7 @@ MILESTONE=""
 ROUND=""
 OUTPUT=""
 REQUEST=""
+CONSTRAINTS=""
 LOG_DIR=""
 LOG_DIR_EXPLICIT=0
 BASE_REF=""
@@ -32,6 +33,7 @@ usage() {
     '  --round <R>               Audit round number (required)' \
     '  --output <review-pack.md> Output review-pack file path (required)' \
     '  --request <file>          Optional request.md path' \
+    '  --constraints <file>      Optional constraints.md cache filtered by changed paths' \
     '  --log-dir <dir>           Optional log directory (default: <output-dir>/logs)' \
     '  --base-ref <ref>          Optional git base ref for diff (default: HEAD)' \
     '  --verify-cmd <cmd>        Optional verification command to run in workdir' \
@@ -338,6 +340,11 @@ while [ "$#" -gt 0 ]; do
       REQUEST="$2"
       shift 2
       ;;
+    --constraints)
+      require_opt_val "$1" "$#" "${2:-}"
+      CONSTRAINTS="$2"
+      shift 2
+      ;;
     --log-dir)
       require_opt_val "$1" "$#" "${2:-}"
       LOG_DIR="$2"
@@ -416,6 +423,14 @@ if [ -n "$REQUEST" ]; then
   REQUEST=$(abspath "$REQUEST")
 fi
 
+if [ -n "$CONSTRAINTS" ]; then
+  if [ ! -f "$CONSTRAINTS" ] || [ ! -r "$CONSTRAINTS" ]; then
+    printf 'Error: constraints file not found: %s\n' "$CONSTRAINTS" >&2
+    exit 1
+  fi
+  CONSTRAINTS=$(abspath "$CONSTRAINTS")
+fi
+
 OUTPUT=$(abspath "$OUTPUT")
 if [ -d "$OUTPUT" ]; then
   OUTPUT=$(cd -P "$OUTPUT" && pwd)
@@ -471,6 +486,10 @@ ORIG_POST_SNAP_FILE=""
 SYMLINK_ESCAPES_FILE=""
 RED_FLAGS_FILE=""
 HARD_BLOCKS_FILE=""
+CONSTRAINTS_IDX_FILE=""
+CONSTRAINTS_MATCH_NR_FILE=""
+MATCHED_CONSTRAINTS_FILE=""
+TOUCHED_FILES_FILE=""
 RP_TMP=""
 OUT_TMP=""
 
@@ -491,6 +510,10 @@ cleanup() {
     "${SYMLINK_ESCAPES_FILE:-}" \
     "${RED_FLAGS_FILE:-}" \
     "${HARD_BLOCKS_FILE:-}" \
+    "${CONSTRAINTS_IDX_FILE:-}" \
+    "${CONSTRAINTS_MATCH_NR_FILE:-}" \
+    "${MATCHED_CONSTRAINTS_FILE:-}" \
+    "${TOUCHED_FILES_FILE:-}" \
     "${RP_TMP:-}" \
     "${OUT_TMP:-}"
   if [ -n "${TMP_DIR:-}" ] && [ -d "${TMP_DIR:-}" ]; then
@@ -514,6 +537,10 @@ ORIG_POST_SNAP_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-origpost.XXXXXX") || exit
 SYMLINK_ESCAPES_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-symesc.XXXXXX") || exit 1
 RED_FLAGS_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-rf.XXXXXX") || exit 1
 HARD_BLOCKS_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-hb.XXXXXX") || exit 1
+CONSTRAINTS_IDX_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-cidx.XXXXXX") || exit 1
+CONSTRAINTS_MATCH_NR_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-cnr.XXXXXX") || exit 1
+MATCHED_CONSTRAINTS_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-cmatched.XXXXXX") || exit 1
+TOUCHED_FILES_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-touched.XXXXXX") || exit 1
 RP_TMP=$(mktemp "${TMPDIR:-/tmp}/preaudit-rp.XXXXXX") || exit 1
 
 # Extract exact target milestone section
@@ -808,6 +835,81 @@ if [ -s "$DIFF_RAW_FILE" ]; then
   ' "$DIFF_RAW_FILE" >> "$RED_FLAGS_FILE"
 fi
 
+path_matches_one() {
+  local p="$1"
+  local pat="$2"
+  p="${p#./}"
+  pat="${pat#./}"
+  if [ "$p" = "$pat" ]; then
+    return 0
+  fi
+  case "$pat" in
+    */)
+      case "$p" in
+        "${pat}"*) return 0 ;;
+      esac
+      ;;
+    *\**|*\?*|*\[*)
+      # shellcheck disable=SC2254
+      case "$p" in
+        $pat) return 0 ;;
+      esac
+      ;;
+  esac
+  return 1
+}
+
+if [ -n "$CONSTRAINTS" ]; then
+  cat "$CHANGED_FILE" "$UNTRACKED_FILE" | awk 'NF && !seen[$0]++ { print }' > "$TOUCHED_FILES_FILE"
+  awk '{
+    sub(/\r$/, "")
+    raw = $0
+    if (match(raw, /\([[:space:]]*[Pp][Aa][Tt][Hh][Ss][[:space:]]*:[[:space:]]*[^)]*\)/)) {
+      inside = substr(raw, RSTART + 1, RLENGTH - 2)
+      sub(/^[[:space:]]*[Pp][Aa][Tt][Hh][Ss][[:space:]]*:[[:space:]]*/, "", inside)
+      gsub(/`/, "", inside)
+      gsub(/、/, " ", inside)
+      gsub(/[,;]/, " ", inside)
+      n = split(inside, arr, /[[:space:]]+/)
+      for (i = 1; i <= n; i++) {
+        t = arr[i]
+        sub(/^\.\//, "", t)
+        if (t != "") {
+          printf "%d %s\n", NR, t
+        }
+      }
+    }
+  }' "$CONSTRAINTS" > "$CONSTRAINTS_IDX_FILE"
+
+  : > "$CONSTRAINTS_MATCH_NR_FILE"
+  while IFS=' ' read -r nr c_pat || [ -n "$nr" ]; do
+    [ -z "$nr" ] && continue
+    [ -z "$c_pat" ] && continue
+    if [ "$c_pat" = "*" ]; then
+      printf '%s\n' "$nr" >> "$CONSTRAINTS_MATCH_NR_FILE"
+      continue
+    fi
+    if [ -s "$TOUCHED_FILES_FILE" ]; then
+      while IFS= read -r t_path || [ -n "$t_path" ]; do
+        [ -z "$t_path" ] && continue
+        if path_matches_one "$t_path" "$c_pat" || path_matches_one "$c_pat" "$t_path"; then
+          printf '%s\n' "$nr" >> "$CONSTRAINTS_MATCH_NR_FILE"
+          break
+        fi
+      done < "$TOUCHED_FILES_FILE"
+    fi
+  done < "$CONSTRAINTS_IDX_FILE"
+
+  if [ -s "$CONSTRAINTS_MATCH_NR_FILE" ]; then
+    awk '
+      NR == FNR { keep[$1] = 1; next }
+      { sub(/\r$/, ""); if (FNR in keep) print $0 }
+    ' "$CONSTRAINTS_MATCH_NR_FILE" "$CONSTRAINTS" > "$MATCHED_CONSTRAINTS_FILE"
+  else
+    : > "$MATCHED_CONSTRAINTS_FILE"
+  fi
+fi
+
 format_pattern_list() {
   local pf="$1"
   if [ ! -s "$pf" ]; then
@@ -908,6 +1010,15 @@ FORBID_DESC=$(format_pattern_list "$FORBID_FILE")
     cat "$RED_FLAGS_FILE"
   else
     printf -- '- 無紅旗\n'
+  fi
+
+  if [ -n "$CONSTRAINTS" ]; then
+    printf '\n## 命中約束清單\n'
+    if [ -s "$MATCHED_CONSTRAINTS_FILE" ]; then
+      cat "$MATCHED_CONSTRAINTS_FILE"
+    else
+      printf -- '- （無命中約束）\n'
+    fi
   fi
 
   printf '\n<<<審查包結束>>>\n'

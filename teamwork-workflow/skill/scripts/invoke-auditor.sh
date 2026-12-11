@@ -365,6 +365,10 @@ if [ ! -x "$DISPATCH" ]; then
   exit 2
 fi
 
+if [ "$CONFIRM_ROUND" -eq 1 ] && [ -z "$TIER" ] && [ -z "$MODEL" ]; then
+  TIER="fast"
+fi
+
 DISPATCH_ARGS=(--role auditor --workdir "$WORKDIR" --output "$OUTPUT")
 if [ -n "$AGENT" ]; then
   DISPATCH_ARGS+=(--agent "$AGENT")
