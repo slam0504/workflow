@@ -53,6 +53,7 @@ wf_locale_lookup_en() {
     install.rag.cli_fallback) printf '%s' '[INFO] RAG for %s uses CLI mode (no MCP config file written).' ;;
     install.rag.status_header) printf '%s' 'RAG integration:' ;;
     install.ac.status_header) printf '%s' 'agent-context integration:' ;;
+    install.ac.status_index_hint) printf '%s' '  Hint: Index is not clean or could not be verified; run agent-context reconcile or rebuild manually (read-only check).' ;;
     install.ac.empty_flag) printf '%s' 'Error: %s cannot be empty' ;;
     install.ac.invalid_path) printf '%s' 'Error: invalid value for %s: %s' ;;
     install.ac.missing_root) printf '%s' 'Error: --ac-python, --ac-config-dir, and --ac-local-config require --ac-root (or existing ac_root in roles.conf)' ;;
@@ -65,6 +66,7 @@ wf_locale_lookup_en() {
     install.next.rag_cli_index) printf '%s' '  Build an index: python3 %s rebuild --db %s ...' ;;
     install.next.rag_cli_upgrade) printf '%s' '  Upgrade to MCP mode later: %s' ;;
     install.next.rag_mcp_done) printf '%s' '  Registered read-only ai-harness-rag MCP server for: %s' ;;
+    install.next.ac_mcp_done) printf '%s' '  Registered read-only agent-context MCP server for: %s' ;;
     install.next.rag_mcp_restart) printf '%s' '  Restart those agents to load the MCP server.' ;;
 
     uninstall.usage.header) printf '%s' 'Usage: %s [OPTIONS]' ;;

@@ -541,3 +541,131 @@ wf_config_state() {
     "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" "${8:-}" \
     "${9:-}" "${10:-}" "" "" "" ""
 }
+
+wf_ac_doctor_status() {
+  local ac_root="${1:-}"
+  local ac_python="${2:-}"
+  local ac_config_dir="${3:-}"
+  local ac_local_config="${4:-}"
+  local timeout_sec="${WORKFLOW_AC_DOCTOR_TIMEOUT:-5}"
+  local root_norm eff_cfg_dir py_bin
+
+  case "$timeout_sec" in
+    ""|*[!0-9]*) timeout_sec=5 ;;
+    0) timeout_sec=5 ;;
+  esac
+
+  if [ -z "$ac_root" ] || [ -z "$ac_python" ]; then
+    printf 'unknown|missing_config\n'
+    return 0
+  fi
+
+  if ! _wf_ac_path_is_valid "ac_root" "$ac_root" >/dev/null 2>&1 \
+    || ! _wf_ac_path_is_valid "ac_python" "$ac_python" >/dev/null 2>&1 \
+    || ! _wf_ac_path_is_valid "ac_config_dir" "$ac_config_dir" >/dev/null 2>&1 \
+    || ! _wf_ac_path_is_valid "ac_local_config" "$ac_local_config" >/dev/null 2>&1; then
+    printf 'unknown|invalid_path\n'
+    return 0
+  fi
+
+  root_norm=$(_wf_strip_trailing_slash "$ac_root")
+  if [ ! -d "$root_norm" ] || [ ! -f "${root_norm%/}/src/agent_context/__init__.py" ]; then
+    printf 'unknown|runtime_missing\n'
+    return 0
+  fi
+  if [ ! -x "$ac_python" ]; then
+    printf 'unknown|python_not_executable\n'
+    return 0
+  fi
+
+  if [ -n "$ac_config_dir" ]; then
+    eff_cfg_dir=$(_wf_strip_trailing_slash "$ac_config_dir")
+  elif [ "$root_norm" = "/" ]; then
+    eff_cfg_dir="/config"
+  else
+    eff_cfg_dir="${root_norm}/config"
+  fi
+
+  py_bin=$(wf_python_bin 2>/dev/null || true)
+  if [ -z "$py_bin" ]; then
+    printf 'unknown|runner_missing\n'
+    return 0
+  fi
+
+  "$py_bin" -B -I -c '
+import json, os, subprocess, sys
+ac_root, ac_py, cfg_dir, local_cfg, timeout_s = sys.argv[1:6]
+timeout = int(timeout_s)
+root_norm = ac_root.rstrip("/")
+pypath = "/src" if root_norm == "" else f"{root_norm}/src"
+cmd = [ac_py, "-B", "-m", "agent_context.cli", "doctor", "--config-dir", cfg_dir]
+if local_cfg:
+    cmd.extend(["--local-config", local_cfg])
+cmd.append("--json")
+env = os.environ.copy()
+env["PYTHONPATH"] = pypath
+env["PYTHONDONTWRITEBYTECODE"] = "1"
+try:
+    res = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+except subprocess.TimeoutExpired:
+    print(f"timeout|timed out after {timeout}s")
+    raise SystemExit(0)
+except OSError as exc:
+    print(f"unknown|{exc.__class__.__name__}")
+    raise SystemExit(0)
+try:
+    data = json.loads(res.stdout)
+except Exception:
+    print(f"unknown|rc={res.returncode}")
+    raise SystemExit(0)
+def _has_pending_work(pend):
+    if pend is None:
+        return False
+    if not isinstance(pend, dict):
+        return True
+    for k in ("full_sync_work", "incremental_work", "requests", "corrupt"):
+        v = pend.get(k)
+        if v is not None and v != 0:
+            return True
+    return False
+
+def _discovery_needs_reconcile(data):
+    if "discovery" not in data:
+        return False
+    disc = data.get("discovery")
+    if not isinstance(disc, dict):
+        return True
+    if disc.get("complete") is not True:
+        return True
+    for k in ("new", "vanished", "ownership_changed", "ambiguous", "scan_root_errors", "git_errors"):
+        if disc.get(k):
+            return True
+    if disc.get("error") or disc.get("identity_error"):
+        return True
+    return False
+
+def _needs_reconcile(data, db_st):
+    if _discovery_needs_reconcile(data):
+        return True
+    if data.get("suggestions"):
+        return True
+    if _has_pending_work(data.get("pending")):
+        return True
+    if data.get("pending_error") or data.get("index_error"):
+        return True
+    if db_st and db_st != "ok":
+        return True
+    return False
+
+if isinstance(data, dict) and isinstance(data.get("state"), str) and data["state"].strip():
+    st = data["state"].strip().replace("|", "_").replace("\n", " ").replace("\r", " ")
+    db_st = str(data.get("db_state") or "").strip().replace("|", "_").replace("\n", " ").replace("\r", " ")
+    if st == "clean" and _needs_reconcile(data, db_st):
+        print("stale|needs_reconcile")
+    else:
+        print(f"{st}|{db_st}")
+else:
+    print(f"unknown|rc={res.returncode}")
+' "$root_norm" "$ac_python" "$eff_cfg_dir" "$ac_local_config" "$timeout_sec" 2>/dev/null || printf 'unknown|runner_error\n'
+  return 0
+}

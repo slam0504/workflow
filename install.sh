@@ -21,6 +21,7 @@ COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
 INSTALLER_LIB="${REPO_ROOT}/lib/installer-lib.sh"
 I18N_LIB="${REPO_ROOT}/lib/i18n.sh"
 RAG_MCP_LIB="${REPO_ROOT}/lib/rag-mcp-config.sh"
+AC_MCP_LIB="${REPO_ROOT}/lib/ac-mcp-config.sh"
 
 # shellcheck source=lib/workflow-common.sh
 source "$COMMON_LIB"
@@ -31,6 +32,10 @@ source "$I18N_LIB"
 if [ -f "$RAG_MCP_LIB" ]; then
   # shellcheck source=lib/rag-mcp-config.sh
   source "$RAG_MCP_LIB"
+fi
+if [ -f "$AC_MCP_LIB" ]; then
+  # shellcheck source=lib/ac-mcp-config.sh
+  source "$AC_MCP_LIB"
 fi
 
 usage() {
@@ -328,6 +333,7 @@ run_status() {
   local cfg_repo_root cfg_agents cfg_host cfg_planner cfg_auditor cfg_reviewer cfg_skills
   local cfg_rag_root cfg_rag_db harness_state rag_mode mcp_state mcp_rc mcp_cfg_path
   local cfg_ac_root cfg_ac_python cfg_ac_config_dir cfg_ac_local_config
+  local ac_mcp_state ac_mcp_rc ac_mcp_cfg_path ac_doc_raw ac_doc_state ac_doc_detail
   local rest_agents agent rest_skills skill skills_dir src_dir target_path state
 
   if [ ! -f "$cfg_path" ]; then
@@ -434,6 +440,59 @@ run_status() {
     if [ -n "$cfg_ac_local_config" ]; then
       printf '  ac_local_config: %s\n' "$cfg_ac_local_config"
     fi
+
+    rest_agents="${cfg_agents},"
+    while [ -n "$rest_agents" ]; do
+      agent="${rest_agents%%,*}"
+      rest_agents="${rest_agents#*,}"
+      [ -n "$agent" ] || continue
+      if [ "$(type -t wf_ac_mcp_status 2>/dev/null || true)" = "function" ]; then
+        if [ -z "$cfg_ac_python" ]; then
+          printf '  %s: ac-mcp=unconfigured (ac_python unset)\n' "$agent"
+        else
+          ac_mcp_rc=0
+          ac_mcp_state=$(wf_ac_mcp_status "$agent" "$opt_home" "$cfg_ac_root" "$cfg_ac_python" "$cfg_ac_config_dir" "$cfg_ac_local_config" 2>/dev/null) || ac_mcp_rc=$?
+          if [ "$ac_mcp_rc" -eq 0 ] && [ "$ac_mcp_state" = "cli" ]; then
+            printf '  %s: ac-mcp=cli\n' "$agent"
+          else
+            if [ "$ac_mcp_rc" -eq 2 ] || [ "$ac_mcp_rc" -eq 3 ]; then
+              ac_mcp_state="invalid"
+            elif [ "$ac_mcp_rc" -ne 0 ]; then
+              ac_mcp_state="error"
+            fi
+            ac_mcp_cfg_path=$(wf_ac_mcp_config_path "$agent" "$opt_home" 2>/dev/null || true)
+            printf '  %s: ac-mcp=%s (%s)\n' "$agent" "$ac_mcp_state" "${ac_mcp_cfg_path:-<unknown>}"
+          fi
+        fi
+      else
+        printf '  %s: ac-mcp=unavailable\n' "$agent"
+      fi
+    done
+
+    ac_doc_raw=$(wf_ac_doctor_status "$cfg_ac_root" "$cfg_ac_python" "$cfg_ac_config_dir" "$cfg_ac_local_config" 2>/dev/null || printf 'unknown|doctor_error\n')
+    ac_doc_state="${ac_doc_raw%%|*}"
+    ac_doc_detail="${ac_doc_raw#*|}"
+    case "$ac_doc_state" in
+      clean)
+        printf '  index: clean\n'
+        ;;
+      unknown|timeout)
+        printf '  index: %s (%s)\n' "$ac_doc_state" "${ac_doc_detail:-unavailable}"
+        wf_msgln install.ac.status_index_hint
+        ;;
+      "")
+        printf '  index: unknown (empty)\n'
+        wf_msgln install.ac.status_index_hint
+        ;;
+      *)
+        if [ -n "$ac_doc_detail" ] && [ "$ac_doc_detail" != "ok" ]; then
+          printf '  index: %s (%s)\n' "$ac_doc_state" "$ac_doc_detail"
+        else
+          printf '  index: %s\n' "$ac_doc_state"
+        fi
+        wf_msgln install.ac.status_index_hint
+        ;;
+    esac
   fi
   return 0
 }
@@ -999,7 +1058,8 @@ _build_rerun_cmd() {
 }
 
 _print_next_steps() {
-  local suggested_db upgrade_cmd rest_a a rag_m mcp_agents_csv
+  local suggested_db upgrade_cmd rest_a a rag_m mcp_agents_csv ac_mcp_agents_csv ac_fmt ac_rel
+  local printed_restart=0
   wf_msgln install.next.header
   wf_msgln install.next.status
   if [ "$rag_enabled" -eq 1 ]; then
@@ -1027,6 +1087,31 @@ _print_next_steps() {
       done
       if [ -n "$mcp_agents_csv" ]; then
         wf_msgln install.next.rag_mcp_done "$mcp_agents_csv"
+        wf_msgln install.next.rag_mcp_restart
+        printed_restart=1
+      fi
+    fi
+  fi
+  if [ -n "$ac_root" ] && [ -n "$ac_python" ]; then
+    ac_mcp_agents_csv=""
+    rest_a="${agents_csv},"
+    while [ -n "$rest_a" ]; do
+      a="${rest_a%%,*}"
+      rest_a="${rest_a#*,}"
+      [ -n "$a" ] || continue
+      ac_fmt=$(wf_agent_mcp_config_format "$a" 2>/dev/null || true)
+      ac_rel=$(wf_agent_mcp_config_relpath "$a" 2>/dev/null || true)
+      if [ -n "$ac_fmt" ] && [ -n "$ac_rel" ]; then
+        if [ -z "$ac_mcp_agents_csv" ]; then
+          ac_mcp_agents_csv="$a"
+        else
+          ac_mcp_agents_csv="${ac_mcp_agents_csv},${a}"
+        fi
+      fi
+    done
+    if [ -n "$ac_mcp_agents_csv" ]; then
+      wf_msgln install.next.ac_mcp_done "$ac_mcp_agents_csv"
+      if [ "$printed_restart" -eq 0 ]; then
         wf_msgln install.next.rag_mcp_restart
       fi
     fi
@@ -1058,6 +1143,27 @@ _apply_rag_mcp_for_agents() {
       fi
     else
       wf_msgln install.rag.cli_fallback "$a"
+    fi
+  done
+  return 0
+}
+
+_apply_ac_mcp_for_agents() {
+  local dry_run="$1"
+  local rest_a a rc
+  rest_a="${agents_csv},"
+  while [ -n "$rest_a" ]; do
+    a="${rest_a%%,*}"
+    rest_a="${rest_a#*,}"
+    [ -n "$a" ] || continue
+    if [ "$(type -t wf_ac_mcp_apply 2>/dev/null || true)" != "function" ]; then
+      printf 'Error: lib/ac-mcp-config.sh is required for agent-context MCP registration\n' >&2
+      return 2
+    fi
+    rc=0
+    wf_ac_mcp_apply "$a" "$opt_home" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$dry_run" "$opt_backup" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      return "$rc"
     fi
   done
   return 0
@@ -1104,6 +1210,34 @@ if [ "$rag_enabled" -eq 1 ]; then
   fi
 fi
 
+ac_mcp_conflict=0
+ac_mcp_conflict_target=""
+if [ -n "$ac_root" ] && [ -n "$ac_python" ]; then
+  rest_agents="${agents_csv},"
+  while [ -n "$rest_agents" ]; do
+    agent="${rest_agents%%,*}"
+    rest_agents="${rest_agents#*,}"
+    [ -n "$agent" ] || continue
+    if [ "$(type -t wf_ac_mcp_check 2>/dev/null || true)" != "function" ] \
+      || [ "$(type -t wf_ac_mcp_apply 2>/dev/null || true)" != "function" ]; then
+      printf 'Error: lib/ac-mcp-config.sh is required for agent-context MCP registration\n' >&2
+      exit 2
+    fi
+    ac_mcp_rc=0
+    ac_mcp_state=$(wf_ac_mcp_check "$agent" "$opt_home" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config") || ac_mcp_rc=$?
+    if [ "$ac_mcp_rc" -ne 0 ]; then
+      exit "$ac_mcp_rc"
+    fi
+    if [ "$ac_mcp_state" = "conflict" ] && [ "$ac_mcp_conflict" -eq 0 ]; then
+      ac_mcp_conflict=1
+      ac_mcp_conflict_target=$(wf_ac_mcp_config_path "$agent" "$opt_home" 2>/dev/null || true)
+      if [ -z "$ac_mcp_conflict_target" ]; then
+        ac_mcp_conflict_target="$agent"
+      fi
+    fi
+  done
+fi
+
 has_conflict=0
 idx=0
 while [ "$idx" -lt "$plan_count" ]; do
@@ -1147,6 +1281,11 @@ if [ "$has_conflict" -eq 1 ]; then
   exit 1
 fi
 
+if [ "$ac_mcp_conflict" -eq 1 ] && [ "$opt_backup" -ne 1 ]; then
+  printf 'Error: conflict: existing %s entry in %s differs from expected configuration\n' "$WF_AC_MCP_SERVER_NAME" "$ac_mcp_conflict_target" >&2
+  exit 4
+fi
+
 if [ "$opt_dry_run" -eq 1 ]; then
   if [ "$need_rag_clone" -eq 1 ]; then
     wf_msgln install.rag.clone_dry_run "$rag_repo_url" "$rag_harness_root"
@@ -1173,6 +1312,9 @@ if [ "$opt_dry_run" -eq 1 ]; then
 
   if [ "$rag_enabled" -eq 1 ]; then
     _apply_rag_mcp_for_agents 1 || exit $?
+  fi
+  if [ -n "$ac_root" ] && [ -n "$ac_python" ]; then
+    _apply_ac_mcp_for_agents 1 || exit $?
   fi
   exit 0
 fi
@@ -1216,6 +1358,9 @@ fi
 
 if [ "$rag_enabled" -eq 1 ]; then
   _apply_rag_mcp_for_agents 0 || exit $?
+fi
+if [ -n "$ac_root" ] && [ -n "$ac_python" ]; then
+  _apply_ac_mcp_for_agents 0 || exit $?
 fi
 _print_next_steps
 exit 0

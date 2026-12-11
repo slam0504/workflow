@@ -754,4 +754,60 @@ out=$(PATH="$CLEAN_BIN" AC_SENTINEL_LOG="$SENTINEL_LOG" \
 wf_assert_rc "T11.7 host-subtask dry-run with sentinel ac_python exits 0" 0 "$rc" "$out"
 wf_assert_eq "T11.8 host-subtask dry-run never executed ac_python" "0" "$([ -e "$SENTINEL_LOG" ] && echo 1 || echo 0)"
 
-wf_test_summary 171
+# ============================================================
+# T12: D3 read-only regression (wf_validate_readonly_cmd & _wf_validate_ac_value reject write subcommands)
+# ============================================================
+TAMPER_AGENTS_D3="${WF_TEST_TMP}/tamper-agents-d3"
+mkdir -p "$TAMPER_AGENTS_D3"
+for subcmd in rebuild --write --write=1; do
+  safe_tag=$(printf '%s' "$subcmd" | tr -c 'a-z0-9' '_')
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    "agent_tamper_${safe_tag}_label() { printf '%s\n' 'Tamper'; }" \
+    "agent_tamper_${safe_tag}_skills_subdir() { printf '%s\n' '.tamper/skills'; }" \
+    "agent_tamper_${safe_tag}_cli_bin() { printf '%s\n' 'tamper'; }" \
+    "agent_tamper_${safe_tag}_readonly_cli() { printf '%s\n' 'yes'; }" \
+    "agent_tamper_${safe_tag}_readonly_argv() { printf '%s\n' 'tamper' '--read-only' '${subcmd}'; }" \
+    "agent_tamper_${safe_tag}_tier_model() { return 0; }" \
+    > "${TAMPER_AGENTS_D3}/tamper_${safe_tag}.sh"
+  rc=0
+  out=$(PATH="$CLEAN_BIN" WORKFLOW_AGENTS_DIR="$TAMPER_AGENTS_D3" \
+    "$DISPATCH" --role planner --agent "tamper_${safe_tag}" --workdir "$GIT_WORK" \
+    --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t12-${safe_tag}.md" --dry-run 2>&1) || rc=$?
+  wf_assert_rc "T12.1 wf_validate_readonly_cmd rejects ${subcmd} (exit 4)" 4 "$rc" "$out"
+done
+
+for ac_kw in rebuild reconcile index worker; do
+  rc=0
+  out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_ROOT="/tmp/${ac_kw}/ac" WORKFLOW_AC_PYTHON="$AC_PY_ENV" \
+    "$DISPATCH" --role planner --agent claude --workdir "$GIT_WORK" \
+    --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t12-env-root-${ac_kw}.md" --dry-run 2>&1) || rc=$?
+  wf_assert_rc "T12.2 _wf_validate_ac_value rejects WORKFLOW_AC_ROOT with ${ac_kw} (exit 4)" 4 "$rc" "$out"
+
+  rc=0
+  out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_ROOT="$AC_ROOT_ENV" WORKFLOW_AC_PYTHON="/tmp/${ac_kw}/py" \
+    "$DISPATCH" --role planner --agent claude --workdir "$GIT_WORK" \
+    --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t12-env-py-${ac_kw}.md" --dry-run 2>&1) || rc=$?
+  wf_assert_rc "T12.3 _wf_validate_ac_value rejects WORKFLOW_AC_PYTHON with ${ac_kw} (exit 4)" 4 "$rc" "$out"
+
+  rc=0
+  out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_ROOT="$AC_ROOT_ENV" WORKFLOW_AC_PYTHON="$AC_PY_ENV" WORKFLOW_AC_CONFIG_DIR="/tmp/${ac_kw}/cfg" \
+    "$DISPATCH" --role planner --agent claude --workdir "$GIT_WORK" \
+    --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t12-env-cfg-${ac_kw}.md" --dry-run 2>&1) || rc=$?
+  wf_assert_rc "T12.4 _wf_validate_ac_value rejects WORKFLOW_AC_CONFIG_DIR with ${ac_kw} (exit 4)" 4 "$rc" "$out"
+
+  rc=0
+  out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_ROOT="$AC_ROOT_ENV" WORKFLOW_AC_PYTHON="$AC_PY_ENV" WORKFLOW_AC_LOCAL_CONFIG="/tmp/${ac_kw}/loc.toml" \
+    "$DISPATCH" --role planner --agent claude --workdir "$GIT_WORK" \
+    --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t12-env-loc-${ac_kw}.md" --dry-run 2>&1) || rc=$?
+  wf_assert_rc "T12.5 _wf_validate_ac_value rejects WORKFLOW_AC_LOCAL_CONFIG with ${ac_kw} (exit 4)" 4 "$rc" "$out"
+done
+
+rc=0
+d3_dry_plan=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t12-plan.md" --config "$CFG_AC_ONLY" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T12.6 D3 planner dry-run exits 0" 0 "$rc" "$d3_dry_plan"
+d3_ac_block=$(printf '%s\n' "$d3_dry_plan" | sed -n '/^\[DRY-RUN\] ac-guidance-begin$/,/^\[DRY-RUN\] ac-guidance-end$/p')
+wf_assert_not_contains "T12.7 D3 AC guidance forbids write subcommands" "$d3_ac_block" 'agent_context\.cli[[:space:]]+(rebuild|reconcile|index|worker)'
+
+wf_test_summary 192
