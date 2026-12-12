@@ -7,7 +7,7 @@
 ## 功能
 
 - [x] 執行 Git 分支與 worktree 平行開發工作流（`git-branch-workflow` v0.9.2，含獨立唯讀審查與 `workflow-records` 紀錄分支）
-- [x] 編排跨 Agent 自主協作開發流程（`teamwork-workflow` v0.2，含中立角色與相對模型等級）
+- [x] 編排跨 Agent 自主協作開發流程（`teamwork-workflow` v0.2，含前置唯讀平行探勘 `invoke-swarm.sh`、中立角色與相對模型等級）
 - [x] 建立 BDD 規格指紋核准與自動化驗收追溯鏈（`bdd-acceptance` v5，含 `ac_trace.py` 與 `junit_runner.py`）
 - [x] 透過互動與非互動安裝器建立 symlink 並管理本機 `roles.conf`（`install.sh`、`uninstall.sh`）
 - [x] 強制唯讀與 1-Agent 防自我審查隔離執行（`lib/wf-dispatch.sh`，禁止續接或可寫旗標）
@@ -52,7 +52,7 @@ cd workflow
 /bin/bash tests/run-all.sh
 ```
 
-指令會依序執行全部 `.sh` 腳本的 `bash -n` 語法檢查、ShellCheck（若已安裝）、透過 `tests/scan-quiet.sh` 執行的 11 項 Bash 3.2 測試套件、兩項核心品質門禁（`doc-size-gate.sh` 與 `check-agent-neutrality.sh`），以及 `bdd-acceptance/tools/tests` 與 `tests/test_cli_i18n_bdd.py` Python 單元測試。
+指令會依序執行全部 `.sh` 腳本的 `bash -n` 語法檢查、ShellCheck（若已安裝）、透過 `tests/scan-quiet.sh` 執行的 20 項 Bash 3.2 測試套件、兩項核心品質門禁（`doc-size-gate.sh` 與 `check-agent-neutrality.sh`），以及 `bdd-acceptance/tools/tests` 與 `tests/test_*_bdd.py` Python 單元測試。
 
 ## 使用方式
 
@@ -89,7 +89,7 @@ cd workflow
 
 ### CLI 多語系（i18n）
 
-主要 CLI `--help`／用法說明（`install.sh`、`uninstall.sh`、`lib/wf-dispatch.sh`、`invoke-reviewer.sh`、`invoke-planner.sh`、`invoke-auditor.sh`、`check-agent-neutrality.sh`、`doc-size-gate.sh`）與 `install.sh` 互動導引皆支援依環境自動切換語言，同時保留 `[DRY-RUN]`、`ok`、`missing`、`with --yes` 等既有機器解析欄位。
+主要 CLI `--help`／用法說明（`install.sh`、`uninstall.sh`、`lib/wf-dispatch.sh`、`invoke-reviewer.sh`、`invoke-swarm.sh`、`invoke-planner.sh`、`invoke-auditor.sh`、`check-agent-neutrality.sh`、`doc-size-gate.sh`）與 `install.sh` 互動導引皆支援依環境自動切換語言，同時保留 `[DRY-RUN]`、`ok`、`missing`、`with --yes` 等既有機器解析欄位。
 
 - **語言偵測優先序**：`WORKFLOW_LANG` > `LC_ALL` > `LC_MESSAGES` > `LANG` > 預設 `en`（`C`／`POSIX` 或無法辨識／不安全字串一律安全回退 `en`）。
 - **內建語系**：`zh-TW`（自動對應 `zh_TW`、`zh_HK`、`zh_MO`、`zh-Hant`、`zh` 等變體）與 `en`（fallback）。
@@ -153,7 +153,7 @@ cd workflow
 | 工作流／模組 | 版本／狀態 | 核心用途 | 入口文件 |
 |---|---|---|---|
 | `git-branch-workflow` | v0.9.2 | 由 `host` 負責 git 寫入、獨立 worktree 平行實作、`invoke-reviewer.sh` 唯讀送審與 `workflow-records` 紀錄分支 | [git-branch-workflow/git-branch-workflow-draft.md](git-branch-workflow/git-branch-workflow-draft.md) |
-| `teamwork-workflow` | v0.2 | `host` 總控編排、`invoke-planner.sh` 唯讀規劃與 `invoke-auditor.sh` 獨立審計（依相對模型等級調度） | [teamwork-workflow/README.md](teamwork-workflow/README.md) |
+| `teamwork-workflow` | v0.2 | `host` 總控編排、`invoke-swarm.sh` 前置唯讀平行探勘、`invoke-planner.sh` 唯讀規劃與 `invoke-auditor.sh` 獨立審計（依相對模型等級調度） | [teamwork-workflow/README.md](teamwork-workflow/README.md) |
 | `bdd-acceptance` | v5 | 規格模板、案例指紋核准鏈與 `ac_trace.py`／`junit_runner.py` 自動化驗收（267 項 unittest、133 案例自我驗收） | [bdd-acceptance/skill/SKILL.md](bdd-acceptance/skill/SKILL.md) |
 | `workflow-qa` | 已啟用 | 跨工作流核心規範檔大小上限門禁（`doc-size-gate.sh`）與 Agent 中立性檢查（`check-agent-neutrality.sh`） | [workflow-qa/README.md](workflow-qa/README.md) |
 
