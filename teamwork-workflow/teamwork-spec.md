@@ -52,7 +52,10 @@
 2. **需求訪談（Sentinel）**：向使用者提問釐清目標、非目標、邊界條件與**可執行的驗收標準**（聚焦 *What* 而非 *How*）。
 3. **產出 `request.md`** 並取得使用者確認。
 4. **盤點現況（Explorer, `fast`）**：既有專案產出 `context-map.md`；全新專案可略過。
-5. **技術規劃（Planner）**：執行 `invoke-planner.sh`（依 `roles.conf` 解析 `role.planner`）產出 `milestones.md`（自動跑 `check-artifacts.sh milestones`；高風險操作獨立成里程碑；半號插隊如 `M2.5` 必先補齊子任務條目）。遇 `host-subtask`（exit 5）時，由 Host 開全新獨立唯讀子任務產出並補跑 `check-artifacts.sh milestones`。
+4b. **前置平行探勘（Swarm Research，可選；發散調研 → 收斂規劃）**：
+   - 當任務需跨多模組同時查證客觀現況與比較可行技術選項時，透過 `invoke-swarm.sh` 讀取純文字（1–3 欄）或 JSON（陣列或 `{"tasks":[...]}`）任務清單，在受控並行上限（`--max-parallel`，預設 `3`）與嚴格唯讀模式下派發子任務（預設 `--tier fast`，支援 `--tier lite` 覆寫），產出獨立 `task-<id>.md` 並彙整為 `research-synthesis.md`（經 `check-artifacts.sh research-synthesis` 驗證）。
+   - **絕對唯讀與防自我審查邊界**：入口層與 `lib/wf-dispatch.sh` 統一封鎖可寫／續接旗標（exit 4）；遇 `readonly_cli=unverified`（exit 5）時保留各子任務獨立唯一 prompt 並由 Host 開全新唯讀子任務產出子報告，再以 `--synthesize-only` 彙整。產出僅提供客觀事實與方案選項，最終架構決策與里程碑切分仍須交由獨立 Planner 透過 `invoke-planner.sh --research <research-synthesis.md>` 裁定。
+5. **技術規劃（Planner）**：執行 `invoke-planner.sh`（依 `roles.conf` 解析 `role.planner`；若有前置調研彙整報告則附加 `--research <run-dir>/research-synthesis.md`）產出 `milestones.md`（自動跑 `check-artifacts.sh milestones`；高風險操作獨立成里程碑；半號插隊如 `M2.5` 必先補齊子任務條目）。遇 `host-subtask`（exit 5）時，由 Host 開全新獨立唯讀子任務產出並補跑 `check-artifacts.sh milestones`。
    - **Planner 失敗仍必停止上報**，禁止自行替代或繞過規劃。
 6. **規劃預審與核准（含「不審直接交」例外）**：
    - 依 `review-pack.md`（結尾含哨兵 `<<<審查包結束>>>`）檢視規劃風險，規劃預審僅於同時滿足「重大三條件」（常走的路或高風險／照做必壞或跳過使用者決定／錯了不報錯且後續關卡抓不到）時阻塞退回。

@@ -32,6 +32,7 @@ source "$I18N_LIB"
 WORKDIR=""
 REQUEST=""
 CONTEXT=""
+RESEARCH=""
 OUTPUT=""
 MODEL=""
 AGENT=""
@@ -52,6 +53,7 @@ usage() {
   wf_msgln planner.usage.opt_request
   wf_msgln planner.usage.opt_output
   wf_msgln planner.usage.opt_context
+  wf_msgln planner.usage.opt_research
   wf_msgln planner.usage.opt_inline_budget
   wf_msgln planner.usage.opt_model
   wf_msgln planner.usage.opt_agent
@@ -88,6 +90,11 @@ while [ "$#" -gt 0 ]; do
     --context)
       require_opt_val "$1" "$#" "${2:-}"
       CONTEXT="$2"
+      shift 2
+      ;;
+    --research)
+      require_opt_val "$1" "$#" "${2:-}"
+      RESEARCH="$2"
       shift 2
       ;;
     --inline-budget)
@@ -156,6 +163,9 @@ REQUEST=$(wf_norm_path "$REQUEST")
 if [ -n "$CONTEXT" ]; then
   CONTEXT=$(wf_norm_path "$CONTEXT")
 fi
+if [ -n "$RESEARCH" ]; then
+  RESEARCH=$(wf_norm_path "$RESEARCH")
+fi
 OUTPUT=$(wf_norm_path "$OUTPUT")
 if [ -n "$CONFIG" ]; then
   CONFIG=$(wf_norm_path "$CONFIG")
@@ -177,6 +187,10 @@ if [ ! -f "$REQUEST" ]; then
 fi
 if [ -n "$CONTEXT" ] && [ ! -f "$CONTEXT" ]; then
   printf 'Error: context file not found: %s\n' "$CONTEXT" >&2
+  exit 1
+fi
+if [ -n "$RESEARCH" ] && [ ! -f "$RESEARCH" ]; then
+  printf 'Error: research synthesis file not found: %s\n' "$RESEARCH" >&2
   exit 1
 fi
 case "$INLINE_BUDGET" in
@@ -272,6 +286,9 @@ REQUEST=$(abspath "$REQUEST")
 if [ -n "$CONTEXT" ]; then
   CONTEXT=$(abspath "$CONTEXT")
 fi
+if [ -n "$RESEARCH" ]; then
+  RESEARCH=$(abspath "$RESEARCH")
+fi
 OUTPUT=$(abspath "$OUTPUT")
 
 if [ ! -x "$DISPATCH" ]; then
@@ -310,6 +327,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
   if [ -n "$CONTEXT" ]; then
     printf '[DRY-RUN] context: %s\n' "$CONTEXT"
   fi
+  if [ -n "$RESEARCH" ]; then
+    printf '[DRY-RUN] research: %s\n' "$RESEARCH"
+  fi
   printf '[DRY-RUN] inline-budget: %s\n' "$INLINE_BUDGET"
   printf '[DRY-RUN] output:  %s\n' "$OUTPUT"
   printf '%s\n' "$dispatch_out"
@@ -345,17 +365,25 @@ append_inline_if_fits() {
 
 write_planner_prompt() {
   local prompt_file="$1"
-  local req_p ctx_p req_lines ctx_lines ctx_line
+  local req_p ctx_p res_p req_lines ctx_lines res_lines ctx_line res_line
   req_p=$(abspath_phys "$REQUEST")
   ctx_p=""
+  res_p=""
   req_lines=$(count_lines "$REQUEST")
   ctx_lines=0
+  res_lines=0
   if [ -n "$CONTEXT" ]; then
     ctx_p=$(abspath_phys "$CONTEXT")
     ctx_lines=$(count_lines "$CONTEXT")
     ctx_line="- 專案現況盤點：${ctx_p} (${ctx_lines} 行)"
   else
     ctx_line="- 專案現況盤點：（無，請直接唯讀檢視目標目錄）"
+  fi
+  res_line=""
+  if [ -n "$RESEARCH" ]; then
+    res_p=$(abspath_phys "$RESEARCH")
+    res_lines=$(count_lines "$RESEARCH")
+    res_line="- 前置調研彙整報告（僅供客觀事實與方案選項參考，最終架構決策與里程碑定案請由 Planner 獨立裁定）：${res_p} (${res_lines} 行)"
   fi
   INLINE_USED=0
   {
@@ -364,7 +392,11 @@ write_planner_prompt() {
       "請閱讀以下檔案，並在目標工作目錄（${WORKDIR}）內唯讀查閱必要程式碼後，產出完整、可執行的里程碑規劃書（純 Markdown，不要加上多餘寒暄；檔案路徑皆附總行數，未內嵌者請依路徑分段讀完全文）：" \
       "" \
       "- 需求規格：${req_p} (${req_lines} 行)" \
-      "${ctx_line}" \
+      "${ctx_line}"
+    if [ -n "$res_line" ]; then
+      printf '%s\n' "${res_line}"
+    fi
+    printf '%s\n' \
       "" \
       "輸出必須嚴格包含以下固定章節標題（不可省略）：" \
       "## 規劃總覽" \
@@ -391,6 +423,9 @@ write_planner_prompt() {
     append_inline_if_fits "REQUEST" "$req_p" "$req_lines"
     if [ -n "$CONTEXT" ]; then
       append_inline_if_fits "CONTEXT" "$ctx_p" "$ctx_lines"
+    fi
+    if [ -n "$RESEARCH" ]; then
+      append_inline_if_fits "RESEARCH_SYNTHESIS" "$res_p" "$res_lines"
     fi
   } > "$prompt_file"
 }

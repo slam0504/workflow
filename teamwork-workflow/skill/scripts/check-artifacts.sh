@@ -5,7 +5,7 @@ set -euo pipefail
 export LC_ALL=C
 
 if [[ $# -ne 2 ]]; then
-  echo "Usage: $0 <request|milestones|handover|audit|review-pack|skip> <file-path>" >&2
+  echo "Usage: $0 <request|milestones|handover|audit|review-pack|skip|research-synthesis> <file-path>" >&2
   exit 1
 fi
 
@@ -562,6 +562,16 @@ case "$KIND" in
     ;;
   skip)
     check_skip_detail
+    ;;
+  research-synthesis)
+    require_heading "## 調研範圍與子任務清單"
+    require_heading "## 客觀事實與程式碼證據"
+    require_heading "## 技術方案比較與取捨"
+    require_heading "## 未決風險與待 Planner 裁定事項"
+    require_nonempty_section "## 調研範圍與子任務清單"
+    require_nonempty_section "## 客觀事實與程式碼證據"
+    require_nonempty_section "## 技術方案比較與取捨"
+    require_nonempty_section "## 未決風險與待 Planner 裁定事項"
     ;;
   *)
     echo "Error: unknown artifact kind: $KIND" >&2
