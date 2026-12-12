@@ -125,6 +125,7 @@ wf_locale_lookup_en() {
     planner.usage.opt_request) printf '%s' '  --request <request.md>              Request specification file (required)' ;;
     planner.usage.opt_output) printf '%s' '  --output <milestones.md>            Output milestones file (required)' ;;
     planner.usage.opt_context) printf '%s' '  --context <context-map.md>          Optional codebase context map file' ;;
+    planner.usage.opt_research) printf '%s' '  --research <research-synthesis.md> Optional pre-planning research synthesis file' ;;
     planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             Max inline prompt budget in bytes (default: 8192, 0 disables)' ;;
     planner.usage.opt_model) printf '%s' '  --model <model>                     Explicit model override' ;;
     planner.usage.opt_agent) printf '%s' '  --agent <id>                        Override configured planner agent ID' ;;
@@ -181,6 +182,25 @@ wf_locale_lookup_en() {
     doc_gate.usage.opt_repo) printf '%s' '  --repo <dir>      Target git repository directory (default: current repo).' ;;
     doc_gate.usage.opt_config) printf '%s' '  --config <path>   Relative path to limits config (default: workflow-qa/doc-size-limits.conf).' ;;
     doc_gate.usage.opt_help) printf '%s' '  -h, --help        Show this help message.' ;;
+
+    swarm.usage.header) printf '%s' 'Usage: invoke-swarm.sh [OPTIONS]' ;;
+    swarm.usage.desc) printf '%s' 'Dispatch read-only research subtasks in bounded parallel and optionally synthesize research-synthesis.md.' ;;
+    swarm.usage.options_title) printf '%s' 'Options:' ;;
+    swarm.usage.opt_workdir) printf '%s' '  --workdir <dir>                   Target working directory (required)' ;;
+    swarm.usage.opt_tasks) printf '%s' '  --tasks <file>                    Task list file (plain text or JSON, required)' ;;
+    swarm.usage.opt_output_dir) printf '%s' '  --output-dir <dir>                Directory for task-<id>.md subreports (required)' ;;
+    swarm.usage.opt_output) printf '%s' '  --output <file>                   Synthesized research-synthesis.md output (required with --synthesize-only)' ;;
+    swarm.usage.opt_max_parallel) printf '%s' '  --max-parallel <N>                Max concurrent subtasks (positive integer, default: 3)' ;;
+    swarm.usage.opt_tier) printf '%s' '  --tier <high|default|fast|lite>   Relative reasoning tier (default: fast)' ;;
+    swarm.usage.opt_role) printf '%s' '  --role <planner|auditor|reviewer> Readonly dispatcher role (default: planner)' ;;
+    swarm.usage.opt_agent) printf '%s' '  --agent <id>                      Override configured agent ID' ;;
+    swarm.usage.opt_model) printf '%s' '  --model <m>                       Explicit model override' ;;
+    swarm.usage.opt_config) printf '%s' '  --config <path>                   Override roles.conf path' ;;
+    swarm.usage.opt_rag_db) printf '%s' '  --rag-db <path>                   Override RAG SQLite database path' ;;
+    swarm.usage.opt_rag_harness_root) printf '%s' '  --rag-harness-root <dir>          Override ai-harness root directory' ;;
+    swarm.usage.opt_synthesize_only) printf '%s' '  --synthesize-only                 Skip dispatch; synthesize existing task-<id>.md reports into --output' ;;
+    swarm.usage.opt_dry_run) printf '%s' '  --dry-run                         Preview parsed tasks and dispatch commands without creating files' ;;
+    swarm.usage.opt_help) printf '%s' '  -h, --help                        Show this help message' ;;
 
     *) return 1 ;;
   esac

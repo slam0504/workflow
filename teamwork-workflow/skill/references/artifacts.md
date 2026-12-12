@@ -160,3 +160,25 @@ Plan-Audit-Status: reviewed
 ## 9. `constraints.md`（單點約束快取）
 
 可用 `scripts/scaffold-artifact.sh --type constraints --topic <slug> --output <run-dir>/constraints.md` 生成骨架，格式與 `--constraints` 按路徑過濾規則見 [memory-rag.md](./memory-rag.md)。
+
+---
+
+## 10. `research-synthesis.md`（前置平行探勘彙整報告）
+
+由 `scripts/invoke-swarm.sh` 依純文字（`<id> | <goal> | <scope>`、`<goal> | <scope>` 或 `<goal>`，`#` 為註解）或 JSON（陣列或 `{"tasks":[...]}`）任務清單受控並行派發唯讀探勘，寫入各 `task-<id>.md` 後彙整產出（`exit 5` 降級補齊子報告後可用 `--synthesize-only` 彙整）。執行 `check-artifacts.sh research-synthesis` 驗證以下 4 個非空章節，並以 `invoke-planner.sh --research <run-dir>/research-synthesis.md` 交由獨立 Planner 裁定：
+
+```markdown
+# Research Synthesis
+
+## 調研範圍與子任務清單
+- `<id>`：<goal>（範圍：`<scope>`，子報告：`task-<id>.md`）
+
+## 客觀事實與程式碼證據
+- ...
+
+## 技術方案比較與取捨
+- ...
+
+## 未決風險與待 Planner 裁定事項
+- ...
+```

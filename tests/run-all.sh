@@ -82,6 +82,7 @@ suites=(
   "tests/test-ac-installer.sh"
   "tests/test-ac-dispatch.sh"
   "teamwork-workflow/tests/test-entries.sh"
+  "teamwork-workflow/tests/test-swarm.sh"
   "teamwork-workflow/tests/selftest.sh"
   "git-branch-workflow/sim-v0.6.sh"
   "workflow-qa/tests/test-agent-neutrality.sh"

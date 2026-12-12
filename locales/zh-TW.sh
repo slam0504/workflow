@@ -125,6 +125,7 @@ wf_locale_lookup_zh_TW() {
     planner.usage.opt_request) printf '%s' '  --request <request.md>              需求規格檔案（必填）' ;;
     planner.usage.opt_output) printf '%s' '  --output <milestones.md>            里程碑輸出檔案（必填）' ;;
     planner.usage.opt_context) printf '%s' '  --context <context-map.md>          可選，程式碼庫現況盤點檔案' ;;
+    planner.usage.opt_research) printf '%s' '  --research <research-synthesis.md> 可選，前置平行調研彙整報告檔案' ;;
     planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             安全內嵌檔案的位元組預算上限（預設：8192，0 表示不內嵌）' ;;
     planner.usage.opt_model) printf '%s' '  --model <model>                     明確指定模型名稱' ;;
     planner.usage.opt_agent) printf '%s' '  --agent <id>                        覆寫設定的 planner Agent ID' ;;
@@ -181,6 +182,25 @@ wf_locale_lookup_zh_TW() {
     doc_gate.usage.opt_repo) printf '%s' '  --repo <dir>      指定目標 git 儲存庫目錄（預設：目前 repo）。' ;;
     doc_gate.usage.opt_config) printf '%s' '  --config <path>   大小上限設定檔的相對路徑（預設：workflow-qa/doc-size-limits.conf）。' ;;
     doc_gate.usage.opt_help) printf '%s' '  -h, --help        顯示此說明訊息。' ;;
+
+    swarm.usage.header) printf '%s' '用法：invoke-swarm.sh [選項]' ;;
+    swarm.usage.desc) printf '%s' '以嚴格唯讀受控並行模式派發前置探勘子任務，並可選彙整為 research-synthesis.md。' ;;
+    swarm.usage.options_title) printf '%s' '選項：' ;;
+    swarm.usage.opt_workdir) printf '%s' '  --workdir <dir>                   目標工作目錄（必填）' ;;
+    swarm.usage.opt_tasks) printf '%s' '  --tasks <file>                    任務清單檔案（純文字或 JSON，必填）' ;;
+    swarm.usage.opt_output_dir) printf '%s' '  --output-dir <dir>                各子任務報告 task-<id>.md 輸出目錄（必填）' ;;
+    swarm.usage.opt_output) printf '%s' '  --output <file>                   彙整報告 research-synthesis.md 輸出路徑（--synthesize-only 模式下必填）' ;;
+    swarm.usage.opt_max_parallel) printf '%s' '  --max-parallel <N>                最大同時並行子任務數（正整數，預設：3）' ;;
+    swarm.usage.opt_tier) printf '%s' '  --tier <high|default|fast|lite>   相對模型等級（預設：fast）' ;;
+    swarm.usage.opt_role) printf '%s' '  --role <planner|auditor|reviewer> 唯讀調度角色（預設：planner）' ;;
+    swarm.usage.opt_agent) printf '%s' '  --agent <id>                      覆寫設定的 Agent ID' ;;
+    swarm.usage.opt_model) printf '%s' '  --model <m>                       明確指定模型名稱' ;;
+    swarm.usage.opt_config) printf '%s' '  --config <path>                   覆寫 roles.conf 路徑' ;;
+    swarm.usage.opt_rag_db) printf '%s' '  --rag-db <path>                   覆寫 RAG SQLite 資料庫路徑' ;;
+    swarm.usage.opt_rag_harness_root) printf '%s' '  --rag-harness-root <dir>          覆寫 ai-harness 根目錄路徑' ;;
+    swarm.usage.opt_synthesize_only) printf '%s' '  --synthesize-only                 跳過派發，直接彙整既有 task-<id>.md 報告為 --output' ;;
+    swarm.usage.opt_dry_run) printf '%s' '  --dry-run                         僅預覽解析任務與調度指令，不建立任何檔案或目錄' ;;
+    swarm.usage.opt_help) printf '%s' '  -h, --help                        顯示此說明訊息' ;;
 
     *) return 1 ;;
   esac

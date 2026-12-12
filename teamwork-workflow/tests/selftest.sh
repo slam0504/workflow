@@ -48,6 +48,7 @@ for rel in \
   "./references/artifacts.md" \
   "./references/audit-checklist.md" \
   "./scripts/init-run.sh" \
+  "./scripts/invoke-swarm.sh" \
   "./scripts/invoke-claude-planner.sh" \
   "./scripts/invoke-codex-auditor.sh" \
   "./scripts/check-artifacts.sh" \
@@ -1152,6 +1153,54 @@ assert_ok "artifacts.md context-map template includes ## 本機記憶脈絡" \
   grep -Fxq '## 本機記憶脈絡' "$SKILL_DIR/references/artifacts.md"
 assert_ok "artifacts.md documents WORKFLOW_AC_ROOT and [ac:SRC_ID/REL_PATH]" \
   grep -Eq 'WORKFLOW_AC_ROOT.*\[ac:SRC_ID/REL_PATH\]' "$SKILL_DIR/references/artifacts.md"
+
+# 12. research-synthesis validation
+cat > "$RUN_DIR/research-synthesis-ok.md" <<'EOF'
+# Research Synthesis
+
+## 調研範圍與子任務清單
+- t1: inspect core
+
+## 客觀事實與程式碼證據
+- src/core.sh:10 verified
+
+## 技術方案比較與取捨
+- Option A vs B
+
+## 未決風險與待 Planner 裁定事項
+- Confirm interface boundary
+EOF
+assert_ok "valid research-synthesis.md passes" bash "$SCRIPTS_DIR/check-artifacts.sh" research-synthesis "$RUN_DIR/research-synthesis-ok.md"
+
+cat > "$RUN_DIR/research-synthesis-missing.md" <<'EOF'
+# Research Synthesis
+
+## 調研範圍與子任務清單
+- t1
+
+## 客觀事實與程式碼證據
+- fact
+
+## 技術方案比較與取捨
+- opt
+EOF
+assert_fail "research-synthesis.md missing section fails" bash "$SCRIPTS_DIR/check-artifacts.sh" research-synthesis "$RUN_DIR/research-synthesis-missing.md"
+
+cat > "$RUN_DIR/research-synthesis-empty.md" <<'EOF'
+# Research Synthesis
+
+## 調研範圍與子任務清單
+- t1
+
+## 客觀事實與程式碼證據
+
+## 技術方案比較與取捨
+- opt
+
+## 未決風險與待 Planner 裁定事項
+- risk
+EOF
+assert_fail "research-synthesis.md empty section fails" bash "$SCRIPTS_DIR/check-artifacts.sh" research-synthesis "$RUN_DIR/research-synthesis-empty.md"
 
 echo "========================================"
 echo "Selftest summary: PASS=$PASS FAIL=$FAIL"

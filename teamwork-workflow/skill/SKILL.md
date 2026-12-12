@@ -49,7 +49,14 @@ description: >-
 2. **結構化訪談**：向使用者提問釐清目標、非目標、邊界限制、**可執行的驗收標準**（聚焦 *What* 而非 *How*）與驗證指令。
 3. **寫入 `request.md`**：依 [references/artifacts.md](./references/artifacts.md) 格式產出，執行 `bash ./scripts/check-artifacts.sh request <run-dir>/request.md`，並請使用者確認。
 4. **盤點現況與單點約束快取（既有專案）**：以 `fast` 等級執行唯讀 `Explorer` 產出 `<run-dir>/context-map.md`；若啟用知識庫或本機記憶，依 [references/memory-rag.md](./references/memory-rag.md) 透過 `bash ./scripts/scaffold-artifact.sh --type constraints --topic <slug> --output <run-dir>/constraints.md` 建立單點約束快取（全新專案無既定約束可略過）。
-5. **交給 Planner 規劃**（依 `roles.conf` 解析 `role.planner` 並經中立調度層執行唯讀規劃）：
+4b. **前置平行探勘（Swarm Research，可選）**：需求涉多子系統比較、技術選型或大規模唯讀查證時，先以純文字／JSON 任務清單發散探勘：
+   ```bash
+   bash ./scripts/invoke-swarm.sh \
+     --workdir <target-repo-dir> --tasks <run-dir>/research-tasks.txt \
+     --output-dir <run-dir>/swarm-out --output <run-dir>/research-synthesis.md
+   ```
+   - 預設 `--tier fast`、`--max-parallel 3`、嚴格唯讀與防續接護欄（違規 exit 4）；遇 **exit 5**（`host-subtask`）時，由 Host 依保留之獨立 prompt 開啟**全新唯讀子任務**補齊各 `task-<id>.md` 後，執行 `--synthesize-only` 彙整為 `research-synthesis.md`（自動經 `check-artifacts.sh research-synthesis` 驗證）。
+5. **交給 Planner 規劃**（依 `roles.conf` 解析 `role.planner` 並經中立調度層執行唯讀規劃；若有前置調研彙整則加上 `--research <run-dir>/research-synthesis.md` 供客觀事實與方案選項參考）：
    ```bash
    bash ./scripts/invoke-planner.sh \
      --workdir <target-repo-dir> \
