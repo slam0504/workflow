@@ -1202,6 +1202,92 @@ cat > "$RUN_DIR/research-synthesis-empty.md" <<'EOF'
 EOF
 assert_fail "research-synthesis.md empty section fails" bash "$SCRIPTS_DIR/check-artifacts.sh" research-synthesis "$RUN_DIR/research-synthesis-empty.md"
 
+# 13. Windows drive path normalization (C:\ and C:/) before existence checks
+SLICE_WIN_ERR="$(bash "$SCRIPTS_DIR/slice-milestone.sh" \
+  --milestones 'C:\wf_nonexistent_win_test\milestones.md' \
+  --milestone M1 \
+  --output "$TMP_DIR/win-slice-out.md" 2>&1 || true)"
+assert_ok "slice-milestone normalizes C:\\ --milestones before file check" grep -Fq '/c/wf_nonexistent_win_test/milestones.md' <<<"$SLICE_WIN_ERR"
+assert_fail "slice-milestone error does not keep raw C:\\ prefix" grep -Fq 'C:\wf_nonexistent_win_test' <<<"$SLICE_WIN_ERR"
+
+SLICE_WIN_REQ_ERR="$(bash "$SCRIPTS_DIR/slice-milestone.sh" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --milestone M1 \
+  --request 'D:/wf_nonexistent_win_test/request.md' \
+  --output "$TMP_DIR/win-slice-out.md" 2>&1 || true)"
+assert_ok "slice-milestone normalizes D:/ --request before file check" grep -Fq '/d/wf_nonexistent_win_test/request.md' <<<"$SLICE_WIN_REQ_ERR"
+
+SLICE_WIN_CON_ERR="$(bash "$SCRIPTS_DIR/slice-milestone.sh" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --milestone M1 \
+  --constraints 'C:\wf_nonexistent_win_test\constraints.md' \
+  --output "$TMP_DIR/win-slice-out.md" 2>&1 || true)"
+assert_ok "slice-milestone normalizes C:\\ --constraints before file check" grep -Fq '/c/wf_nonexistent_win_test/constraints.md' <<<"$SLICE_WIN_CON_ERR"
+
+PRE_AUDIT_WIN_WD_ERR="$(bash "$SCRIPTS_DIR/pre-audit.sh" \
+  --workdir 'C:\wf_nonexistent_win_test\repo' \
+  --milestones "$RUN_DIR/milestones.md" \
+  --milestone M1 \
+  --round 1 \
+  --output "$TMP_DIR/win-rp.md" 2>&1 || true)"
+assert_ok "pre-audit normalizes C:\\ --workdir before dir check" grep -Fq '/c/wf_nonexistent_win_test/repo' <<<"$PRE_AUDIT_WIN_WD_ERR"
+
+PRE_AUDIT_WIN_MS_ERR="$(bash "$SCRIPTS_DIR/pre-audit.sh" \
+  --workdir "$GIT_REPO_DIR" \
+  --milestones 'C:/wf_nonexistent_win_test/milestones.md' \
+  --milestone M1 \
+  --round 1 \
+  --output "$TMP_DIR/win-rp.md" 2>&1 || true)"
+assert_ok "pre-audit normalizes C:/ --milestones before file check" grep -Fq '/c/wf_nonexistent_win_test/milestones.md' <<<"$PRE_AUDIT_WIN_MS_ERR"
+
+PRE_AUDIT_WIN_REQ_ERR="$(bash "$SCRIPTS_DIR/pre-audit.sh" \
+  --workdir "$GIT_REPO_DIR" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --milestone M1 \
+  --round 1 \
+  --request 'C:\wf_nonexistent_win_test\request.md' \
+  --output "$TMP_DIR/win-rp.md" 2>&1 || true)"
+assert_ok "pre-audit normalizes C:\\ --request before file check" grep -Fq '/c/wf_nonexistent_win_test/request.md' <<<"$PRE_AUDIT_WIN_REQ_ERR"
+
+PRE_AUDIT_WIN_CON_ERR="$(bash "$SCRIPTS_DIR/pre-audit.sh" \
+  --workdir "$GIT_REPO_DIR" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --milestone M1 \
+  --round 1 \
+  --constraints 'D:/wf_nonexistent_win_test/constraints.md' \
+  --output "$TMP_DIR/win-rp.md" 2>&1 || true)"
+assert_ok "pre-audit normalizes D:/ --constraints before file check" grep -Fq '/d/wf_nonexistent_win_test/constraints.md' <<<"$PRE_AUDIT_WIN_CON_ERR"
+
+AUDITOR_WIN_SLICE_ERR="$(bash "$SCRIPTS_DIR/invoke-auditor.sh" \
+  --mode final \
+  --workdir "$GIT_REPO_DIR" \
+  --request "$RUN_DIR/request.md" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --slice 'C:\wf_nonexistent_win_test\slice.md' \
+  --output "$TMP_DIR/win-audit.md" \
+  --dry-run 2>&1 || true)"
+assert_ok "invoke-auditor normalizes C:\\ --slice before file check" grep -Fq '/c/wf_nonexistent_win_test/slice.md' <<<"$AUDITOR_WIN_SLICE_ERR"
+
+AUDITOR_WIN_RP_ERR="$(bash "$SCRIPTS_DIR/invoke-auditor.sh" \
+  --mode final \
+  --workdir "$GIT_REPO_DIR" \
+  --request "$RUN_DIR/request.md" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --review-pack 'D:/wf_nonexistent_win_test/review-pack.md' \
+  --output "$TMP_DIR/win-audit.md" \
+  --dry-run 2>&1 || true)"
+assert_ok "invoke-auditor normalizes D:/ --review-pack before file check" grep -Fq '/d/wf_nonexistent_win_test/review-pack.md' <<<"$AUDITOR_WIN_RP_ERR"
+
+AUDITOR_WIN_PREV_ERR="$(bash "$SCRIPTS_DIR/invoke-auditor.sh" \
+  --mode final \
+  --workdir "$GIT_REPO_DIR" \
+  --request "$RUN_DIR/request.md" \
+  --milestones "$RUN_DIR/milestones.md" \
+  --prev-audit 'C:\wf_nonexistent_win_test\prev-audit.md' \
+  --output "$TMP_DIR/win-audit.md" \
+  --dry-run 2>&1 || true)"
+assert_ok "invoke-auditor normalizes C:\\ --prev-audit before file check" grep -Fq '/c/wf_nonexistent_win_test/prev-audit.md' <<<"$AUDITOR_WIN_PREV_ERR"
+
 echo "========================================"
 echo "Selftest summary: PASS=$PASS FAIL=$FAIL"
 [[ "$FAIL" -eq 0 ]]

@@ -110,21 +110,78 @@ wf_python_bin() {
 wf_resolve_cli_bin() {
   local bin="${1:-}"
   local resolved=""
+  local is_win=0
+  local remaining="" dir="" cand="" done_path=0
   if [ -z "$bin" ]; then
     return 1
   fi
+
+  if [ "${WF_TEST_FORCE_WINDOWS:-0}" = "1" ]; then
+    is_win=1
+  else
+    case "$(uname -s 2>/dev/null || true)" in
+      MINGW*|MSYS*|CYGWIN*) is_win=1 ;;
+    esac
+  fi
+
+  if [ "$is_win" -eq 1 ]; then
+    case "$bin" in
+      */*) ;;
+      *)
+        remaining="${PATH:-}"
+        if [ -n "$remaining" ]; then
+          while [ "$done_path" -eq 0 ]; do
+            case "$remaining" in
+              *:*)
+                dir="${remaining%%:*}"
+                remaining="${remaining#*:}"
+                ;;
+              *)
+                dir="$remaining"
+                done_path=1
+                ;;
+            esac
+            if [ -z "$dir" ]; then
+              dir="."
+            fi
+            while [ "${#dir}" -gt 1 ] && [ "${dir%/}" != "$dir" ]; do
+              dir="${dir%/}"
+            done
+            if [ "$dir" = "/" ]; then
+              cand="/${bin}"
+            else
+              cand="${dir}/${bin}"
+            fi
+            if [ -f "$cand" ] && [ -x "$cand" ]; then
+              printf '%s\n' "$cand"
+              return 0
+            fi
+            if [ "$dir" = "/" ]; then
+              cand="/${bin}.cmd"
+            else
+              cand="${dir}/${bin}.cmd"
+            fi
+            if [ -f "$cand" ] && [ -r "$cand" ]; then
+              printf '%s\n' "$cand"
+              return 0
+            fi
+          done
+        fi
+        return 1
+        ;;
+    esac
+  fi
+
   if resolved=$(command -v "$bin" 2>/dev/null) && [ -n "$resolved" ]; then
     printf '%s\n' "$resolved"
     return 0
   fi
-  case "$(uname -s 2>/dev/null || true)" in
-    MINGW*|MSYS*|CYGWIN*)
-      if resolved=$(command -v "${bin}.cmd" 2>/dev/null) && [ -n "$resolved" ]; then
-        printf '%s\n' "$resolved"
-        return 0
-      fi
-      ;;
-  esac
+  if [ "$is_win" -eq 1 ]; then
+    if resolved=$(command -v "${bin}.cmd" 2>/dev/null) && [ -n "$resolved" ]; then
+      printf '%s\n' "$resolved"
+      return 0
+    fi
+  fi
   return 1
 }
 
@@ -354,7 +411,20 @@ _wf_rag_path_is_valid() {
   fi
 
   case "$val" in
-    /*|[A-Za-z]:/*) ;;
+    *\"*|*[[:cntrl:]]*)
+      printf 'Error: %s contains disallowed characters (quote, backslash, or control char)\n' "$key" >&2
+      return 2
+      ;;
+  esac
+
+  case "$val" in
+    [A-Za-z]:/*|[A-Za-z]:\\*)
+      val=$(wf_norm_path "$val")
+      ;;
+  esac
+
+  case "$val" in
+    /*) ;;
     *)
       printf 'Error: %s must be an absolute path (got "%s")\n' "$key" "$val" >&2
       return 2
@@ -470,9 +540,29 @@ wf_cfg_validate() {
   fi
 
   case "$repo_root" in
-    /*|[A-Za-z]:/*) ;;
+    *\"*|*[[:cntrl:]]*)
+      printf 'Error: repo_root contains disallowed characters (quote, backslash, or control char)\n' >&2
+      return 2
+      ;;
+  esac
+
+  case "$repo_root" in
+    [A-Za-z]:/*|[A-Za-z]:\\*)
+      repo_root=$(wf_norm_path "$repo_root")
+      ;;
+  esac
+
+  case "$repo_root" in
+    /*) ;;
     *)
       printf 'Error: repo_root must be a non-empty absolute path (got "%s")\n' "$repo_root" >&2
+      return 2
+      ;;
+  esac
+
+  case "$repo_root" in
+    *\\*)
+      printf 'Error: repo_root contains disallowed characters (quote, backslash, or control char)\n' >&2
       return 2
       ;;
   esac

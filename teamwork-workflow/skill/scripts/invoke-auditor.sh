@@ -247,6 +247,15 @@ fi
 if [ -n "$RAG_HARNESS_ROOT" ]; then
   RAG_HARNESS_ROOT=$(wf_norm_path "$RAG_HARNESS_ROOT")
 fi
+if [ -n "$SLICE" ]; then
+  SLICE=$(wf_norm_path "$SLICE")
+fi
+if [ -n "$REVIEW_PACK" ]; then
+  REVIEW_PACK=$(wf_norm_path "$REVIEW_PACK")
+fi
+if [ -n "$PREV_AUDIT" ]; then
+  PREV_AUDIT=$(wf_norm_path "$PREV_AUDIT")
+fi
 
 if [ ! -d "$WORKDIR" ]; then
   printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
@@ -325,8 +334,9 @@ abspath() {
 }
 
 abspath_phys() {
-  local p="$1"
+  local p
   local dir base prefix=""
+  p=$(wf_norm_path "$1")
   if [ "$p" = "/" ]; then
     printf '/\n'
     return 0
