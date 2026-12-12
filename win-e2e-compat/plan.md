@@ -169,7 +169,7 @@
 - **建議 Builder Tier**：`default`
 - **自動化驗收指令**：
   ```bash
-  git diff --name-only main... | grep -vE '^tests/' | wc -l | grep -x 0
+  git diff --name-only win-e2e-compat-base-v2..HEAD | grep -vE '^(tests/|teamwork-workflow/tests/|workflow-qa/tests/)' | wc -l | grep -x 0
   /bin/bash tests/run-all.sh
   ```
 - **對應驗收標準**：AC-3、AC-5
@@ -281,3 +281,6 @@
 - `win-e2e-compat-p1`（`feat/win-e2e-compat-p1-core`）：合併實作 M3 + M4 + M5（允許修改：`lib/workflow-common.sh`、`lib/wf-dispatch.sh`、`teamwork-workflow/skill/scripts/{slice-milestone,pre-audit,invoke-auditor}.sh`、`tests/test-config-lib.sh`、`tests/test-ac-dispatch.sh`、`teamwork-workflow/tests/selftest.sh`）。
 - `win-e2e-compat-p2`（`feat/win-e2e-compat-p2-installer-mcp`）：實作 M6（允許修改：`install.sh`、`uninstall.sh`、`lib/installer-lib.sh`、`lib/rag_mcp_config.py`、`lib/rag-mcp-config.sh`、`lib/ac-mcp-config.sh`、`lib/ac_mcp_config.py`、`tests/test-rag-mcp-config.sh`、`tests/test-rag-installer.sh`、`tests/test-ac-installer.sh`、`tests/test-installer.sh`、`tests/test-uninstall.sh`）。
 - `win-e2e-compat-p3`（`feat/win-e2e-compat-p3-test-portability`）：實作 M7（僅修改測試 setup 區段與共用測試 helper，不得修改任何生產檔，亦不得弱化既有斷言）。
+- 2026-12-12（win-e2e-compat-p3 / M7）：
+  1. 核准 `tests/test_cli_i18n_bdd.py:384-388` 於 Windows 同時接受 `os.path.isjunction()`（對應 `WINP0_S01_1` / `lib/installer-lib.sh` 於 Windows 建立 NTFS Directory Junction，且 Python 3.12 `Path.is_symlink()` 對 Junction 回傳 `False`；macOS/Linux 不具 `os.path.isjunction` 維持嚴格 `is_symlink()`）。
+  2. 明確同步 M7 允許修改範圍為 `^(tests/|teamwork-workflow/tests/|workflow-qa/tests/)`，零生產檔異動。
