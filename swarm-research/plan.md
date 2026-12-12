@@ -8,7 +8,7 @@
 - 核准紀錄：`../workflow-records/swarm-research/acceptance-approval-v1.md`（v1）
 - 完整驗證指令：
   1. `PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py --verify-chain ../workflow-records/swarm-research/acceptance-approval-v1.md`
-  2. `PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py --run --spec docs/acceptance/swarm-research.md --approval ../workflow-records/swarm-research/acceptance-approval-v1.md --manifest docs/acceptance/swarm-research.tests.md --tests tests --red-evidence ../workflow-records/swarm-research/red-p1.md --cmd "PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/junit_runner.py --junit {junit_dir}/junit.xml --start-dir tests --pattern test_swarm_research_bdd.py"`
+  2. `PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py --run --spec docs/acceptance/swarm-research.md --approval ../workflow-records/swarm-research/acceptance-approval-v1.md --manifest docs/acceptance/swarm-research.tests.md --tests tests --red-evidence ../workflow-records/swarm-research/red-p1.md --cmd "PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/junit_runner.py --out {junit_dir} --pattern test_swarm_research_bdd.py tests"`
   3. `/bin/bash tests/run-all.sh`
 
 ## 階段清單（單階段批次實作與送審）
