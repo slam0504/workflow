@@ -38,6 +38,36 @@ _wf_rag_mcp_py_path() {
   fi
 }
 
+_wf_rag_mcp_is_windows() {
+  if [ "${WF_TEST_FORCE_WINDOWS:-0}" = "1" ]; then
+    return 0
+  fi
+  _wf_is_windows
+}
+
+_wf_rag_mcp_invoke() {
+  local fmt="$1"
+  local cfg_path="$2"
+  local rag_mcp_py="$3"
+  local rag_db="$4"
+  local action="$5"
+  local py_tool py_bin win_py
+
+  py_tool=$(_wf_rag_mcp_script_path) || return 1
+  py_bin=$(wf_python_bin) || return 1
+
+  if _wf_rag_mcp_is_windows; then
+    win_py=$(_wf_to_py_path "$py_bin") || return 1
+    py_tool=$(_wf_to_py_path "$py_tool") || return 1
+    cfg_path=$(_wf_to_py_path "$cfg_path") || return 1
+    rag_mcp_py=$(_wf_to_py_path "$rag_mcp_py") || return 1
+    rag_db=$(_wf_to_py_path "$rag_db") || return 1
+    "$py_bin" -B -I "$py_tool" --python-bin "$win_py" "$fmt" "$cfg_path" "$WF_RAG_MCP_SERVER_NAME" "$rag_mcp_py" "$rag_db" "$action"
+  else
+    "$py_bin" -B -I "$py_tool" "$fmt" "$cfg_path" "$WF_RAG_MCP_SERVER_NAME" "$rag_mcp_py" "$rag_db" "$action"
+  fi
+}
+
 wf_rag_mcp_config_path() {
   local agent_id="${1:-}"
   local home_override="${2:-}"
@@ -53,6 +83,7 @@ wf_rag_mcp_config_path() {
     printf 'Error: unable to determine home directory for agent "%s"\n' "$agent_id" >&2
     return 1
   fi
+  effective_home=$(_wf_norm_win_drive_path "$effective_home")
   effective_home=$(_wf_strip_trailing_slash "$effective_home")
   relpath="${relpath#/}"
   if [ "$effective_home" = "/" ]; then
@@ -67,7 +98,7 @@ wf_rag_mcp_state() {
   local home_override="${2:-}"
   local rag_root="${3:-}"
   local rag_db="${4:-}"
-  local rag_mode fmt cfg_path py_tool py_bin rag_mcp_py
+  local rag_mode fmt cfg_path rag_mcp_py
 
   rag_mode=$(wf_agent_rag_mode "$agent_id") || return 1
   if [ "$rag_mode" != "mcp" ]; then
@@ -82,10 +113,8 @@ wf_rag_mcp_state() {
     return 1
   fi
 
-  py_tool=$(_wf_rag_mcp_script_path) || return 1
-  py_bin=$(wf_python_bin) || return 1
   rag_mcp_py=$(_wf_rag_mcp_py_path "$rag_root")
-  "$py_bin" -B -I "$py_tool" "$fmt" "$cfg_path" "$WF_RAG_MCP_SERVER_NAME" "$rag_mcp_py" "$rag_db" check
+  _wf_rag_mcp_invoke "$fmt" "$cfg_path" "$rag_mcp_py" "$rag_db" check
 }
 
 wf_rag_mcp_apply() {
@@ -95,7 +124,7 @@ wf_rag_mcp_apply() {
   local rag_db="${4:-}"
   local dry_run="${5:-0}"
   local backup="${6:-0}"
-  local rag_mode fmt cfg_path py_tool py_bin rag_mcp_py state apply_state bak_dest rc
+  local rag_mode fmt cfg_path rag_mcp_py state apply_state bak_dest rc
 
   rag_mode=$(wf_agent_rag_mode "$agent_id") || return 1
   if [ "$rag_mode" != "mcp" ]; then
@@ -114,12 +143,10 @@ wf_rag_mcp_apply() {
     return 1
   fi
 
-  py_tool=$(_wf_rag_mcp_script_path) || return 1
-  py_bin=$(wf_python_bin) || return 1
   rag_mcp_py=$(_wf_rag_mcp_py_path "$rag_root")
 
   rc=0
-  state=$("$py_bin" -B -I "$py_tool" "$fmt" "$cfg_path" "$WF_RAG_MCP_SERVER_NAME" "$rag_mcp_py" "$rag_db" check) || rc=$?
+  state=$(_wf_rag_mcp_invoke "$fmt" "$cfg_path" "$rag_mcp_py" "$rag_db" check) || rc=$?
   if [ "$rc" -ne 0 ]; then
     return "$rc"
   fi
@@ -166,7 +193,7 @@ wf_rag_mcp_apply() {
   fi
 
   rc=0
-  apply_state=$("$py_bin" -B -I "$py_tool" "$fmt" "$cfg_path" "$WF_RAG_MCP_SERVER_NAME" "$rag_mcp_py" "$rag_db" apply) || rc=$?
+  apply_state=$(_wf_rag_mcp_invoke "$fmt" "$cfg_path" "$rag_mcp_py" "$rag_db" apply) || rc=$?
   if [ "$rc" -ne 0 ]; then
     return "$rc"
   fi

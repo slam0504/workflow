@@ -862,9 +862,57 @@ wf_assert_eq "T18ap --ac-* conflict rerun writes ac_root" "$c18_sp_ac" "$(wf_cfg
 wf_assert_eq "T18aq --ac-* conflict rerun writes ac_python" "$c18_sp_py" "$(wf_cfg_get "$c18_sp_cfg" ac_python)"
 
 # =============================================================================
+# 18. Windows drive path normalization (C:/ and C:\) without breaking POSIX backslash rejection
+# =============================================================================
+c19_dir="${WF_TEST_TMP}/t19-win-paths"
+c19_home="${c19_dir}/home"
+c19_cfg="${c19_dir}/roles.conf"
+mkdir -p "$c19_home"
+
+# --ac-* accepts C:/ and C:\ paths, normalizes to /c/... (never /C:/...), and passes validation
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents claude,codex \
+  --ac-root 'C:/Gas/ac-repo' \
+  --ac-python 'C:\Gas\venv\Scripts\python.exe' \
+  --ac-config-dir 'C:\Gas\ac-cfg' \
+  --ac-local-config 'C:/Gas/ac-local/config.toml' \
+  --home "$c19_home" --config "$c19_cfg" 2>&1) || rc=$?
+wf_assert_rc "T19a install --ac-* with Windows C:/ and C:\\ paths exit 0" 0 "$rc" "$out"
+wf_assert_eq "T19b ac_root normalized to /c/..." "/c/Gas/ac-repo" "$(wf_cfg_get "$c19_cfg" ac_root)"
+wf_assert_eq "T19c ac_python normalized to /c/..." "/c/Gas/venv/Scripts/python.exe" "$(wf_cfg_get "$c19_cfg" ac_python)"
+wf_assert_eq "T19d ac_config_dir normalized to /c/..." "/c/Gas/ac-cfg" "$(wf_cfg_get "$c19_cfg" ac_config_dir)"
+wf_assert_eq "T19e ac_local_config normalized to /c/..." "/c/Gas/ac-local/config.toml" "$(wf_cfg_get "$c19_cfg" ac_local_config)"
+
+# --with-rag / --rag-db / --rag-repo-url in --dry-run normalize C:/ and C:\ without corrupting to /C:/
+c19_dry_home="${c19_dir}/dry-home"
+c19_dry_cfg="${c19_dir}/dry.conf"
+mkdir -p "$c19_dry_home"
+rc=0
+win_rag_dry=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --dry-run --agents claude \
+  --with-rag 'C:/Gas/ai-harness' \
+  --rag-db 'C:\Gas\rag\index.sqlite' \
+  --rag-repo-url 'C:\Gas\upstream-rag' \
+  --home "$c19_dry_home" --config "$c19_dry_cfg" 2>&1) || rc=$?
+wf_assert_rc "T19f --dry-run --with-rag with Windows drive paths exit 0" 0 "$rc" "$win_rag_dry"
+wf_assert_contains "T19g --dry-run normalizes rag_harness_root to /c/..." "$win_rag_dry" 'rag_harness_root=/c/Gas/ai-harness'
+wf_assert_contains "T19h --dry-run normalizes rag_db_path to /c/..." "$win_rag_dry" 'rag_db_path=/c/Gas/rag/index\.sqlite'
+wf_assert_contains "T19i --dry-run normalizes rag_repo_url to /c/..." "$win_rag_dry" '/c/Gas/upstream-rag'
+wf_assert_not_contains "T19j --dry-run never corrupts C:/ to /C:/" "$win_rag_dry" '/[Cc]:/'
+
+# Non-drive POSIX paths with backslash must STILL be rejected (exit 2)
+for bad_bs in '/tmp/bad\rag' 'foo\bar'; do
+  rc=0
+  out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents claude --with-rag "$bad_bs" --home "$c19_dry_home" --config "$c19_dry_cfg" 2>&1) || rc=$?
+  wf_assert_rc "T19k non-drive --with-rag (${bad_bs}) with backslash rejected exit 2" 2 "$rc" "$out"
+done
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents claude --with-rag "$fake_h0" --rag-repo-url '/tmp/bad\repo' --home "$c19_dry_home" --config "$c19_dry_cfg" 2>&1) || rc=$?
+wf_assert_rc "T19l non-drive --rag-repo-url with backslash rejected exit 2" 2 "$rc" "$out"
+
+# =============================================================================
 # 16. Real $HOME untouched
 # =============================================================================
 REAL_HOME_AFTER=$(_snapshot_real_home_mcp "$REAL_HOME_ORIG")
 wf_assert_eq "T12a real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 270
+wf_test_summary 283

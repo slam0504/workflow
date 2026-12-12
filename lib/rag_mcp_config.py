@@ -24,6 +24,7 @@ EXIT_UNSAFE_VALUE = 3
 
 SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 BARE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+WIN_ABS_PATH_RE = re.compile(r"^[A-Za-z]:[/\\].*")
 HEX_4_RE = re.compile(r"^[0-9A-Fa-f]{4}$")
 HEX_8_RE = re.compile(r"^[0-9A-Fa-f]{8}$")
 INT_DEC_RE = re.compile(r"^[+-]?(?:0|[1-9](?:_?[0-9])*)$")
@@ -112,6 +113,20 @@ def _has_disallowed_path_chars(val: str) -> bool:
     return False
 
 
+def _has_disallowed_cmd_chars(val: str) -> bool:
+    if any(ch in val for ch in ('"', "'", "\\", "$", "`")):
+        return True
+    for ch in val:
+        code = ord(ch)
+        if code < 0x20 or code == 0x7F:
+            return True
+    return False
+
+
+def _is_abs_path(val: str) -> bool:
+    return os.path.isabs(val) or val.startswith("/") or bool(WIN_ABS_PATH_RE.fullmatch(val))
+
+
 def validate_inputs(
     fmt: str,
     config_path: str,
@@ -119,6 +134,7 @@ def validate_inputs(
     rag_mcp_py: str,
     db_path: str,
     action: str,
+    python_bin: str = "python3",
 ) -> int:
     if fmt not in ("json", "toml"):
         sys.stderr.write(f"Error: unsupported format '{fmt}' (expected json or toml)\n")
@@ -127,13 +143,25 @@ def validate_inputs(
         sys.stderr.write(f"Error: unsupported action '{action}' (expected check or apply)\n")
         return EXIT_USAGE
 
-    for arg_val in (config_path, server_name, rag_mcp_py, db_path):
+    for arg_val in (config_path, server_name, rag_mcp_py, db_path, python_bin):
         if "\x00" in arg_val:
             sys.stderr.write("Error: NUL byte is not allowed in arguments\n")
             return EXIT_UNSAFE_VALUE
 
     if not config_path or config_path.strip() == "":
         sys.stderr.write("Error: config_path must be non-empty\n")
+        return EXIT_UNSAFE_VALUE
+
+    if not python_bin or python_bin.strip() == "":
+        sys.stderr.write("Error: python_bin must be non-empty\n")
+        return EXIT_UNSAFE_VALUE
+    if python_bin.startswith("-"):
+        sys.stderr.write("Error: python_bin must not start with '-'\n")
+        return EXIT_UNSAFE_VALUE
+    if _has_disallowed_cmd_chars(python_bin):
+        sys.stderr.write(
+            "Error: python_bin contains disallowed character (quote, backslash, $, backtick, or control char)\n"
+        )
         return EXIT_UNSAFE_VALUE
 
     if not SERVER_NAME_RE.fullmatch(server_name):
@@ -143,7 +171,7 @@ def validate_inputs(
         return EXIT_UNSAFE_VALUE
 
     for label, path_val in (("rag_mcp_py", rag_mcp_py), ("db_path", db_path)):
-        if not path_val or not os.path.isabs(path_val):
+        if not path_val or not _is_abs_path(path_val):
             sys.stderr.write(f"Error: {label} must be a non-empty absolute path\n")
             return EXIT_UNSAFE_VALUE
         if _has_disallowed_path_chars(path_val):
@@ -857,21 +885,36 @@ def _toml_header_for_server(server_name: str) -> str:
     return f'[mcp_servers."{server_name}"]'
 
 
-def _format_toml_section(server_name: str, rag_mcp_py: str, db_path: str, eol: str) -> str:
+def _format_toml_section(
+    server_name: str,
+    rag_mcp_py: str,
+    db_path: str,
+    eol: str,
+    python_bin: str = "python3",
+) -> str:
     header = _toml_header_for_server(server_name)
     return (
         f"{header}{eol}"
-        f'command = "python3"{eol}'
+        f'command = "{python_bin}"{eol}'
         f'args = ["{rag_mcp_py}", "--db", "{db_path}"]{eol}'
     )
 
 
-def _format_toml_inline_value(rag_mcp_py: str, db_path: str) -> str:
-    return f'{{ command = "python3", args = ["{rag_mcp_py}", "--db", "{db_path}"] }}'
+def _format_toml_inline_value(
+    rag_mcp_py: str,
+    db_path: str,
+    python_bin: str = "python3",
+) -> str:
+    return f'{{ command = "{python_bin}", args = ["{rag_mcp_py}", "--db", "{db_path}"] }}'
 
 
-def _format_toml_inline_entry(server_name: str, rag_mcp_py: str, db_path: str) -> str:
-    return f'"{server_name}" = {_format_toml_inline_value(rag_mcp_py, db_path)}'
+def _format_toml_inline_entry(
+    server_name: str,
+    rag_mcp_py: str,
+    db_path: str,
+    python_bin: str = "python3",
+) -> str:
+    return f'"{server_name}" = {_format_toml_inline_value(rag_mcp_py, db_path, python_bin)}'
 
 
 def _apply_pos_edits(text: str, edits: list) -> str:
@@ -888,11 +931,12 @@ def _edit_inline_mcp_servers(
     rag_mcp_py: str,
     db_path: str,
     eol: str,
+    python_bin: str = "python3",
 ) -> str:
     entries = span.entries
     matching_indices = [i for i, e in enumerate(entries) if e.key_path[0] == server_name]
-    formatted_val = _format_toml_inline_value(rag_mcp_py, db_path)
-    formatted_entry = _format_toml_inline_entry(server_name, rag_mcp_py, db_path)
+    formatted_val = _format_toml_inline_value(rag_mcp_py, db_path, python_bin)
+    formatted_entry = _format_toml_inline_entry(server_name, rag_mcp_py, db_path, python_bin)
 
     if len(matching_indices) == 1 and len(entries[matching_indices[0]].key_path) == 1:
         entry = entries[matching_indices[0]]
@@ -1005,10 +1049,11 @@ def handle_toml(
     rag_mcp_py: str,
     db_path: str,
     action: str,
+    python_bin: str = "python3",
 ) -> str:
     raw = read_target_text(real_path)
     if raw is None or raw.strip() == "":
-        new_text = _format_toml_section(server_name, rag_mcp_py, db_path, "\n")
+        new_text = _format_toml_section(server_name, rag_mcp_py, db_path, "\n", python_bin)
         _validate_generated_toml(new_text, server_name, expected_entry)
         if action == "check":
             return "missing"
@@ -1036,10 +1081,10 @@ def handle_toml(
     eol = "\r\n" if "\r\n" in raw else "\n"
     if parser.mcp_servers_inline is not None:
         new_text = _edit_inline_mcp_servers(
-            raw, parser.mcp_servers_inline, server_name, rag_mcp_py, db_path, eol
+            raw, parser.mcp_servers_inline, server_name, rag_mcp_py, db_path, eol, python_bin
         )
     else:
-        block = _format_toml_section(server_name, rag_mcp_py, db_path, eol)
+        block = _format_toml_section(server_name, rag_mcp_py, db_path, eol, python_bin)
         lines = _split_lf_lines(raw)
 
         # Identify matching main section, subtables, and any inline/dotted KV lines defining target_path
@@ -1095,20 +1140,58 @@ def handle_toml(
     return "updated"
 
 
+USAGE_TEXT = (
+    "Usage: rag_mcp_config.py [--python-bin <cmd>] "
+    "<json|toml> <config_path> <server_name> <rag_mcp_py> <db_path> <check|apply>\n"
+)
+
+
+def _parse_args(argv: list):
+    python_bin = "python3"
+    positional = []
+    i = 1
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--python-bin":
+            if i + 1 >= len(argv):
+                sys.stderr.write("Error: --python-bin requires a value\n")
+                return None
+            python_bin = argv[i + 1]
+            i += 2
+        elif tok.startswith("--python-bin="):
+            python_bin = tok.split("=", 1)[1]
+            i += 1
+        elif tok in ("-h", "--help"):
+            sys.stdout.write(USAGE_TEXT)
+            return "HELP"
+        elif tok.startswith("--"):
+            sys.stderr.write(f"Error: unknown option '{tok}'\n")
+            return None
+        else:
+            positional.append(tok)
+            i += 1
+
+    if len(positional) != 6:
+        return None
+    return positional, python_bin
+
+
 def main(argv: list) -> int:
-    if len(argv) != 7:
-        sys.stderr.write(
-            "Usage: rag_mcp_config.py <json|toml> <config_path> <server_name> <rag_mcp_py> <db_path> <check|apply>\n"
-        )
+    parsed = _parse_args(argv)
+    if parsed == "HELP":
+        return EXIT_OK
+    if parsed is None:
+        sys.stderr.write(USAGE_TEXT)
         return EXIT_USAGE
 
-    _, fmt, config_path, server_name, rag_mcp_py, db_path, action = argv
-    rc = validate_inputs(fmt, config_path, server_name, rag_mcp_py, db_path, action)
+    positional, python_bin = parsed
+    fmt, config_path, server_name, rag_mcp_py, db_path, action = positional
+    rc = validate_inputs(fmt, config_path, server_name, rag_mcp_py, db_path, action, python_bin)
     if rc != EXIT_OK:
         return rc
 
     expected_entry = {
-        "command": "python3",
+        "command": python_bin,
         "args": [rag_mcp_py, "--db", db_path],
     }
 
@@ -1117,7 +1200,9 @@ def main(argv: list) -> int:
         if fmt == "json":
             status = handle_json(real_path, server_name, expected_entry, action)
         else:
-            status = handle_toml(real_path, server_name, expected_entry, rag_mcp_py, db_path, action)
+            status = handle_toml(
+                real_path, server_name, expected_entry, rag_mcp_py, db_path, action, python_bin
+            )
     except ConfigParseError as exc:
         sys.stderr.write(f"Error: {exc}\n")
         return EXIT_PARSE_ERROR

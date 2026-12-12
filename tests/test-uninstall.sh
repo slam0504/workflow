@@ -545,4 +545,11 @@ wf_assert_ne "T7c sentinel detects deleted symlink" "$sent_snap3" "$sent_snap4"
 REAL_HOME_AFTER=$(_snapshot_real_home)
 wf_assert_eq "T7d real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 120
+# --- 8. Windows drive path normalization for --home / --config ---
+rc=0
+win_un_out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --home 'C:\Gas\win-home' --config 'C:/Gas/win-cfg/roles.conf' 2>&1) || rc=$?
+wf_assert_rc "T8a uninstall.sh missing Windows config path exits 0" 0 "$rc" "$win_un_out"
+wf_assert_contains "T8b uninstall.sh normalizes Windows --config to /c/..." "$win_un_out" '/c/Gas/win-cfg/roles\.conf'
+wf_assert_not_contains "T8c uninstall.sh never produces /C:/" "$win_un_out" '/[Cc]:/'
+
+wf_test_summary 123

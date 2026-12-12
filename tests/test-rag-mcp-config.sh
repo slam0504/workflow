@@ -832,7 +832,90 @@ rc=0
 out=$(python3 -B -I "$PY_TOOL" toml "$U2028_TOML" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_eq "T12g U+2028 toml post-update check outputs unchanged" "unchanged" "$out"
 
+# --- T13: --python-bin option, Windows drive path validation, and WF_TEST_FORCE_WINDOWS ---
+pybin_dir="${TEST_HOME}/pybin-cases"
+mkdir -p "$pybin_dir"
+pybin_json="${pybin_dir}/claude.json"
+custom_py_cmd="C:/Python312/python.exe"
+
+rc=0
+out=$(python3 -B -I "$PY_TOOL" --python-bin "$custom_py_cmd" json "$pybin_json" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T13a json apply with --python-bin exits 0" 0 "$rc" "$out"
+wf_assert_eq "T13b json apply with --python-bin outputs created" "created" "$out"
+rc=0
+out=$(_py_eval 'import json, sys; d = json.load(open(sys.argv[1])); assert d["mcpServers"]["ai-harness-rag"] == {"command": sys.argv[2], "args": [sys.argv[3], "--db", sys.argv[4]]}; print("ok")' "$pybin_json" "$custom_py_cmd" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T13c json stores custom command from --python-bin" 0 "$rc" "$out"
+
+rc=0
+out=$(python3 -B -I "$PY_TOOL" --python-bin "$custom_py_cmd" json "$pybin_json" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T13d json check with matching --python-bin is unchanged" "unchanged" "$out"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" json "$pybin_json" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T13e json check with default python3 detects mismatch" "mismatch" "$out"
+
+pybin_toml="${pybin_dir}/config.toml"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" --python-bin "C:/Python312/python" toml "$pybin_toml" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T13f toml apply with --python-bin exits 0" 0 "$rc" "$out"
+wf_assert_contains "T13g toml writes custom command" "$(cat "$pybin_toml")" '^command = "C:/Python312/python"$'
+rc=0
+out=$(python3 -B -I "$PY_TOOL" --python-bin "C:/Python312/python" toml "$pybin_toml" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T13h toml check with matching --python-bin is unchanged" "unchanged" "$out"
+
+pybin_inline="${pybin_dir}/inline.toml"
+printf 'mcp_servers = { other = { command = "node" } }\n' > "$pybin_inline"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" --python-bin "C:/Python312/python" toml "$pybin_inline" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T13i inline toml apply with --python-bin exits 0" 0 "$rc" "$out"
+wf_assert_contains "T13j inline toml writes custom command" "$(cat "$pybin_inline")" 'command = "C:/Python312/python"'
+rc=0
+out=$(python3 -B -I "$PY_TOOL" --python-bin "C:/Python312/python" toml "$pybin_inline" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T13k inline toml check with matching --python-bin is unchanged" "unchanged" "$out"
+
+# Windows drive paths C:/... accepted by rag_mcp_config.py even on POSIX Python
+win_check_json="${pybin_dir}/win_paths.json"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" --python-bin "C:/Python312/python" json "$win_check_json" "ai-harness-rag" "C:/Gas/ai-harness/setup/rag-lib/rag_mcp.py" "C:/Gas/rag.sqlite" apply 2>&1) || rc=$?
+wf_assert_rc "T13l Windows drive paths accepted in rag_mcp_config.py" 0 "$rc" "$out"
+rc=0
+out=$(python3 -B -I "$PY_TOOL" --python-bin "C:/Python312/python" json "$win_check_json" "ai-harness-rag" "C:/Gas/ai-harness/setup/rag-lib/rag_mcp.py" "C:/Gas/rag.sqlite" check 2>&1) || rc=$?
+wf_assert_eq "T13m Windows drive paths idempotent unchanged" "unchanged" "$out"
+
+# Reject unsafe --python-bin values (empty, leading -, quote, backslash, control char, $)
+for bad_pybin in "" "   " "-bad" 'C:/bad"py' "C:/bad'py" 'C:/bad\py' 'C:/bad$py' 'C:/bad`py' $'C:/bad\tpy'; do
+  rc=0
+  out=$(python3 -B -I "$PY_TOOL" --python-bin "$bad_pybin" json "$pybin_json" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+  wf_assert_rc "T13n reject unsafe --python-bin (${bad_pybin}) exit 3" 3 "$rc" "$out"
+done
+
+rc=0
+out=$(python3 -B -I "$PY_TOOL" json "$pybin_json" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check --python-bin 2>&1) || rc=$?
+wf_assert_rc "T13o missing --python-bin arg exits 1" 1 "$rc" "$out"
+
+# WF_TEST_FORCE_WINDOWS=1 in rag-mcp-config.sh with mock cygpath
+win_mock_bin="${pybin_dir}/mock-bin"
+win_home="${pybin_dir}/win-home"
+mkdir -p "$win_mock_bin" "$win_home"
+printf '%s\n' \
+  '#!/bin/sh' \
+  'if [ "${1:-}" = "-m" ]; then shift; fi' \
+  'case "${1:-}" in' \
+  '  */python3|*/python) printf "C:/Python312/python\n" ;;' \
+  '  *) printf "%s\n" "${1:-}" ;;' \
+  'esac' > "${win_mock_bin}/cygpath"
+chmod +x "${win_mock_bin}/cygpath"
+
+rc=0
+out=$(PATH="${win_mock_bin}:${PATH}" WF_TEST_FORCE_WINDOWS=1 wf_rag_mcp_apply "claude" "$win_home" "$TEST_ROOT" "$TEST_DB" 0 0 2>&1) || rc=$?
+wf_assert_rc "T13p WF_TEST_FORCE_WINDOWS=1 wf_rag_mcp_apply exits 0" 0 "$rc" "$out"
+rc=0
+out=$(_py_eval 'import json, sys; d = json.load(open(sys.argv[1])); assert d["mcpServers"]["ai-harness-rag"]["command"] == "C:/Python312/python"; print("ok")' "${win_home}/.claude.json" 2>&1) || rc=$?
+wf_assert_rc "T13q WF_TEST_FORCE_WINDOWS=1 writes non-python3 Windows command" 0 "$rc" "$out"
+rc=0
+out=$(PATH="${win_mock_bin}:${PATH}" WF_TEST_FORCE_WINDOWS=1 wf_rag_mcp_state "claude" "$win_home" "$TEST_ROOT" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_eq "T13r WF_TEST_FORCE_WINDOWS=1 wf_rag_mcp_state returns unchanged" "unchanged" "$out"
+
 REAL_HOME_AFTER=$(_real_home_snapshot "$REAL_HOME_ORIG")
 wf_assert_eq "B8b real HOME completely untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 186
+wf_test_summary 212
