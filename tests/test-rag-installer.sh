@@ -89,8 +89,10 @@ _make_local_git_repo() {
   git -C "$repo_dir" commit -q -m "init"
 }
 
+PY_BIN=$(wf_test_python)
+
 _py_eval() {
-  python3 -B -I -c "$1" "${@:2}"
+  "$PY_BIN" -B -I -c "$1" "${@:2}"
 }
 
 # =============================================================================

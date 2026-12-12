@@ -55,10 +55,7 @@ git -C "$WORK_DIR" init -q
 printf '# Handoff p1\n目前狀態：完成實作\n' > "$HANDOFF_FILE"
 
 for tool in bash dirname basename readlink tr grep sed awk cat mkdir mktemp mv rm git env printf tail wc; do
-  tool_path=$(command -v "$tool" 2>/dev/null || true)
-  if [ -n "$tool_path" ]; then
-    ln -sf "$tool_path" "${CLEAN_BIN}/${tool}"
-  fi
+  wf_test_link_tool "$tool" "$CLEAN_BIN"
 done
 
 # Mock claude CLI (stdout mode)
@@ -395,7 +392,7 @@ wf_assert_contains "T3.9 WORKFLOW_CONFIG resolves codex" "$out" '\[DRY-RUN\] age
 # Symlink invocation (directory symlink simulating install.sh + direct script symlink)
 SYM_SKILLS="${WF_TEST_TMP}/sym-home/.claude/skills"
 mkdir -p "$SYM_SKILLS" "${WF_TEST_TMP}/sym-bin"
-ln -s "${REPO_ROOT}/git-branch-workflow/skill" "${SYM_SKILLS}/git-branch-workflow"
+wf_test_dir_link "${REPO_ROOT}/git-branch-workflow/skill" "${SYM_SKILLS}/git-branch-workflow"
 ln -s "$INVOKE" "${WF_TEST_TMP}/sym-bin/invoke-reviewer"
 
 rc=0

@@ -4,6 +4,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -58,6 +59,13 @@ def _clean_env(overrides: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     return env
 
 
+def _bash_bin() -> str:
+    """Return /bin/bash on POSIX when present, otherwise resolve bash from PATH."""
+    if os.name != "nt" and os.path.exists("/bin/bash"):
+        return "/bin/bash"
+    return shutil.which("bash") or "/bin/bash"
+
+
 def _run_bash(
     args: List[str],
     cwd: Optional[Path] = None,
@@ -65,7 +73,7 @@ def _run_bash(
 ) -> subprocess.CompletedProcess:
     """Execute a command via /bin/bash with a clean environment."""
     return subprocess.run(
-        ["/bin/bash", *args],
+        [_bash_bin(), *args],
         cwd=str(cwd or REPO_ROOT),
         env=_clean_env(env_overrides),
         capture_output=True,
@@ -96,14 +104,14 @@ def _init_temp_git_repo(repo_dir: Path) -> None:
     (repo_dir / "config").mkdir(parents=True, exist_ok=True)
     (repo_dir / "other").mkdir(parents=True, exist_ok=True)
 
-    (repo_dir / "src" / "app.sh").write_text(
-        "#!/usr/bin/env bash\necho hello\n", encoding="utf-8"
+    (repo_dir / "src" / "app.sh").write_bytes(
+        "#!/usr/bin/env bash\necho hello\n".encode("utf-8")
     )
     (repo_dir / "config" / "prod.conf").write_text(
         "mode=production\n", encoding="utf-8"
     )
-    (repo_dir / "other" / "util.sh").write_text(
-        "#!/usr/bin/env bash\necho util\n", encoding="utf-8"
+    (repo_dir / "other" / "util.sh").write_bytes(
+        "#!/usr/bin/env bash\necho util\n".encode("utf-8")
     )
 
     _run_git(repo_dir, "add", ".")
@@ -148,43 +156,45 @@ def _create_mock_clis(mock_bin: Path) -> None:
     mock_bin.mkdir(parents=True, exist_ok=True)
 
     mock_codex = mock_bin / "codex"
-    mock_codex.write_text(
-        "#!/usr/bin/env bash\n"
-        "set -euo pipefail\n"
-        'out_file=""\n'
-        'while [ "$#" -gt 0 ]; do\n'
-        '  if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then\n'
-        '    out_file="$2"\n'
-        "    shift 2\n"
-        "    continue\n"
-        "  fi\n"
-        "  shift\n"
-        "done\n"
-        'if [ -n "${MOCK_CODEX_PROMPT_OUT:-}" ]; then\n'
-        '  cat > "$MOCK_CODEX_PROMPT_OUT"\n'
-        "fi\n"
-        'if [ -n "$out_file" ]; then\n'
-        '  mkdir -p "$(dirname "$out_file")"\n'
-        '  printf "%s\\n" \\\n'
-        '    "# Audit Report" "" "1. Scope" "2. AC" "3. Issues: none" "4. Unverified: none" "" "審計結論：通過" > "$out_file"\n'
-        "fi\n",
-        encoding="utf-8",
+    mock_codex.write_bytes(
+        (
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            'out_file=""\n'
+            'while [ "$#" -gt 0 ]; do\n'
+            '  if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then\n'
+            '    out_file="$2"\n'
+            "    shift 2\n"
+            "    continue\n"
+            "  fi\n"
+            "  shift\n"
+            "done\n"
+            'if [ -n "${MOCK_CODEX_PROMPT_OUT:-}" ]; then\n'
+            '  cat > "$MOCK_CODEX_PROMPT_OUT"\n'
+            "fi\n"
+            'if [ -n "$out_file" ]; then\n'
+            '  mkdir -p "$(dirname "$out_file")"\n'
+            '  printf "%s\\n" \\\n'
+            '    "# Audit Report" "" "1. Scope" "2. AC" "3. Issues: none" "4. Unverified: none" "" "審計結論：通過" > "$out_file"\n'
+            "fi\n"
+        ).encode("utf-8")
     )
     mock_codex.chmod(mock_codex.stat().st_mode | stat.S_IXUSR)
 
     mock_claude = mock_bin / "claude"
-    mock_claude.write_text(
-        "#!/usr/bin/env bash\n"
-        "set -euo pipefail\n"
-        'if [ -n "${MOCK_CLAUDE_PROMPT_OUT:-}" ]; then\n'
-        '  cat > "$MOCK_CLAUDE_PROMPT_OUT"\n'
-        "fi\n"
-        'printf "%s\\n" \\\n'
-        '  "# Milestones: mock" "" "## 規劃總覽" "Mock overview" "" '
-        '"## 介面契約與共用規範" "Mock contract" "" "## 里程碑清單" "" '
-        '"### M1: Mock" "- **目標**：Mock" "- **子任務**：" "  - [ ] Mock task" '
-        '"- **自動化驗收指令**：echo ok" "" "## 平行工作軌與風險控管" "Mock risks"\n',
-        encoding="utf-8",
+    mock_claude.write_bytes(
+        (
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            'if [ -n "${MOCK_CLAUDE_PROMPT_OUT:-}" ]; then\n'
+            '  cat > "$MOCK_CLAUDE_PROMPT_OUT"\n'
+            "fi\n"
+            'printf "%s\\n" \\\n'
+            '  "# Milestones: mock" "" "## 規劃總覽" "Mock overview" "" '
+            '"## 介面契約與共用規範" "Mock contract" "" "## 里程碑清單" "" '
+            '"### M1: Mock" "- **目標**：Mock" "- **子任務**：" "  - [ ] Mock task" '
+            '"- **自動化驗收指令**：echo ok" "" "## 平行工作軌與風險控管" "Mock risks"\n'
+        ).encode("utf-8")
     )
     mock_claude.chmod(mock_claude.stat().st_mode | stat.S_IXUSR)
 
@@ -493,8 +503,8 @@ class TwCtxOptS1BddTests(unittest.TestCase):
             rp = tmp / "review-pack.md"
             log_dir = tmp / "logs"
 
-            with (repo / "src" / "app.sh").open("a", encoding="utf-8") as f:
-                f.write("echo updated\n")
+            with (repo / "src" / "app.sh").open("ab") as f:
+                f.write("echo updated\n".encode("utf-8"))
 
             res = _run_bash(
                 [
@@ -591,8 +601,8 @@ class TwCtxOptS1BddTests(unittest.TestCase):
             _run_git(repo, "checkout", "--", "config/prod.conf")
 
             # (b) Out-of-allowlist tracked file modification
-            (repo / "other" / "util.sh").write_text(
-                "#!/usr/bin/env bash\necho changed\n", encoding="utf-8"
+            (repo / "other" / "util.sh").write_bytes(
+                "#!/usr/bin/env bash\necho changed\n".encode("utf-8")
             )
             rp_b = tmp / "rp-b.md"
             res_b = _run_bash(
@@ -678,8 +688,8 @@ class TwCtxOptS1BddTests(unittest.TestCase):
                 "## 平行工作軌與風險控管\nNone\n",
                 encoding="utf-8",
             )
-            (repo / "src" / "app.sh").write_text(
-                "#!/usr/bin/env bash\necho illegal-edit\n", encoding="utf-8"
+            (repo / "src" / "app.sh").write_bytes(
+                "#!/usr/bin/env bash\necho illegal-edit\n".encode("utf-8")
             )
             rp_d = tmp / "rp-d.md"
             res_d = _run_bash(
@@ -1140,14 +1150,15 @@ class TwCtxOptS1BddTests(unittest.TestCase):
             rp = tmp / "review-pack.md"
             log_dir = tmp / "logs"
 
-            with (repo / "src" / "app.sh").open("a", encoding="utf-8") as f:
-                f.write("echo change\n")
+            with (repo / "src" / "app.sh").open("ab") as f:
+                f.write("echo change\n".encode("utf-8"))
 
             fail_script = tmp / "fail80.sh"
-            fail_script.write_text(
-                "#!/usr/bin/env bash\n"
-                "awk 'BEGIN { for (i = 1; i <= 80; i++) printf \"LINE-%03d\\n\", i; exit 1 }'\n",
-                encoding="utf-8",
+            fail_script.write_bytes(
+                (
+                    "#!/usr/bin/env bash\n"
+                    "awk 'BEGIN { for (i = 1; i <= 80; i++) printf \"LINE-%03d\\n\", i; exit 1 }'\n"
+                ).encode("utf-8")
             )
             fail_script.chmod(fail_script.stat().st_mode | stat.S_IXUSR)
 
@@ -1169,7 +1180,11 @@ class TwCtxOptS1BddTests(unittest.TestCase):
                     "--max-log-lines",
                     "10",
                     "--verify-cmd",
-                    f"/bin/bash '{fail_script}'",
+                    (
+                        f"{shlex.quote(Path(_bash_bin()).as_posix())} '{fail_script}'"
+                        if os.name == "nt"
+                        else f"{_bash_bin()} '{fail_script}'"
+                    ),
                 ]
             )
             # AC-ASSERT: TWS1_S02_3 failing verify-cmd returns exit 2
@@ -1218,16 +1233,18 @@ class TwCtxOptS1BddTests(unittest.TestCase):
             log_dir = tmp / "logs"
 
             # Create a stash entry
-            with (repo / "src" / "app.sh").open("a", encoding="utf-8") as f:
-                f.write("# stashed wip\n")
+            with (repo / "src" / "app.sh").open("ab") as f:
+                f.write("# stashed wip\n".encode("utf-8"))
             _run_git(repo, "stash", "push", "-m", "wip")
 
             # Add allowed change containing anti-laziness red-flag keywords
-            with (repo / "src" / "app.sh").open("a", encoding="utf-8") as f:
+            with (repo / "src" / "app.sh").open("ab") as f:
                 f.write(
-                    "# TODO: refine later\n"
-                    "# not implemented placeholder\n"
-                    "# pytest.mark.skip example\n"
+                    (
+                        "# TODO: refine later\n"
+                        "# not implemented placeholder\n"
+                        "# pytest.mark.skip example\n"
+                    ).encode("utf-8")
                 )
 
             before_status = _run_git(repo, "status", "--porcelain").stdout
@@ -1310,7 +1327,7 @@ class TwCtxOptS1BddTests(unittest.TestCase):
             captured_prompt = tmp / "captured-auditor-prompt.txt"
 
             env_overrides = {
-                "PATH": f"{mock_bin}:{os.environ.get('PATH', '')}",
+                "PATH": f"{mock_bin}{os.pathsep}{os.environ.get('PATH', '')}",
                 "MOCK_CODEX_PROMPT_OUT": str(captured_prompt),
             }
 
@@ -1441,7 +1458,7 @@ class TwCtxOptS1BddTests(unittest.TestCase):
             out_a0 = tmp / "audit-0.md"
             out_a200 = tmp / "audit-200.md"
 
-            env_base = {"PATH": f"{mock_bin}:{os.environ.get('PATH', '')}"}
+            env_base = {"PATH": f"{mock_bin}{os.pathsep}{os.environ.get('PATH', '')}"}
 
             res_a0 = _run_bash(
                 [
@@ -1852,7 +1869,7 @@ class TwCtxOptS1BddTests(unittest.TestCase):
 
         for sh_file in sorted(SCRIPTS_DIR.glob("*.sh")):
             res_n = subprocess.run(
-                ["/bin/bash", "-n", str(sh_file)],
+                [_bash_bin(), "-n", str(sh_file)],
                 cwd=str(REPO_ROOT),
                 env=_clean_env(),
                 capture_output=True,

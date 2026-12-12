@@ -25,7 +25,7 @@ actual_root=$(wf_repo_root)
 wf_assert_eq "T1a wf_repo_root resolves physical repo root" "$REPO_ROOT" "$actual_root"
 
 sym_root="${WF_TEST_TMP}/repo-link"
-ln -s "$REPO_ROOT" "$sym_root"
+wf_test_dir_link "$REPO_ROOT" "$sym_root"
 actual_sym_root=$(wf_repo_root "$sym_root")
 wf_assert_eq "T1b wf_repo_root resolves symlinked directory" "$REPO_ROOT" "$actual_sym_root"
 

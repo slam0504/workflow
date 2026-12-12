@@ -3,6 +3,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -69,12 +70,19 @@ def _clean_env(overrides: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     return env
 
 
+def _bash_bin() -> str:
+    """Return /bin/bash on POSIX when present, otherwise resolve bash from PATH."""
+    if os.name != "nt" and os.path.exists("/bin/bash"):
+        return "/bin/bash"
+    return shutil.which("bash") or "/bin/bash"
+
+
 def _run_bash_snippet(
     snippet: str, env_overrides: Optional[Dict[str, str]] = None
 ) -> subprocess.CompletedProcess:
     """Run a /bin/bash snippet with clean locale env inside REPO_ROOT."""
     return subprocess.run(
-        ["/bin/bash", "-c", snippet],
+        [_bash_bin(), "-c", snippet],
         cwd=str(REPO_ROOT),
         env=_clean_env(env_overrides),
         capture_output=True,
@@ -91,7 +99,7 @@ def _run_cli(
 ) -> subprocess.CompletedProcess:
     """Run a repository bash CLI script via /bin/bash."""
     return subprocess.run(
-        ["/bin/bash", str(REPO_ROOT / rel_path), *args],
+        [_bash_bin(), str(REPO_ROOT / rel_path), *args],
         cwd=str(REPO_ROOT),
         env=_clean_env(env_overrides),
         input=stdin_text,
@@ -236,14 +244,15 @@ class CliI18nBddTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmpdir:
             partial_file = Path(tmpdir) / "partial.sh"
-            partial_file.write_text(
-                "wf_locale_lookup_partial() {\n"
-                '  case "$1" in\n'
-                '    install.usage.header) printf \'%s\' \'Partial: %s\'; return 0 ;;\n'
-                "    *) return 1 ;;\n"
-                "  esac\n"
-                "}\n",
-                encoding="utf-8",
+            partial_file.write_bytes(
+                (
+                    "wf_locale_lookup_partial() {\n"
+                    '  case "$1" in\n'
+                    '    install.usage.header) printf \'%s\' \'Partial: %s\'; return 0 ;;\n'
+                    "    *) return 1 ;;\n"
+                    "  esac\n"
+                    "}\n"
+                ).encode("utf-8")
             )
             res = _run_bash_snippet(
                 f'source "{I18N_LIB}" && wf_msg install.usage.header demo && printf "|" && wf_msg install.usage.options_title',
@@ -266,7 +275,7 @@ class CliI18nBddTests(unittest.TestCase):
             locales_dir.mkdir()
             marker = base / "pwned.marker"
             evil_sh = base / "evil.sh"
-            evil_sh.write_text(f'touch "{marker}"\n', encoding="utf-8")
+            evil_sh.write_bytes(f'touch "{marker}"\n'.encode("utf-8"))
 
             unsafe_values = [
                 "../evil",
@@ -373,7 +382,12 @@ class CliI18nBddTests(unittest.TestCase):
             self.assertTrue(roles_conf.is_file(), f"missing {roles_conf}")
             skills_dir = Path(tmp_home) / ".claude" / "skills"
             for skill in ("teamwork-workflow", "git-branch-workflow", "bdd-acceptance"):
-                self.assertTrue((skills_dir / skill).is_symlink(), f"missing symlink for {skill}")
+                skill_link = skills_dir / skill
+                self.assertTrue(
+                    skill_link.is_symlink()
+                    or (hasattr(os.path, "isjunction") and os.path.isjunction(skill_link)),
+                    f"missing symlink for {skill}",
+                )
 
     def test_I18N_S04_2_en_override_and_machine_compat(self) -> None:
         record_data_source(
@@ -441,14 +455,15 @@ class CliI18nBddTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmpdir:
             ja_file = Path(tmpdir) / "ja.sh"
-            ja_file.write_text(
-                "wf_locale_lookup_ja() {\n"
-                '  case "$1" in\n'
-                "    install.usage.header) printf '%s' '使い方: %s [オプション]'; return 0 ;;\n"
-                "    *) return 1 ;;\n"
-                "  esac\n"
-                "}\n",
-                encoding="utf-8",
+            ja_file.write_bytes(
+                (
+                    "wf_locale_lookup_ja() {\n"
+                    '  case "$1" in\n'
+                    "    install.usage.header) printf '%s' '使い方: %s [オプション]'; return 0 ;;\n"
+                    "    *) return 1 ;;\n"
+                    "  esac\n"
+                    "}\n"
+                ).encode("utf-8")
             )
             env_ja = {"WORKFLOW_LOCALES_DIR": tmpdir, "WORKFLOW_LANG": "ja"}
 

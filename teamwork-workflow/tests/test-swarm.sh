@@ -64,12 +64,15 @@ git -C "$GIT_WORK" init -q
 git -C "$GIT_WORK" -c user.name=Test -c user.email=test@example.com add README.md
 git -C "$GIT_WORK" -c user.name=Test -c user.email=test@example.com commit -q -m init
 
+PY_BIN=$(wf_test_python)
 for tool in bash sh dirname basename readlink tr grep sed cat mkdir mktemp mv rm rmdir cp ln chmod git env awk tail head wc date sleep sort cut paste find printf python3 python ps kill uname touch; do
-  tpath=$(command -v "$tool" 2>/dev/null || true)
-  if [ -n "$tpath" ] && [ ! -e "${CLEAN_BIN}/${tool}" ]; then
-    ln -sf "$tpath" "${CLEAN_BIN}/${tool}"
+  if [ ! -e "${CLEAN_BIN}/${tool}" ]; then
+    wf_test_link_tool "$tool" "$CLEAN_BIN"
   fi
 done
+if [ ! -e "${CLEAN_BIN}/python" ] && [ ! -e "${CLEAN_BIN}/python3" ] && [ -n "$PY_BIN" ]; then
+  wf_test_link_tool "$(basename "$PY_BIN")" "$CLEAN_BIN"
+fi
 
 CLAUDE_LOG="${WF_TEST_TMP}/claude-args.log"
 printf '0\n' > "${CONC_DIR}/active"
@@ -366,7 +369,7 @@ wf_assert_contains "T7.6 planner prompt preserves --context" "$p_txt" 'ctx\.md'
 # --- T8: Symlinked skill directory invocation ---
 SYM_SKILLS="${WF_TEST_TMP}/sym-skills"
 mkdir -p "$SYM_SKILLS"
-ln -s "${TW_ROOT}/skill" "${SYM_SKILLS}/teamwork-workflow"
+wf_test_dir_link "${TW_ROOT}/skill" "${SYM_SKILLS}/teamwork-workflow"
 rc=0
 sym_out=$(PATH="$CLEAN_BIN" /bin/bash "${SYM_SKILLS}/teamwork-workflow/scripts/invoke-swarm.sh" \
   --workdir "$GIT_WORK" --tasks "$TASKS_TXT" --output-dir "${WF_TEST_TMP}/sym-dry" --config "$CFG_CLAUDE" --dry-run 2>&1) || rc=$?

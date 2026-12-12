@@ -63,10 +63,7 @@ printf 'Analyze the target workspace strictly read-only.\n' > "$PROMPT_FILE"
 printf 'Check docs mentioning rag_draft, stage_draft, rebuild, --write, and --write=1 safely.\n' > "$PROMPT_MENTION_FILE"
 
 for tool in bash dirname basename readlink tr grep sed cat mkdir mktemp mv rm git env printf; do
-  tool_path=$(command -v "$tool" 2>/dev/null || true)
-  if [ -n "$tool_path" ]; then
-    ln -sf "$tool_path" "${CLEAN_BIN}/${tool}"
-  fi
+  wf_test_link_tool "$tool" "$CLEAN_BIN"
 done
 
 # Mock claude CLI (stdout mode)

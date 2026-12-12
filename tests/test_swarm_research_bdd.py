@@ -4,9 +4,11 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -93,6 +95,13 @@ def _clean_env(overrides: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     return env
 
 
+def _bash_bin() -> str:
+    """Return /bin/bash on POSIX when present, otherwise resolve bash from PATH."""
+    if os.name != "nt" and os.path.exists("/bin/bash"):
+        return "/bin/bash"
+    return shutil.which("bash") or "/bin/bash"
+
+
 def _run_bash(
     args: List[str],
     cwd: Optional[Path] = None,
@@ -100,7 +109,7 @@ def _run_bash(
 ) -> subprocess.CompletedProcess:
     """Execute a command via /bin/bash with a clean environment."""
     return subprocess.run(
-        ["/bin/bash", *args],
+        [_bash_bin(), *args],
         cwd=str(cwd or REPO_ROOT),
         env=_clean_env(env_overrides),
         capture_output=True,
@@ -236,6 +245,40 @@ def _build_clean_bin(dest: Path) -> Path:
         "uname",
         "touch",
     )
+    if os.name == "nt":
+        bash_path = Path(_bash_bin())
+        nt_dirs: List[str] = []
+        for candidate_dir in (
+            bash_path.parent,
+            bash_path.parent.parent / "usr" / "bin",
+            bash_path.parent.parent / "bin",
+        ):
+            if candidate_dir.is_dir() and str(candidate_dir) not in nt_dirs:
+                nt_dirs.append(str(candidate_dir))
+        orig_path = os.environ.get("PATH", "")
+        nt_search_path = os.pathsep.join([*nt_dirs, orig_path]) if orig_path else os.pathsep.join(nt_dirs)
+        py_exec = shlex.quote(Path(sys.executable).as_posix())
+        for name in tools:
+            target = dest / name
+            if target.exists():
+                continue
+            if name in ("python3", "python"):
+                target.write_bytes(
+                    f"#!/usr/bin/env bash\nexec {py_exec} \"$@\"\n".encode("utf-8")
+                )
+                target.chmod(0o755)
+                continue
+            found = shutil.which(name, path=nt_search_path)
+            if found:
+                shebang = "#!/bin/sh" if name == "bash" else "#!/usr/bin/env bash"
+                target.write_bytes(
+                    f"{shebang}\nexec {shlex.quote(Path(found).as_posix())} \"$@\"\n".encode(
+                        "utf-8"
+                    )
+                )
+                target.chmod(0o755)
+        return dest
+
     for name in tools:
         found = shutil.which(name)
         if found:
@@ -247,7 +290,7 @@ def _build_clean_bin(dest: Path) -> Path:
 
 def _make_executable(path: Path, body: str) -> None:
     """Write an executable script."""
-    path.write_text(body, encoding="utf-8")
+    path.write_bytes(body.encode("utf-8"))
     mode = path.stat().st_mode
     path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
@@ -264,8 +307,8 @@ def _write_mock_claude(
     conc_block = ""
     if concurrency_dir is not None:
         concurrency_dir.mkdir(parents=True, exist_ok=True)
-        (concurrency_dir / "active").write_text("0\n", encoding="utf-8")
-        (concurrency_dir / "max").write_text("0\n", encoding="utf-8")
+        (concurrency_dir / "active").write_bytes("0\n".encode("utf-8"))
+        (concurrency_dir / "max").write_bytes("0\n".encode("utf-8"))
         conc_block = f"""
 CONC_DIR="{concurrency_dir}"
 LOCK_DIR="${{CONC_DIR}}/lock"
@@ -869,20 +912,21 @@ class SwarmResearchBddTests(unittest.TestCase):
                 "badresume": '"fakecli" "--read-only" "--resume"',
             }
             for idx, (agent_id, argv_expr) in enumerate(bad_adapters.items()):
-                (agents_dir / f"{agent_id}.sh").write_text(
-                    "\n".join(
-                        [
-                            "#!/usr/bin/env bash",
-                            f"agent_{agent_id}_label() {{ printf '%s\\n' '{agent_id}'; }}",
-                            f"agent_{agent_id}_skills_subdir() {{ printf '%s\\n' '.{agent_id}/skills'; }}",
-                            f"agent_{agent_id}_cli_bin() {{ printf '%s\\n' 'fakecli'; }}",
-                            f"agent_{agent_id}_readonly_cli() {{ printf '%s\\n' 'yes'; }}",
-                            f"agent_{agent_id}_readonly_argv() {{ printf '%s\\n' {argv_expr}; }}",
-                            f"agent_{agent_id}_tier_model() {{ printf '%s\\n' 'm1'; }}",
-                        ]
-                    )
-                    + "\n",
-                    encoding="utf-8",
+                (agents_dir / f"{agent_id}.sh").write_bytes(
+                    (
+                        "\n".join(
+                            [
+                                "#!/usr/bin/env bash",
+                                f"agent_{agent_id}_label() {{ printf '%s\\n' '{agent_id}'; }}",
+                                f"agent_{agent_id}_skills_subdir() {{ printf '%s\\n' '.{agent_id}/skills'; }}",
+                                f"agent_{agent_id}_cli_bin() {{ printf '%s\\n' 'fakecli'; }}",
+                                f"agent_{agent_id}_readonly_cli() {{ printf '%s\\n' 'yes'; }}",
+                                f"agent_{agent_id}_readonly_argv() {{ printf '%s\\n' {argv_expr}; }}",
+                                f"agent_{agent_id}_tier_model() {{ printf '%s\\n' 'm1'; }}",
+                            ]
+                        )
+                        + "\n"
+                    ).encode("utf-8")
                 )
                 roles_conf = tmp / f"roles-{agent_id}.conf"
                 _write_roles_conf(roles_conf, workdir, agent=agent_id)
@@ -1379,7 +1423,11 @@ printf '%s\\n' \\
                 f"{path.name} must not contain <<",
             )
 
-        tool_path = f"/opt/homebrew/bin:/usr/local/bin:{os.environ.get('PATH', '')}"
+        tool_path = (
+            os.environ.get("PATH", "")
+            if os.name == "nt"
+            else f"/opt/homebrew/bin:/usr/local/bin:{os.environ.get('PATH', '')}"
+        )
         env_with_brew = {"PATH": tool_path}
 
         checks = [
@@ -1394,7 +1442,7 @@ printf '%s\\n' \\
             (
                 "scan-quiet-test-swarm",
                 _run_bash(
-                    [str(SCAN_QUIET_SCRIPT), "/bin/bash", str(TEST_SWARM_SCRIPT)],
+                    [str(SCAN_QUIET_SCRIPT), _bash_bin(), str(TEST_SWARM_SCRIPT)],
                     env_overrides=env_with_brew,
                 ),
             ),

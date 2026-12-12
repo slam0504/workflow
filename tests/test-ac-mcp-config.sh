@@ -37,9 +37,11 @@ source "${SCRIPT_DIR}/helpers.sh"
 
 wf_test_init_home
 
-# Helper using python3 -B -I to inspect or write exact bytes without heredocs
+PY_BIN=$(wf_test_python)
+
+# Helper using PY_BIN -B -I to inspect or write exact bytes without heredocs
 _py_eval() {
-  python3 -B -I -c "$1" "${@:2}"
+  "$PY_BIN" -B -I -c "$1" "${@:2}"
 }
 
 _file_cksum() {
@@ -91,13 +93,13 @@ printf 'enabled = true\n' > "$AC_LOCAL_CFG"
 # =============================================================================
 agy_new="${WF_TEST_TMP}/cases_json/nested/mcp_config.json"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$agy_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$agy_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T1.1 json absent --check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T1.2 json absent --check outputs config-absent" "config-absent" "$out"
 wf_assert_eq "T1.3 json absent --check does not create file" "0" "$([ -e "$agy_new" ] && echo 1 || echo 0)"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$agy_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$agy_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T1.4 json absent apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T1.5 json absent apply outputs created" "created" "$out"
 wf_assert_eq "T1.6 json absent apply creates file" "1" "$([ -f "$agy_new" ] && echo 1 || echo 0)"
@@ -119,24 +121,24 @@ wf_assert_rc "T1.7 json created structure matches contract without --trust-proce
 json_empty="${WF_TEST_TMP}/cases_json/empty.json"
 printf '  \n\t\n' > "$json_empty"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$json_empty" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$json_empty" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T1.8 json empty --check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T1.9 json empty --check outputs config-absent" "config-absent" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$json_empty" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$json_empty" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T1.10 json empty apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T1.11 json empty apply outputs created" "created" "$out"
 
 # Codex TOML absent -> created
 codex_new="${WF_TEST_TMP}/cases_toml/nested/config.toml"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$codex_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$codex_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T1.12 toml absent --check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T1.13 toml absent --check outputs config-absent" "config-absent" "$out"
 wf_assert_eq "T1.14 toml absent --check creates nothing" "0" "$([ -e "$codex_new" ] && echo 1 || echo 0)"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$codex_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$codex_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T1.15 toml absent apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T1.16 toml absent apply outputs created" "created" "$out"
 codex_new_txt=$(cat "$codex_new")
@@ -165,7 +167,7 @@ wf_assert_rc "T1.20 toml created parses to expected dict" 0 "$rc" "$out"
 # =============================================================================
 json_opts="${WF_TEST_TMP}/cases_json/opts.json"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$json_opts" --ac-python "$AC_PYTHON" --ac-root "${AC_ROOT}/" --ac-config-dir "$AC_CFG_CUSTOM" --ac-local-config "$AC_LOCAL_CFG" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$json_opts" --ac-python "$AC_PYTHON" --ac-root "${AC_ROOT}/" --ac-config-dir "$AC_CFG_CUSTOM" --ac-local-config "$AC_LOCAL_CFG" 2>&1) || rc=$?
 wf_assert_rc "T2.1 json with custom config-dir & local-config exit 0" 0 "$rc" "$out"
 rc=0
 out=$(_py_eval 'import json, sys
@@ -181,7 +183,7 @@ wf_assert_rc "T2.2 json custom args and trailing slash normalized" 0 "$rc" "$out
 
 toml_opts="${WF_TEST_TMP}/cases_toml/opts.toml"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$toml_opts" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --ac-config-dir "$AC_CFG_CUSTOM" --ac-local-config "$AC_LOCAL_CFG" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$toml_opts" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --ac-config-dir "$AC_CFG_CUSTOM" --ac-local-config "$AC_LOCAL_CFG" 2>&1) || rc=$?
 wf_assert_rc "T2.3 toml with custom config-dir & local-config exit 0" 0 "$rc" "$out"
 rc=0
 out=$(_py_eval 'import importlib.util, sys
@@ -200,12 +202,12 @@ wf_assert_rc "T2.4 toml custom args verified" 0 "$rc" "$out"
 # =============================================================================
 agy_sum_before=$(_file_cksum "$agy_new")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$agy_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$agy_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T3.1 json idempotent --check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T3.2 json idempotent --check outputs unchanged" "unchanged" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$agy_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$agy_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
 wf_assert_rc "T3.3 json idempotent apply --backup exit 0" 0 "$rc" "$out"
 wf_assert_eq "T3.4 json idempotent apply outputs unchanged" "unchanged" "$out"
 wf_assert_eq "T3.5 json unchanged preserves exact bytes" "$agy_sum_before" "$(_file_cksum "$agy_new")"
@@ -214,10 +216,10 @@ wf_assert_eq "T3.6 json unchanged creates no backup" "0" "$agy_bak_cnt"
 
 codex_sum_before=$(_file_cksum "$codex_new")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$codex_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$codex_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_eq "T3.7 toml idempotent --check outputs unchanged" "unchanged" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$codex_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$codex_new" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
 wf_assert_eq "T3.8 toml idempotent apply outputs unchanged" "unchanged" "$out"
 wf_assert_eq "T3.9 toml unchanged preserves exact bytes" "$codex_sum_before" "$(_file_cksum "$codex_new")"
 codex_bak_cnt=$(find "$(dirname "$codex_new")" -maxdepth 1 -name 'config.toml.bak.*' | wc -l | tr -d ' ')
@@ -228,7 +230,7 @@ wf_assert_eq "T3.10 toml unchanged creates no backup" "0" "$codex_bak_cnt"
 # =============================================================================
 dry_missing="${WF_TEST_TMP}/dry_cases/sub/mcp_config.json"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$dry_missing" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --dry-run --backup 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$dry_missing" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --dry-run --backup 2>&1) || rc=$?
 wf_assert_rc "T4.1 --dry-run absent exit 0" 0 "$rc" "$out"
 wf_assert_eq "T4.2 --dry-run absent outputs created" "created" "$out"
 wf_assert_eq "T4.3 --dry-run absent creates no file" "0" "$([ -e "$dry_missing" ] && echo 1 || echo 0)"
@@ -239,7 +241,7 @@ mkdir -p "$(dirname "$dry_existing")"
 printf '{\n  "mcpServers": {\n    "ai-harness-rag": {"command": "python3", "args": ["/x/rag_mcp.py", "--db", "/x/db.sqlite"]}\n  }\n}\n' > "$dry_existing"
 dry_ex_sum=$(_file_cksum "$dry_existing")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$dry_existing" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --dry-run --backup 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$dry_existing" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --dry-run --backup 2>&1) || rc=$?
 wf_assert_rc "T4.5 --dry-run existing exit 0" 0 "$rc" "$out"
 wf_assert_eq "T4.6 --dry-run existing outputs updated" "updated" "$out"
 wf_assert_eq "T4.7 --dry-run existing leaves bytes untouched" "$dry_ex_sum" "$(_file_cksum "$dry_existing")"
@@ -255,12 +257,12 @@ printf '{\n  "numStartups": 7,\n  "projects": {\n    "/repo/p": {\n      "mcpSer
 coex_json_before=$(_file_cksum "$coex_json")
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$coex_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$coex_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T5.1 json existing without AC --check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T5.2 json existing without AC --check outputs missing" "missing" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$coex_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$coex_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
 wf_assert_rc "T5.3 json coexist apply --backup exit 0" 0 "$rc" "$out"
 wf_assert_eq "T5.4 json coexist apply outputs updated" "updated" "$out"
 
@@ -290,11 +292,11 @@ coex_toml_before_txt=$(cat "$coex_toml")
 coex_toml_before_sum=$(_file_cksum "$coex_toml")
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$coex_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$coex_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_eq "T5.8 toml existing without AC --check outputs missing" "missing" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$coex_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$coex_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
 wf_assert_rc "T5.9 toml coexist apply --backup exit 0" 0 "$rc" "$out"
 wf_assert_eq "T5.10 toml coexist apply outputs updated" "updated" "$out"
 
@@ -325,14 +327,14 @@ print("ok")' "$PY_TOOL" "$coex_toml" "$AC_PYTHON" "$AC_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T5.14 toml parsed contains both ai-harness-rag and agent-context" 0 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$coex_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$coex_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_eq "T5.15 toml coexist post-apply --check outputs unchanged" "unchanged" "$out"
 
 # TOML inline parent table coexistence
 coex_inline="${WF_TEST_TMP}/coex/inline.toml"
 printf 'mcp_servers = { "ai-harness-rag" = { command = "python3", args = ["/opt/rag/rag_mcp.py", "--db", "/opt/rag/k.sqlite"] } }\n' > "$coex_inline"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$coex_inline" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$coex_inline" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T5.16 toml inline mcp_servers apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T5.17 toml inline mcp_servers outputs updated" "updated" "$out"
 rc=0
@@ -351,7 +353,7 @@ wf_assert_rc "T5.18 toml inline preserves ai-harness-rag and adds agent-context"
 coex_crlf="${WF_TEST_TMP}/coex/crlf.toml"
 _py_eval 'import sys; open(sys.argv[1], "wb").write(b"# crlf\r\n[mcp_servers.ai-harness-rag]\r\ncommand = \"python3\"\r\nargs = [\"/opt/rag/rag_mcp.py\", \"--db\", \"/opt/rag/k.sqlite\"]\r\n")' "$coex_crlf"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$coex_crlf" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$coex_crlf" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T5.19 toml crlf apply exit 0" 0 "$rc" "$out"
 rc=0
 out=$(_py_eval 'import sys; data = open(sys.argv[1], "rb").read(); assert b"\r\n" in data; stripped = data.replace(b"\r\n", b""); assert b"\n" not in stripped and b"\r" not in stripped; print("ok")' "$coex_crlf" 2>&1) || rc=$?
@@ -364,7 +366,7 @@ mkdir -p "$(dirname "$json_real")"
 printf '{"keep": true}\n' > "$json_real"
 ln -s "$json_real" "$json_link"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$json_link" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$json_link" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T5.21 json symlink apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T5.22 json symlink remains symlink" "1" "$([ -L "$json_link" ] && echo 1 || echo 0)"
 rc=0
@@ -386,14 +388,14 @@ sp_json="${WF_TEST_TMP}/dir with spaces/mcp_config.json"
 sp_toml="${WF_TEST_TMP}/dir with spaces/config.toml"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$sp_json" --ac-python "$SP_PY" --ac-root "$SP_ROOT" --ac-config-dir "$SP_CFG" --ac-local-config "$SP_LOC" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$sp_json" --ac-python "$SP_PY" --ac-root "$SP_ROOT" --ac-config-dir "$SP_CFG" --ac-local-config "$SP_LOC" 2>&1) || rc=$?
 wf_assert_rc "T6.1 json paths with spaces apply exit 0" 0 "$rc" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$sp_json" --ac-python "$SP_PY" --ac-root "$SP_ROOT" --ac-config-dir "$SP_CFG" --ac-local-config "$SP_LOC" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$sp_json" --ac-python "$SP_PY" --ac-root "$SP_ROOT" --ac-config-dir "$SP_CFG" --ac-local-config "$SP_LOC" --check 2>&1) || rc=$?
 wf_assert_eq "T6.2 json paths with spaces post-check unchanged" "unchanged" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$sp_toml" --ac-python "$SP_PY" --ac-root "$SP_ROOT" --ac-config-dir "$SP_CFG" --ac-local-config "$SP_LOC" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$sp_toml" --ac-python "$SP_PY" --ac-root "$SP_ROOT" --ac-config-dir "$SP_CFG" --ac-local-config "$SP_LOC" 2>&1) || rc=$?
 wf_assert_rc "T6.3 toml paths with spaces apply exit 0" 0 "$rc" "$out"
 rc=0
 out=$(_py_eval 'import importlib.util, sys
@@ -409,7 +411,7 @@ assert e["env"] == {"PYTHONPATH": sys.argv[6] + "/src"}
 print("ok")' "$PY_TOOL" "$sp_toml" "$SP_PY" "$SP_CFG" "$SP_LOC" "$SP_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T6.4 toml paths with spaces round-trip verified" 0 "$rc" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$sp_toml" --ac-python "$SP_PY" --ac-root "$SP_ROOT" --ac-config-dir "$SP_CFG" --ac-local-config "$SP_LOC" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$sp_toml" --ac-python "$SP_PY" --ac-root "$SP_ROOT" --ac-config-dir "$SP_CFG" --ac-local-config "$SP_LOC" --check 2>&1) || rc=$?
 wf_assert_eq "T6.5 toml paths with spaces post-check unchanged" "unchanged" "$out"
 
 # =============================================================================
@@ -421,18 +423,18 @@ printf '{\n  "mcpServers": {\n    "agent-context": {\n      "command": "/other/b
 conf_json_sum=$(_file_cksum "$conf_json")
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T7.1 json conflict --check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T7.2 json conflict --check outputs conflict" "conflict" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T7.3 json conflict apply exits 4" 4 "$rc" "$out"
 wf_assert_contains "T7.4 json conflict apply reports conflict" "$out" "conflict"
 wf_assert_eq "T7.5 json conflict apply leaves file untouched" "$conf_json_sum" "$(_file_cksum "$conf_json")"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --dry-run --backup 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --dry-run --backup 2>&1) || rc=$?
 wf_assert_rc "T7.6a json conflict --dry-run --backup exits 0" 0 "$rc" "$out"
 wf_assert_eq "T7.6b json conflict --dry-run --backup outputs updated" "updated" "$out"
 wf_assert_eq "T7.6c json conflict --dry-run --backup leaves file untouched" "$conf_json_sum" "$(_file_cksum "$conf_json")"
@@ -440,58 +442,58 @@ conf_dry_bak=$(find "$(dirname "$conf_json")" -maxdepth 1 -name 'mcp_config.json
 wf_assert_eq "T7.6d json conflict --dry-run creates no backup" "0" "$conf_dry_bak"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
 wf_assert_rc "T7.6e json conflict apply --backup exits 0" 0 "$rc" "$out"
 wf_assert_eq "T7.6f json conflict apply --backup outputs updated" "updated" "$out"
 conf_json_bak=$(find "$(dirname "$conf_json")" -maxdepth 1 -name 'mcp_config.json.bak.*' | head -n 1)
 wf_assert_ne "T7.7 json conflict apply --backup creates backup" "" "$conf_json_bak"
 wf_assert_eq "T7.7b json conflict backup preserves original bytes" "$conf_json_sum" "$(_file_cksum "$conf_json_bak")"
-wf_assert_eq "T7.8 json conflict post-backup --check outputs unchanged" "unchanged" "$(python3 -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
+wf_assert_eq "T7.8 json conflict post-backup --check outputs unchanged" "unchanged" "$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$conf_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
 
 conf_toml="${WF_TEST_TMP}/conflict/config.toml"
 printf '[mcp_servers.agent-context]\ncommand = "python3"\nargs = ["-m", "agent_context.cli", "mcp"]\n\n[mcp_servers.agent-context.env]\nPYTHONPATH = "/other/src"\n' > "$conf_toml"
 conf_toml_sum=$(_file_cksum "$conf_toml")
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$conf_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T7.9 toml conflict --check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T7.10 toml conflict --check outputs conflict" "conflict" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$conf_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T7.11 toml conflict apply exits 4" 4 "$rc" "$out"
 wf_assert_eq "T7.12 toml conflict apply leaves file untouched" "$conf_toml_sum" "$(_file_cksum "$conf_toml")"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$conf_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
 wf_assert_rc "T7.12b toml conflict apply --backup exits 0" 0 "$rc" "$out"
 wf_assert_eq "T7.12c toml conflict apply --backup outputs updated" "updated" "$out"
 conf_toml_bak=$(find "$(dirname "$conf_toml")" -maxdepth 1 -name 'config.toml.bak.*' | head -n 1)
 wf_assert_ne "T7.12d toml conflict apply --backup creates backup" "" "$conf_toml_bak"
 wf_assert_eq "T7.12e toml conflict backup preserves original bytes" "$conf_toml_sum" "$(_file_cksum "$conf_toml_bak")"
-wf_assert_eq "T7.12f toml conflict post-backup --check outputs unchanged" "unchanged" "$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
+wf_assert_eq "T7.12f toml conflict post-backup --check outputs unchanged" "unchanged" "$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$conf_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
 
 # TOML unexpected subtable under agent-context -> conflict without --backup, clean replace with --backup
 conf_toml_sub="${WF_TEST_TMP}/conflict/subtable.toml"
 printf '[mcp_servers.agent-context]\ncommand = "%s"\nargs = ["-B", "-m", "agent_context.cli", "mcp", "--config-dir", "%s/config"]\n\n[mcp_servers.agent-context.env]\nPYTHONPATH = "%s/src"\n\n[mcp_servers.agent-context.extra]\nk = 1\n' "$AC_PYTHON" "$AC_ROOT" "$AC_ROOT" > "$conf_toml_sub"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_sub" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_sub" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_eq "T7.13 toml unexpected subtable detected as conflict" "conflict" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_sub" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_sub" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
 wf_assert_rc "T7.14 toml unexpected subtable --backup exits 0" 0 "$rc" "$out"
-wf_assert_eq "T7.15 toml unexpected subtable post-backup --check unchanged" "unchanged" "$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_sub" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
+wf_assert_eq "T7.15 toml unexpected subtable post-backup --check unchanged" "unchanged" "$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_sub" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
 
 # TOML inline table conflict with --backup
 conf_toml_inline="${WF_TEST_TMP}/conflict/inline.toml"
 printf 'mcp_servers = { "ai-harness-rag" = { command = "python3", args = ["/opt/rag/rag_mcp.py", "--db", "/opt/rag/k.sqlite"] }, "agent-context" = { command = "/old/py", args = ["-m", "agent_context.cli", "mcp"], env = { PYTHONPATH = "/old/src" } } }\n' > "$conf_toml_inline"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_inline" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_inline" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T7.16 toml inline conflict without --backup exits 4" 4 "$rc" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_inline" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_inline" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
 wf_assert_rc "T7.17 toml inline conflict --backup exits 0" 0 "$rc" "$out"
-wf_assert_eq "T7.18 toml inline conflict post-backup --check unchanged" "unchanged" "$(python3 -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_inline" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
+wf_assert_eq "T7.18 toml inline conflict post-backup --check unchanged" "unchanged" "$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$conf_toml_inline" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check)"
 
 # TOML inline table multiple dotted keys (keep at start/middle/end/interleaved/none)
 _assert_inline_multi_case() {
@@ -504,15 +506,15 @@ _assert_inline_multi_case() {
   printf '%s\n' "$content" > "$cfg"
 
   rc=0
-  out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+  out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
   wf_assert_eq "${tag} --check outputs conflict" "conflict" "$out"
 
   rc=0
-  out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+  out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
   wf_assert_rc "${tag} without --backup exits 4" 4 "$rc" "$out"
 
   rc=0
-  out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
+  out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --backup 2>&1) || rc=$?
   wf_assert_rc "${tag} --backup exits 0" 0 "$rc" "$out"
   wf_assert_eq "${tag} --backup outputs updated" "updated" "$out"
 
@@ -546,7 +548,7 @@ for r in roots:
 print("ok")' "$PY_TOOL" "$cfg" "$AC_PYTHON" "$AC_ROOT" "$expect_keep" 2>&1) || rc=$?
   wf_assert_rc "${tag} produces valid TOML preserving keep" 0 "$rc" "$out"
 
-  out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || true
+  out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || true
   wf_assert_eq "${tag} post-backup --check unchanged" "unchanged" "$out"
 }
 
@@ -564,7 +566,7 @@ mkdir -p "$(dirname "$bad_json")"
 printf '{broken json\n' > "$bad_json"
 bad_json_sum=$(_file_cksum "$bad_json")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$bad_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$bad_json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T8.1 invalid json exits 2" 2 "$rc" "$out"
 wf_assert_eq "T8.2 invalid json untouched" "$bad_json_sum" "$(_file_cksum "$bad_json")"
 
@@ -572,7 +574,7 @@ bad_toml="${WF_TEST_TMP}/bad/bad.toml"
 printf '[mcp_servers.broken\ncommand = "x"\n' > "$bad_toml"
 bad_toml_sum=$(_file_cksum "$bad_toml")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format toml --config-path "$bad_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format toml --config-path "$bad_toml" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" 2>&1) || rc=$?
 wf_assert_rc "T8.3 invalid toml exits 2" 2 "$rc" "$out"
 wf_assert_eq "T8.4 invalid toml untouched" "$bad_toml_sum" "$(_file_cksum "$bad_toml")"
 
@@ -582,59 +584,59 @@ wf_assert_eq "T8.4 invalid toml untouched" "$bad_toml_sum" "$(_file_cksum "$bad_
 guard_cfg="${WF_TEST_TMP}/guard/cfg.json"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format xml --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format xml --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T9.1 reject unsupported format (exit 1)" 1 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" 2>&1) || rc=$?
 wf_assert_rc "T9.2 reject missing --ac-root (exit 1)" 1 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "python3" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "python3" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T9.3 reject bare python3 (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "/usr/bin/python3" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "/usr/bin/python3" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T9.4 reject system /usr/bin/python3 (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "relative/cfg.json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "relative/cfg.json" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T9.5 reject relative config-path (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "relative/ac" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "relative/ac" --check 2>&1) || rc=$?
 wf_assert_rc "T9.6 reject relative ac-root (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "-bad/python" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "-bad/python" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T9.7 reject leading dash in ac-python (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --ac-config-dir "/tmp/bad"$'\t'"cfg" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --ac-config-dir "/tmp/bad"$'\t'"cfg" --check 2>&1) || rc=$?
 wf_assert_rc "T9.8 reject control char in ac-config-dir (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --ac-local-config "/tmp/--trust-process-cwd-for/cfg.toml" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --ac-local-config "/tmp/--trust-process-cwd-for/cfg.toml" --check 2>&1) || rc=$?
 wf_assert_rc "T9.9 reject --trust-process-cwd-for in path (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "/tmp/my-rebuild-dir" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "/tmp/my-rebuild-dir" --check 2>&1) || rc=$?
 wf_assert_rc "T9.10 reject rebuild keyword in ac-root (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "/tmp/my-reconcile-dir" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "/tmp/my-reconcile-dir" --check 2>&1) || rc=$?
 wf_assert_rc "T9.11 reject reconcile keyword in ac-root (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "/tmp/my-index-dir" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "/tmp/my-index-dir" --check 2>&1) || rc=$?
 wf_assert_rc "T9.12 reject index keyword in ac-root (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "/tmp/my-worker-dir" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --ac-python "$AC_PYTHON" --ac-root "/tmp/my-worker-dir" --check 2>&1) || rc=$?
 wf_assert_rc "T9.13 reject worker keyword in ac-root (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --server-name "bad/name" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" --format json --config-path "$guard_cfg" --server-name "bad/name" --ac-python "$AC_PYTHON" --ac-root "$AC_ROOT" --check 2>&1) || rc=$?
 wf_assert_rc "T9.14 reject invalid server-name (exit 3)" 3 "$rc" "$out"
 
 wf_assert_eq "T9.15 guardrail checks did not create guard_cfg" "0" "$([ -e "$guard_cfg" ] && echo 1 || echo 0)"
