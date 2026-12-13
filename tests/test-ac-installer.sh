@@ -519,7 +519,7 @@ wf_assert_eq "T7.2 conflicting .claude.json untouched" "$c7_claude_sha" "$(_sha2
 wf_assert_eq "T7.3 pre-flight prevented agy mcp_config.json" "absent" "$([ -e "${c7_home}/.gemini/config/mcp_config.json" ] && echo present || echo absent)"
 wf_assert_eq "T7.4 pre-flight prevented codex config.toml" "absent" "$([ -e "${c7_home}/.codex/config.toml" ] && echo present || echo absent)"
 wf_assert_eq "T7.5 pre-flight prevented roles.conf" "absent" "$([ -e "$c7_cfg" ] && echo present || echo absent)"
-wf_assert_eq "T7.6 pre-flight prevented skill symlinks" "absent" "$([ -e "${c7_home}/.gemini/config/skills" ] && echo present || echo absent)"
+wf_assert_eq "T7.6 pre-flight prevented skill symlinks" "absent" "$([ -e "${c7_home}/.agents/skills" ] && echo present || echo absent)"
 wf_assert_eq "T7.7 pre-flight prevented rag git clone" "absent" "$([ -e "$c7_rag_dest" ] && echo present || echo absent)"
 
 # =============================================================================

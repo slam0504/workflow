@@ -102,7 +102,7 @@ cd workflow
 
 | Agent ID | 名稱 | 預設 skills 目錄 | Skills 目錄環境變數覆寫 |
 |---|---|---|---|
-| `agy` | Antigravity (AGY) | `~/.gemini/config/skills` | `WORKFLOW_SKILLS_DIR_AGY` |
+| `agy` | Antigravity (AGY) | `~/.agents/skills` | `WORKFLOW_SKILLS_DIR_AGY` |
 | `claude` | Claude Code | `~/.claude/skills` | `WORKFLOW_SKILLS_DIR_CLAUDE` |
 | `codex` | Codex | `~/.agents/skills` | `WORKFLOW_SKILLS_DIR_CODEX` |
 

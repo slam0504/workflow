@@ -406,7 +406,7 @@ wf_assert_eq "T10b corrupt JSON untouched" '{not valid json' "$(cat "${c10_home}
 wf_assert_eq "T10c pre-flight prevented git clone" "absent" "$([ -e "$c10_dest" ] && echo present || echo absent)"
 wf_assert_eq "T10d pre-flight prevented roles.conf write" "absent" "$([ -e "$c10_cfg" ] && echo present || echo absent)"
 wf_assert_eq "T10e pre-flight prevented claude skill symlinks" "absent" "$([ -e "${c10_home}/.claude/skills" ] && echo present || echo absent)"
-wf_assert_eq "T10f pre-flight prevented agy skill symlinks" "absent" "$([ -e "${c10_home}/.gemini/config/skills" ] && echo present || echo absent)"
+wf_assert_eq "T10f pre-flight prevented agy skill symlinks" "absent" "$([ -e "${c10_home}/.agents/skills" ] && echo present || echo absent)"
 wf_assert_eq "T10g pre-flight prevented codex mcp config" "absent" "$([ -e "${c10_home}/.codex/config.toml" ] && echo present || echo absent)"
 
 # =============================================================================
