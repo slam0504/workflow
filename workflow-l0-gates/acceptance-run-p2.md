@@ -9,10 +9,10 @@
 - 指定案例（6 個）：WFL0_S03_1、WFL0_S03_2、WFL0_S03_3、WFL0_S04_1、WFL0_S04_2、WFL0_S04_3
 - 必驗案例 6 個（指定共 6 個案例，核准例外 0 個；規格共 17 個案例）：通過 6 個、未通過 0 個
 - 指令：python3 -B bdd-acceptance/tools/junit_runner.py --out {junit_dir} --pattern 'test_workflow_l0_gates_*_bdd.py' tests
-- 開始：2026-12-13T16:58:42.103+08:00
-- 結束：2026-12-13T16:58:51.272+08:00
+- 開始：2026-12-13T17:08:59.971+08:00
+- 結束：2026-12-13T17:09:09.586+08:00
 - 測試指令結束碼：0
-- HEAD：ab166ce6ce804b07e2d885bc3d87ac38bd8d6476
+- HEAD：c1948c3d31845f872c8ecd1b02a999f2de538f20
 - 規格：docs/acceptance/workflow-l0-gates.md
 - 規格雜湊：bcbbca38bc2e07b3ee950cfcdc82f25269daa659
 - 核准紀錄版本：v1
@@ -20,10 +20,10 @@
 - 作業系統：Darwin
 - ac_trace.py 路徑：/Users/eason/playground/workflow-l0-p2/bdd-acceptance/tools/ac_trace.py
 - ac_trace.py 內容雜湊：cb363996996c8a993afa8bf1025639b77e72ed8e
-- ac_trace.py 所在 commit：ab166ce6ce804b07e2d885bc3d87ac38bd8d6476
+- ac_trace.py 所在 commit：c1948c3d31845f872c8ecd1b02a999f2de538f20
 - ac_trace.py 位於受測工作目錄之外：否
 - 執行型態：當時執行
-- 執行目錄：/Users/eason/playground/workflow-l0-p2/.scratch/ac-runs/2c4d9fe5
+- 執行目錄：/Users/eason/playground/workflow-l0-p2/.scratch/ac-runs/d0441362
 
 ## 未通過案例
 
@@ -40,8 +40,8 @@
 ### 紅燈證據綁定
 
 - 紅燈 commit 6e2482cd70f5545f7cd934c0c7c41f36458983b9 是 HEAD 的祖先；測試檔 git diff --stat（紅燈 commit 到 HEAD）：
-     tests/test_workflow_l0_gates_p2_bdd.py | 206 +++++++++++++++++++++++++++++++++
-     1 file changed, 206 insertions(+)
+     tests/test_workflow_l0_gates_p2_bdd.py | 370 +++++++++++++++++++++++++++++++++
+     1 file changed, 370 insertions(+)
 
 ### 以 fake 通過
 
