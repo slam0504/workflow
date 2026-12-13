@@ -1029,6 +1029,39 @@ while [ -n "$rest_agents" ]; do
   done
 done
 
+# Deduplicate plan entries by target_path (keep first occurrence; Bash 3.2 compatible)
+dedup_sources=()
+dedup_targets=()
+dedup_count=0
+idx=0
+while [ "$idx" -lt "$plan_count" ]; do
+  cand_target="${plan_targets[$idx]}"
+  cand_source="${plan_sources[$idx]}"
+  is_dup=0
+  dup_idx=0
+  while [ "$dup_idx" -lt "$dedup_count" ]; do
+    if [ "${dedup_targets[$dup_idx]}" = "$cand_target" ]; then
+      is_dup=1
+      break
+    fi
+    dup_idx=$((dup_idx + 1))
+  done
+  if [ "$is_dup" -eq 0 ]; then
+    dedup_sources[$dedup_count]="$cand_source"
+    dedup_targets[$dedup_count]="$cand_target"
+    dedup_count=$((dedup_count + 1))
+  fi
+  idx=$((idx + 1))
+done
+if [ "$dedup_count" -gt 0 ]; then
+  plan_sources=("${dedup_sources[@]}")
+  plan_targets=("${dedup_targets[@]}")
+else
+  plan_sources=()
+  plan_targets=()
+fi
+plan_count="$dedup_count"
+
 _print_dry_run_config() {
   printf '[DRY-RUN] Config path: %s\n' "$cfg_path"
   printf '[DRY-RUN] Config contents:\n'

@@ -233,7 +233,8 @@ run_combo_test "1agent_agy" "agy" "agy" "agy" "agy"
 
 # Check unselected agents did not get skills created in 1-agent claude
 wf_assert_eq "T2-1agent_claude no codex skills dir" "absent" "$([ -e "${WF_TEST_TMP}/combo-1agent_claude/home/.agents/skills" ] && echo present || echo absent)"
-wf_assert_eq "T2-1agent_claude no agy skills dir" "absent" "$([ -e "${WF_TEST_TMP}/combo-1agent_claude/home/.gemini/config/skills" ] && echo present || echo absent)"
+wf_assert_eq "T2-1agent_claude no agy skills dir" "absent" "$([ -e "${WF_TEST_TMP}/combo-1agent_claude/home/.agents/skills" ] && echo present || echo absent)"
+wf_assert_eq "T2-1agent_claude no legacy agy skills dir" "absent" "$([ -e "${WF_TEST_TMP}/combo-1agent_claude/home/.gemini/config/skills" ] && echo present || echo absent)"
 
 # Explicit role & skill overrides in non-interactive mode
 ov_dir="${WF_TEST_TMP}/override-install"
@@ -545,17 +546,32 @@ assert_link_points_to "T9b WORKFLOW_SKILLS_DIR_AGY link" "${WORKFLOW_SKILLS_DIR_
 assert_link_points_to "T9c WORKFLOW_SKILLS_DIR_CLAUDE link" "${WORKFLOW_SKILLS_DIR_CLAUDE}/git-branch-workflow" "${REPO_ROOT}/git-branch-workflow/skill"
 assert_link_points_to "T9d WORKFLOW_SKILLS_DIR_CODEX link" "${WORKFLOW_SKILLS_DIR_CODEX}/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill"
 wf_assert_eq "T9e default home claude dir untouched when overridden" "absent" "$([ -e "${env_home}/.claude" ] && echo present || echo absent)"
+wf_assert_eq "T9g default home agents dir untouched when overridden" "absent" "$([ -e "${env_home}/.agents" ] && echo present || echo absent)"
 
 out=$("$INSTALL_SH" --status --home "$env_home" --config "$env_cfg" 2>&1)
 wf_assert_contains "T9f --status respects WORKFLOW_SKILLS_DIR_*" "$out" "agy/teamwork-workflow:[[:space:]]*ok"
 
 unset WORKFLOW_SKILLS_DIR_AGY WORKFLOW_SKILLS_DIR_CLAUDE WORKFLOW_SKILLS_DIR_CODEX
 
+# Partial override: WORKFLOW_SKILLS_DIR_AGY differs from codex default (.agents/skills) -> both installed
+env_home2="${env_dir}/home2"
+env_cfg2="${env_dir}/roles2.conf"
+mkdir -p "$env_home2"
+WORKFLOW_SKILLS_DIR_AGY="${env_dir}/only-agy"
+export WORKFLOW_SKILLS_DIR_AGY
+rc=0
+out=$("$INSTALL_SH" --non-interactive --agents agy,codex --home "$env_home2" --config "$env_cfg2" 2>&1) || rc=$?
+wf_assert_rc "T9h partial WORKFLOW_SKILLS_DIR_AGY override with agy,codex exit 0" 0 "$rc" "$out"
+assert_link_points_to "T9i partial override installs agy to custom dir" "${WORKFLOW_SKILLS_DIR_AGY}/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill"
+assert_link_points_to "T9j partial override installs codex to .agents/skills" "${env_home2}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill"
+unset WORKFLOW_SKILLS_DIR_AGY
+
 # --- 10. Real $HOME sentinel self-test and verification ---
 sent_home="${WF_TEST_TMP}/sentinel-fixture"
 mkdir -p "${sent_home}/.config/workflow" "${sent_home}/.claude/skills/custom" "${sent_home}/.agents/skills/empty_dir" "${sent_home}/.gemini/config/skills"
 printf 'initial-config-data\n' > "${sent_home}/.config/workflow/roles.conf"
 printf 'nested-v1\n' > "${sent_home}/.claude/skills/custom/nested.txt"
+ln -s "/tmp/some-sentinel-target" "${sent_home}/.agents/skills/my_link"
 ln -s "/tmp/some-sentinel-target" "${sent_home}/.gemini/config/skills/my_link"
 
 sent_snap1=$(_snapshot_home_paths "$sent_home")
@@ -584,4 +600,59 @@ wf_assert_contains "T11f install.sh --dry-run normalizes --config" "$win_home_dr
 wf_assert_contains "T11g install.sh --dry-run normalizes --home" "$win_home_dry" '/c/Gas/win-home/\.claude/skills/'
 wf_assert_not_contains "T11h install.sh --dry-run never produces /C:/" "$win_home_dry" '/[Cc]:/'
 
-wf_test_summary 208
+# --- 12. Shared target_path deduplication (agy,codex) ---
+dedup_dir="${WF_TEST_TMP}/dedup-agy-codex"
+dedup_home="${dedup_dir}/home"
+dedup_cfg="${dedup_dir}/roles.conf"
+mkdir -p "$dedup_home"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --dry-run --agents agy,codex --home "$dedup_home" --config "$dedup_cfg" 2>&1) || rc=$?
+wf_assert_rc "T12a agy,codex --dry-run exit 0" 0 "$rc" "$out"
+dry_tw_cnt=$(printf '%s\n' "$out" | grep -cF "[DRY-RUN] ln -s ${REPO_ROOT}/teamwork-workflow/skill ${dedup_home}/.agents/skills/teamwork-workflow" || true)
+wf_assert_eq "T12b agy,codex --dry-run prints teamwork-workflow ln -s once" "1" "$dry_tw_cnt"
+dry_total_cnt=$(printf '%s\n' "$out" | grep -cF "[DRY-RUN] ln -s " || true)
+wf_assert_eq "T12c agy,codex --dry-run prints 3 total ln -s lines" "3" "$dry_total_cnt"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents agy,codex --home "$dedup_home" --config "$dedup_cfg" 2>&1) || rc=$?
+wf_assert_rc "T12d agy,codex install exit 0" 0 "$rc" "$out"
+ok_tw_cnt=$(printf '%s\n' "$out" | grep -cF "${dedup_home}/.agents/skills/teamwork-workflow" || true)
+wf_assert_eq "T12e agy,codex install writes teamwork-workflow link once" "1" "$ok_tw_cnt"
+unchanged_cnt=$(printf '%s\n' "$out" | grep -cF "[OK] (unchanged) ${dedup_home}/.agents/skills/" || true)
+wf_assert_eq "T12f agy,codex fresh install emits zero unchanged lines" "0" "$unchanged_cnt"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --status --home "$dedup_home" --config "$dedup_cfg" 2>&1) || rc=$?
+wf_assert_rc "T12g agy,codex --status exit 0" 0 "$rc" "$out"
+wf_assert_contains "T12h --status keeps agy/teamwork-workflow" "$out" "agy/teamwork-workflow:[[:space:]]*ok"
+wf_assert_contains "T12i --status keeps codex/teamwork-workflow" "$out" "codex/teamwork-workflow:[[:space:]]*ok"
+wf_assert_contains "T12j --status keeps agy/bdd-acceptance" "$out" "agy/bdd-acceptance:[[:space:]]*ok"
+wf_assert_contains "T12k --status keeps codex/bdd-acceptance" "$out" "codex/bdd-acceptance:[[:space:]]*ok"
+
+dedup_conf_home="${dedup_dir}/conf-home"
+dedup_conf_cfg="${dedup_dir}/conf.conf"
+mkdir -p "${dedup_conf_home}/.agents/skills"
+printf 'shared-conflict\n' > "${dedup_conf_home}/.agents/skills/teamwork-workflow"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents agy,codex --home "$dedup_conf_home" --config "$dedup_conf_cfg" 2>&1) || rc=$?
+wf_assert_rc_nonzero_contains "T12l agy,codex conflict rejects with path" "$rc" "$out" "${dedup_conf_home}/.agents/skills/teamwork-workflow"
+conf_err_cnt=$(printf '%s\n' "$out" | grep -cF "Error: conflict (conflict-file) at ${dedup_conf_home}/.agents/skills/teamwork-workflow" || true)
+wf_assert_eq "T12m agy,codex conflict reports error once" "1" "$conf_err_cnt"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --dry-run --backup --agents agy,codex --home "$dedup_conf_home" --config "$dedup_conf_cfg" 2>&1) || rc=$?
+wf_assert_rc "T12n agy,codex --dry-run --backup exit 0" 0 "$rc" "$out"
+dry_mv_cnt=$(printf '%s\n' "$out" | grep -cF "[DRY-RUN] mv ${dedup_conf_home}/.agents/skills/teamwork-workflow " || true)
+wf_assert_eq "T12o agy,codex --dry-run --backup prints mv once" "1" "$dry_mv_cnt"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --backup --agents agy,codex --home "$dedup_conf_home" --config "$dedup_conf_cfg" 2>&1) || rc=$?
+wf_assert_rc "T12p agy,codex --backup exit 0" 0 "$rc" "$out"
+bak_tw_cnt=$(find "${dedup_conf_home}/.agents/skills" -maxdepth 1 -name 'teamwork-workflow.bak.*' | wc -l | tr -d ' ')
+wf_assert_eq "T12q agy,codex --backup creates one backup file" "1" "$bak_tw_cnt"
+real_mv_cnt=$(printf '%s\n' "$out" | grep -cF "[BACKUP] mv ${dedup_conf_home}/.agents/skills/teamwork-workflow " || true)
+wf_assert_eq "T12r agy,codex --backup prints [BACKUP] mv once" "1" "$real_mv_cnt"
+
+wf_test_summary 231
