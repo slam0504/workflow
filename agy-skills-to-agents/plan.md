@@ -20,7 +20,7 @@ Plan-Audit-Status: reviewed
 ### Planner 裁決
 | # | 裁決 | 需使用者確認 |
 |---|---|---|
-| 1 | uninstall **不新增** `--agent` 旗標。AC-3 的「只移除單一 agent」解讀為設定檔只列單一 agent，並依 `target_path` 去重。新增旗標約多 0.2–0.4 pt。 | **是** |
+| 1 | uninstall **不新增** `--agent` 旗標。AC-3 的「僅移除其中一個 agent」透過 `install.sh` 重設縮減 agents（保留共用 `~/.agents/skills` symlink），`uninstall.sh` 依設定檔單一／多 agent 去重處理。新增旗標約多 0.2–0.4 pt。 | **已由使用者確認同意** |
 | 2 | 舊路徑清理函式放 `lib/installer-lib.sh`，M3 建立，M5 重用。 | 否 |
 | 3 | install 先寫新 symlink，成功後才清舊路徑。 | 否 |
 | 4 | 去重以 `target_path` 字串為準，保留第一筆。 | 否 |
@@ -72,7 +72,7 @@ Plan-Audit-Status: reviewed
   2. `tests/test-config-lib.sh` 把 L274 與 L283/286/287/290 的路徑與 override 預期值改為 `.agents/skills`。
   3. 確認 `agent_agy_mcp_config_relpath` 未變動。
 - **允許修改檔案**： `agents.d/agy.sh`、`tests/test-config-lib.sh`
-- **禁止修改檔案**： `install.sh`、`uninstall.sh`、`lib/*`、`locales/*`、`README.md`、其他 `tests/*`
+- **禁止修改檔案**： `install.sh`、`uninstall.sh`、`lib/*`、`locales/*`、`README.md`
 - **建議 Builder Tier**： fast
 - **自動化驗收指令**：
   - `/bin/bash tests/scan-quiet.sh /bin/bash tests/test-config-lib.sh`
@@ -90,7 +90,7 @@ Plan-Audit-Status: reviewed
   4. 新增案例：agy + codex 同時選取時，只寫一次、無重複衝突訊息、`--status` 仍輸出兩筆。
   5. 更新 `wf_test_summary` 總數。
 - **允許修改檔案**： `install.sh`、`tests/test-installer.sh`
-- **禁止修改檔案**： `agents.d/*`、`uninstall.sh`、`lib/*`、`locales/*`、`README.md`、其他 `tests/*`
+- **禁止修改檔案**： `agents.d/*`、`uninstall.sh`、`lib/*`、`locales/*`、`README.md`
 - **建議 Builder Tier**： default
 - **自動化驗收指令**：
   - `/bin/bash tests/scan-quiet.sh /bin/bash tests/test-installer.sh`
@@ -115,7 +115,7 @@ Plan-Audit-Status: reviewed
   5. `tests/test_cli_i18n_bdd.py` 補上新 key 的雙語檢查。
   6. 更新 `wf_test_summary` 總數。
 - **允許修改檔案**： `install.sh`、`lib/installer-lib.sh`、`locales/en.sh`、`locales/zh-TW.sh`、`tests/test-installer.sh`、`tests/test_cli_i18n_bdd.py`
-- **禁止修改檔案**： `agents.d/*`、`uninstall.sh`、`lib/workflow-common.sh`、`README.md`、其他 `tests/*`
+- **禁止修改檔案**： `agents.d/*`、`uninstall.sh`、`lib/workflow-common.sh`、`README.md`
 - **建議 Builder Tier**： high
 - **自動化驗收指令**：
   - `/bin/bash tests/scan-quiet.sh /bin/bash tests/test-installer.sh`
@@ -132,7 +132,7 @@ Plan-Audit-Status: reviewed
   3. 新增案例：agy + codex 共用目錄時只刪一次；單一 agent 設定時範圍正確。
   4. 更新 `wf_test_summary` 總數。
 - **允許修改檔案**： `uninstall.sh`、`tests/test-uninstall.sh`
-- **禁止修改檔案**： `agents.d/*`、`install.sh`、`lib/*`、`locales/*`、`README.md`、其他 `tests/*`
+- **禁止修改檔案**： `agents.d/*`、`install.sh`、`lib/*`、`locales/*`、`README.md`
 - **建議 Builder Tier**： default
 - **自動化驗收指令**：
   - `/bin/bash tests/scan-quiet.sh /bin/bash tests/test-uninstall.sh`
@@ -148,7 +148,7 @@ Plan-Audit-Status: reviewed
   4. `tests/test-uninstall.sh` 新增案例：舊 symlink 被移除、第三方保留、預覽不刪除、override 等於舊路徑時跳過、symlink 元件不安全時中止。
   5. 更新 `wf_test_summary` 總數。
 - **允許修改檔案**： `uninstall.sh`、`locales/en.sh`、`locales/zh-TW.sh`、`tests/test-uninstall.sh`、`tests/test_cli_i18n_bdd.py`
-- **禁止修改檔案**： `agents.d/*`、`install.sh`、`lib/installer-lib.sh`、`README.md`、其他 `tests/*`
+- **禁止修改檔案**： `agents.d/*`、`install.sh`、`lib/installer-lib.sh`、`README.md`
 - **建議 Builder Tier**： high
 - **自動化驗收指令**：
   - `/bin/bash tests/scan-quiet.sh /bin/bash tests/test-uninstall.sh`
@@ -165,7 +165,7 @@ Plan-Audit-Status: reviewed
   2. `tests/test-ac-installer.sh` L522 與 `tests/test-rag-installer.sh` L409 改為新路徑。
   3. 必要時更新兩個檔案的 `wf_test_summary` 總數。
 - **允許修改檔案**： `README.md`、`tests/test-ac-installer.sh`、`tests/test-rag-installer.sh`
-- **禁止修改檔案**： `agents.d/*`、`install.sh`、`uninstall.sh`、`lib/*`、`locales/*`、其餘 `tests/*`
+- **禁止修改檔案**： `agents.d/*`、`install.sh`、`uninstall.sh`、`lib/*`、`locales/*`
 - **建議 Builder Tier**： fast
 - **自動化驗收指令**：
   - `/bin/bash tests/scan-quiet.sh /bin/bash tests/test-ac-installer.sh`
@@ -193,6 +193,23 @@ Plan-Audit-Status: reviewed
   - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/test_cli_i18n_bdd.py`
   - `grep -rn 'gemini/config/skills' --include='*.sh' --include='*.md' --include='*.py' .`
 - **對應驗收標準**： AC-1、AC-2、AC-3、AC-4、AC-5
+
+### M7.5: 修正 Final Audit r1 阻塞項（跨 agent 舊路徑保護與共用縮減回歸）
+- **目標**： 修正 Final Audit r1 阻塞項 B2（舊路徑清理保護全部已選取 agent 目標目錄）、補足 B1 雙向 `agy,codex` 縮減保留測試並將 `tests/test-installer.sh` 的真實 HOME 比對移至檔尾。
+- **前置依賴**： M7（Final Audit r1 完成）。
+- **子任務**：
+  1. 擴充 `lib/installer-lib.sh` 的 `wf_legacy_agy_cleanup_status` 與 `wf_cleanup_legacy_agy_skills`，支援比對全部作用中 agent 的目標目錄（不限 `agy` 自身），任一與舊路徑等價時即 `skip-equivalent` 跳過清理。
+  2. 更新 `install.sh` 與 `uninstall.sh` 傳入全部作用中 agent 的 skills 目錄清單。
+  3. `tests/test-installer.sh` 新增回歸案例：`WORKFLOW_SKILLS_DIR_CODEX=<legacy>` 搭配 `--agents agy,codex`（dry-run 與實際安裝皆保留 Codex 連結）、雙向 `agy,codex` → `codex` 與 `agy,codex` → `agy` 重設保留共用 `~/.agents/skills` 連結，並將 `REAL_HOME_AFTER` 檢查移至檔尾。
+  4. `tests/test-uninstall.sh` 新增 `WORKFLOW_SKILLS_DIR_CODEX=<legacy>` 搭配 `agy,codex` 卸載不重複處理／保留第三方案例，更新兩檔 `wf_test_summary`。
+- **允許修改檔案**： `lib/installer-lib.sh`、`install.sh`、`uninstall.sh`、`tests/test-installer.sh`、`tests/test-uninstall.sh`
+- **禁止修改檔案**： `agents.d/*`、`locales/*`、`README.md`、`lib/workflow-common.sh`
+- **建議 Builder Tier**： high
+- **自動化驗收指令**：
+  - `/bin/bash tests/scan-quiet.sh /bin/bash tests/test-installer.sh`
+  - `/bin/bash tests/scan-quiet.sh /bin/bash tests/test-uninstall.sh`
+  - `PATH="/opt/homebrew/bin:$PATH" shellcheck -S warning lib/installer-lib.sh install.sh uninstall.sh tests/test-installer.sh tests/test-uninstall.sh`
+- **對應驗收標準**： AC-2、AC-3、AC-4、AC-5
 
 ---
 
