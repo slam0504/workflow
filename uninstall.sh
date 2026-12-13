@@ -344,12 +344,40 @@ if [ "$has_unsafe" -ne 0 ]; then
   exit 2
 fi
 
+# Deduplicate plan entries by target_path string (keep first occurrence)
+dedup_agents=()
+dedup_skills=()
+dedup_sources=()
+dedup_targets=()
+dedup_count=0
 idx=0
 while [ "$idx" -lt "$plan_count" ]; do
-  p_agent="${plan_agents[$idx]}"
-  p_skill="${plan_skills[$idx]}"
-  p_src="${plan_sources[$idx]}"
-  p_target="${plan_targets[$idx]}"
+  cand_target="${plan_targets[$idx]}"
+  is_dup=0
+  dedup_i=0
+  while [ "$dedup_i" -lt "$dedup_count" ]; do
+    if [ "${dedup_targets[$dedup_i]}" = "$cand_target" ]; then
+      is_dup=1
+      break
+    fi
+    dedup_i=$((dedup_i + 1))
+  done
+  if [ "$is_dup" -eq 0 ]; then
+    dedup_agents[$dedup_count]="${plan_agents[$idx]}"
+    dedup_skills[$dedup_count]="${plan_skills[$idx]}"
+    dedup_sources[$dedup_count]="${plan_sources[$idx]}"
+    dedup_targets[$dedup_count]="$cand_target"
+    dedup_count=$((dedup_count + 1))
+  fi
+  idx=$((idx + 1))
+done
+
+idx=0
+while [ "$idx" -lt "$dedup_count" ]; do
+  p_agent="${dedup_agents[$idx]}"
+  p_skill="${dedup_skills[$idx]}"
+  p_src="${dedup_sources[$idx]}"
+  p_target="${dedup_targets[$idx]}"
   state=$(wf_symlink_state "$p_target" "$p_src")
 
   case "$state" in

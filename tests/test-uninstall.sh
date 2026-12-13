@@ -18,8 +18,7 @@ _snapshot_home_paths() {
   for p in \
     "${base_home}/.config/workflow" \
     "${base_home}/.claude/skills" \
-    "${base_home}/.agents/skills" \
-    "${base_home}/.gemini/config/skills"; do
+    "${base_home}/.agents/skills"; do
     if [ ! -e "$p" ] && [ ! -L "$p" ]; then
       printf 'absent|%s\n' "$p"
       continue
@@ -118,7 +117,7 @@ wf_assert_contains "T1c default preview reminds --yes" "$out" "with --yes"
 wf_assert_contains "T1d default preview lists claude/teamwork-workflow" "$out" "${p_home}/\\.claude/skills/teamwork-workflow"
 wf_assert_eq "T1e default preview keeps claude/teamwork-workflow link" "ok" "$(wf_symlink_state "${p_home}/.claude/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
 wf_assert_eq "T1f default preview keeps codex/bdd-acceptance link" "ok" "$(wf_symlink_state "${p_home}/.agents/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
-wf_assert_eq "T1g default preview keeps agy/git-branch-workflow link" "ok" "$(wf_symlink_state "${p_home}/.gemini/config/skills/git-branch-workflow" "${REPO_ROOT}/git-branch-workflow/skill")"
+wf_assert_eq "T1g default preview keeps agy/git-branch-workflow link" "ok" "$(wf_symlink_state "${p_home}/.agents/skills/git-branch-workflow" "${REPO_ROOT}/git-branch-workflow/skill")"
 wf_assert_eq "T1h default preview keeps roles.conf" "present" "$([ -f "$p_cfg" ] && echo present || echo absent)"
 
 rc=0
@@ -144,9 +143,9 @@ wf_assert_eq "T2d claude/bdd-acceptance removed" "missing" "$(wf_symlink_state "
 wf_assert_eq "T2e codex/teamwork-workflow removed" "missing" "$(wf_symlink_state "${p_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
 wf_assert_eq "T2f codex/git-branch-workflow removed" "missing" "$(wf_symlink_state "${p_home}/.agents/skills/git-branch-workflow" "${REPO_ROOT}/git-branch-workflow/skill")"
 wf_assert_eq "T2g codex/bdd-acceptance removed" "missing" "$(wf_symlink_state "${p_home}/.agents/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
-wf_assert_eq "T2h agy/teamwork-workflow removed" "missing" "$(wf_symlink_state "${p_home}/.gemini/config/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
-wf_assert_eq "T2i agy/git-branch-workflow removed" "missing" "$(wf_symlink_state "${p_home}/.gemini/config/skills/git-branch-workflow" "${REPO_ROOT}/git-branch-workflow/skill")"
-wf_assert_eq "T2j agy/bdd-acceptance removed" "missing" "$(wf_symlink_state "${p_home}/.gemini/config/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
+wf_assert_eq "T2h agy/teamwork-workflow removed" "missing" "$(wf_symlink_state "${p_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T2i agy/git-branch-workflow removed" "missing" "$(wf_symlink_state "${p_home}/.agents/skills/git-branch-workflow" "${REPO_ROOT}/git-branch-workflow/skill")"
+wf_assert_eq "T2j agy/bdd-acceptance removed" "missing" "$(wf_symlink_state "${p_home}/.agents/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
 wf_assert_eq "T2k roles.conf preserved without --purge-config" "present" "$([ -f "$p_cfg" ] && echo present || echo absent)"
 wf_assert_contains "T2l output informs config preserved" "$out" "purge-config|preserved|keep|KEEP"
 
@@ -524,10 +523,10 @@ wf_assert_eq "T6d custom install config purged" "absent" "$([ -e "$env_cfg" ] ||
 
 # --- 7. Real $HOME sentinel self-test and verification ---
 sent_home="${WF_TEST_TMP}/sentinel-fixture"
-mkdir -p "${sent_home}/.config/workflow" "${sent_home}/.claude/skills/custom" "${sent_home}/.agents/skills" "${sent_home}/.gemini/config/skills"
+mkdir -p "${sent_home}/.config/workflow" "${sent_home}/.claude/skills/custom" "${sent_home}/.agents/skills"
 printf 'initial-cfg\n' > "${sent_home}/.config/workflow/roles.conf"
 printf 'nested-v1\n' > "${sent_home}/.claude/skills/custom/nested.txt"
-ln -s "/tmp/sentinel-target-1" "${sent_home}/.gemini/config/skills/my_link"
+ln -s "/tmp/sentinel-target-1" "${sent_home}/.agents/skills/my_link"
 
 sent_snap1=$(_snapshot_home_paths "$sent_home")
 printf 'tampered-cfg\n' > "${sent_home}/.config/workflow/roles.conf"
@@ -538,7 +537,7 @@ printf 'nested-v2\n' > "${sent_home}/.claude/skills/custom/nested.txt"
 sent_snap3=$(_snapshot_home_paths "$sent_home")
 wf_assert_ne "T7b sentinel detects modified nested skill file" "$sent_snap2" "$sent_snap3"
 
-rm -f "${sent_home}/.gemini/config/skills/my_link"
+rm -f "${sent_home}/.agents/skills/my_link"
 sent_snap4=$(_snapshot_home_paths "$sent_home")
 wf_assert_ne "T7c sentinel detects deleted symlink" "$sent_snap3" "$sent_snap4"
 
@@ -552,4 +551,78 @@ wf_assert_rc "T8a uninstall.sh missing Windows config path exits 0" 0 "$rc" "$wi
 wf_assert_contains "T8b uninstall.sh normalizes Windows --config to /c/..." "$win_un_out" '/c/Gas/win-cfg/roles\.conf'
 wf_assert_not_contains "T8c uninstall.sh never produces /C:/" "$win_un_out" '/[Cc]:/'
 
-wf_test_summary 123
+# --- 9. Shared ~/.agents/skills deduplication and single-agent scope ---
+dedup_dir="${WF_TEST_TMP}/shared-dedup"
+dedup_home="${dedup_dir}/home"
+dedup_cfg="${dedup_dir}/roles.conf"
+mkdir -p "$dedup_home"
+"$INSTALL_SH" --non-interactive --agents agy,codex --home "$dedup_home" --config "$dedup_cfg" >/dev/null
+printf 'keep-shared-custom\n' > "${dedup_home}/.agents/skills/other-user-skill"
+
+rc=0
+out=$("$UNINSTALL_SH" --home "$dedup_home" --config "$dedup_cfg" 2>&1) || rc=$?
+wf_assert_rc "T9a agy,codex shared preview exit 0" 0 "$rc" "$out"
+dry_count=$(printf '%s\n' "$out" | grep -c '^\[DRY-RUN\] remove symlink ' || true)
+wf_assert_eq "T9b agy,codex shared preview removes each skill once (3)" "3" "$dry_count"
+wf_assert_contains "T9c agy,codex shared preview keeps first agent agy" "$out" 'agy/teamwork-workflow'
+wf_assert_not_contains "T9d agy,codex shared preview skips duplicate codex" "$out" 'codex/'
+
+rc=0
+out=$("$UNINSTALL_SH" --yes --home "$dedup_home" --config "$dedup_cfg" 2>&1) || rc=$?
+wf_assert_rc "T9e agy,codex shared --yes exit 0" 0 "$rc" "$out"
+rem_count=$(printf '%s\n' "$out" | grep -c '^\[REMOVED\] ' || true)
+wf_assert_eq "T9f agy,codex shared --yes removes 3 symlinks" "3" "$rem_count"
+wf_assert_not_contains "T9g agy,codex shared --yes prints no missing skip" "$out" '\[SKIP\].*: missing'
+wf_assert_not_contains "T9h agy,codex shared --yes does not mention codex/" "$out" 'codex/'
+wf_assert_eq "T9i agy,codex shared teamwork-workflow removed" "missing" "$(wf_symlink_state "${dedup_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T9j agy,codex shared git-branch-workflow removed" "missing" "$(wf_symlink_state "${dedup_home}/.agents/skills/git-branch-workflow" "${REPO_ROOT}/git-branch-workflow/skill")"
+wf_assert_eq "T9k agy,codex shared bdd-acceptance removed" "missing" "$(wf_symlink_state "${dedup_home}/.agents/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
+wf_assert_eq "T9l agy,codex shared non-repo file preserved" "keep-shared-custom" "$(cat "${dedup_home}/.agents/skills/other-user-skill")"
+
+# Single-agent roles.conf scope precision (agy only, claude present in same HOME)
+s1_dir="${WF_TEST_TMP}/single-agy"
+s1_home="${s1_dir}/home"
+s1_cfg="${s1_dir}/roles.conf"
+mkdir -p "$s1_home"
+"$INSTALL_SH" --non-interactive --agents agy,claude --home "$s1_home" --config "$s1_cfg" >/dev/null
+printf 'keep-agy-custom\n' > "${s1_home}/.agents/skills/custom-keep"
+wf_cfg_write "$s1_cfg" "$REPO_ROOT" "agy" "agy" "agy" "agy" "teamwork-workflow,git-branch-workflow,bdd-acceptance"
+
+rc=0
+out=$("$UNINSTALL_SH" --yes --home "$s1_home" --config "$s1_cfg" 2>&1) || rc=$?
+wf_assert_rc "T9m single-agent agy --yes exit 0" 0 "$rc" "$out"
+wf_assert_eq "T9n single-agent agy removes .agents/skills/teamwork-workflow" "missing" "$(wf_symlink_state "${s1_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T9o single-agent agy preserves .claude/skills/teamwork-workflow" "ok" "$(wf_symlink_state "${s1_home}/.claude/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_not_contains "T9p single-agent agy output does not mention claude/" "$out" 'claude/'
+wf_assert_eq "T9q single-agent agy preserves non-repo item" "keep-agy-custom" "$(cat "${s1_home}/.agents/skills/custom-keep")"
+
+# Single-agent roles.conf scope precision (codex only, claude present in same HOME)
+s2_dir="${WF_TEST_TMP}/single-codex"
+s2_home="${s2_dir}/home"
+s2_cfg="${s2_dir}/roles.conf"
+mkdir -p "$s2_home"
+"$INSTALL_SH" --non-interactive --agents claude,codex --home "$s2_home" --config "$s2_cfg" >/dev/null
+wf_cfg_write "$s2_cfg" "$REPO_ROOT" "codex" "codex" "codex" "codex" "teamwork-workflow,git-branch-workflow,bdd-acceptance"
+
+rc=0
+out=$("$UNINSTALL_SH" --yes --home "$s2_home" --config "$s2_cfg" 2>&1) || rc=$?
+wf_assert_rc "T9r single-agent codex --yes exit 0" 0 "$rc" "$out"
+wf_assert_eq "T9s single-agent codex removes .agents/skills/teamwork-workflow" "missing" "$(wf_symlink_state "${s2_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T9t single-agent codex preserves .claude/skills/teamwork-workflow" "ok" "$(wf_symlink_state "${s2_home}/.claude/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_not_contains "T9u single-agent codex output does not mention claude/ or agy/" "$out" '(claude|agy)/'
+
+# Distinct target_path when WORKFLOW_SKILLS_DIR_AGY is overridden (no over-dedup)
+split_dir="${WF_TEST_TMP}/split-agy-codex"
+split_home="${split_dir}/home"
+split_agy="${split_dir}/custom-agy-skills"
+split_cfg="${split_dir}/roles.conf"
+mkdir -p "$split_home" "$split_agy"
+WORKFLOW_SKILLS_DIR_AGY="$split_agy" "$INSTALL_SH" --non-interactive --agents agy,codex --skills teamwork-workflow --home "$split_home" --config "$split_cfg" >/dev/null
+
+rc=0
+out=$(WORKFLOW_SKILLS_DIR_AGY="$split_agy" "$UNINSTALL_SH" --yes --home "$split_home" --config "$split_cfg" 2>&1) || rc=$?
+wf_assert_rc "T9v split WORKFLOW_SKILLS_DIR_AGY --yes exit 0" 0 "$rc" "$out"
+wf_assert_eq "T9w split removes custom agy symlink" "missing" "$(wf_symlink_state "${split_agy}/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T9x split removes codex .agents/skills symlink" "missing" "$(wf_symlink_state "${split_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+
+wf_test_summary 147
