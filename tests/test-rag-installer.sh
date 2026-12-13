@@ -862,9 +862,32 @@ wf_assert_eq "T18ap --ac-* conflict rerun writes ac_root" "$c18_sp_ac" "$(wf_cfg
 wf_assert_eq "T18aq --ac-* conflict rerun writes ac_python" "$c18_sp_py" "$(wf_cfg_get "$c18_sp_cfg" ac_python)"
 
 # =============================================================================
+# 18. Default RAG repo URL and --rag-repo-url override (--dry-run)
+# =============================================================================
+c19_dir="${WF_TEST_TMP}/t19-default-rag-url"
+c19_home="${c19_dir}/home"
+c19_cfg="${c19_dir}/roles.conf"
+c19_dest="${c19_dir}/missing-harness"
+c19_override_url="https://example.com/custom/rag-harness.git"
+mkdir -p "$c19_home"
+
+rc=0
+def_url_dry=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --dry-run --agents claude --with-rag "$c19_dest" --home "$c19_home" --config "$c19_cfg" 2>&1) || rc=$?
+wf_assert_rc "T19a default rag repo url --dry-run exit 0" 0 "$rc" "$def_url_dry"
+wf_assert_contains "T19b default rag repo url --dry-run clones rag-harness.git" "$def_url_dry" "\\[DRY-RUN\\] git clone -- https://github\\.com/slam0504/rag-harness\\.git ${c19_dest}$"
+wf_assert_not_contains "T19c default rag repo url --dry-run omits old ai-harness.git" "$def_url_dry" "https://github\\.com/slam0504/ai-harness\\.git"
+wf_assert_eq "T19d default rag repo url --dry-run does not create target dir" "absent" "$([ -e "$c19_dest" ] && echo present || echo absent)"
+
+rc=0
+ovr_url_dry=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --dry-run --agents claude --with-rag "$c19_dest" --rag-repo-url "$c19_override_url" --home "$c19_home" --config "$c19_cfg" 2>&1) || rc=$?
+wf_assert_rc "T19e explicit --rag-repo-url --dry-run exit 0" 0 "$rc" "$ovr_url_dry"
+wf_assert_contains "T19f explicit --rag-repo-url --dry-run uses override URL" "$ovr_url_dry" "\\[DRY-RUN\\] git clone -- https://example\\.com/custom/rag-harness\\.git ${c19_dest}$"
+wf_assert_not_contains "T19g explicit --rag-repo-url --dry-run omits default URL" "$ovr_url_dry" "https://github\\.com/slam0504/rag-harness\\.git"
+
+# =============================================================================
 # 16. Real $HOME untouched
 # =============================================================================
 REAL_HOME_AFTER=$(_snapshot_real_home_mcp "$REAL_HOME_ORIG")
 wf_assert_eq "T12a real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 270
+wf_test_summary 277
