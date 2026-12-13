@@ -497,7 +497,7 @@ run_status() {
   return 0
 }
 
-DEFAULT_RAG_REPO_URL="https://github.com/slam0504/ai-harness.git"
+DEFAULT_RAG_REPO_URL="https://github.com/slam0504/rag-harness.git"
 
 opt_agents=""
 opt_host=""
