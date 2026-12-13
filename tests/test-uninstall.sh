@@ -898,8 +898,41 @@ wf_assert_eq "T10f5 non-agy preserves legacy git-branch-workflow" "ok" "$(wf_sym
 wf_assert_eq "T10f6 non-agy preserves legacy bdd-acceptance" "ok" "$(wf_symlink_state "${l6_home}/.gemini/config/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
 wf_assert_not_contains "T10f7 non-agy output does not mention legacy" "$out" "legacy"
 
+# (g) WORKFLOW_SKILLS_DIR_CODEX equivalent to legacy path with agents=agy,codex skips duplicate legacy cleanup
+l7_dir="${WF_TEST_TMP}/leg-codex-equiv"
+l7_home="${l7_dir}/home"
+l7_cfg="${l7_dir}/roles.conf"
+mkdir -p "${l7_home}/.agents/skills" "${l7_home}/.gemini/config/skills"
+ln -s "${REPO_ROOT}/teamwork-workflow/skill" "${l7_home}/.agents/skills/teamwork-workflow"
+printf 'tp-agy-keep\n' > "${l7_home}/.agents/skills/keep-agy-tp.txt"
+ln -s "${REPO_ROOT}/teamwork-workflow/skill" "${l7_home}/.gemini/config/skills/teamwork-workflow"
+ln -s "${REPO_ROOT}/bdd-acceptance/skill" "${l7_home}/.gemini/config/skills/bdd-acceptance"
+printf 'tp-codex-keep\n' > "${l7_home}/.gemini/config/skills/keep-codex-tp.txt"
+wf_cfg_write "$l7_cfg" "$REPO_ROOT" "agy,codex" "agy" "agy" "codex" "teamwork-workflow"
+
+rc=0
+out=$(WORKFLOW_LANG=en WORKFLOW_SKILLS_DIR_CODEX="${l7_home}/.gemini/config/skills" "$UNINSTALL_SH" --home "$l7_home" --config "$l7_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10g1 codex-legacy-equiv preview exit 0" 0 "$rc" "$out"
+wf_assert_not_contains "T10g2 codex-legacy-equiv preview skips duplicate legacy line" "$out" "legacy symlink"
+l7_dry_cnt=$(printf '%s\n' "$out" | grep -c '^\[DRY-RUN\] remove symlink ' || true)
+wf_assert_eq "T10g3 codex-legacy-equiv preview lists 2 planned removals" "2" "$l7_dry_cnt"
+l7_dup_cnt=$(printf '%s\n' "$out" | grep -cF "${l7_home}/.gemini/config/skills/teamwork-workflow" || true)
+wf_assert_eq "T10g4 codex-legacy-equiv preview prints legacy path once" "1" "$l7_dup_cnt"
+
+rc=0
+out=$(WORKFLOW_LANG=en WORKFLOW_SKILLS_DIR_CODEX="${l7_home}/.gemini/config/skills" "$UNINSTALL_SH" --yes --home "$l7_home" --config "$l7_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10g5 codex-legacy-equiv --yes exit 0" 0 "$rc" "$out"
+wf_assert_not_contains "T10g6 codex-legacy-equiv --yes skips legacy cleanup" "$out" "removed legacy symlink"
+l7_rem_cnt=$(printf '%s\n' "$out" | grep -c '^\[REMOVED\] ' || true)
+wf_assert_eq "T10g7 codex-legacy-equiv --yes removes 2 planned symlinks" "2" "$l7_rem_cnt"
+wf_assert_eq "T10g8 codex-legacy-equiv removes agy .agents/skills/teamwork-workflow" "missing" "$(wf_symlink_state "${l7_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10g9 codex-legacy-equiv removes codex .gemini/config/skills/teamwork-workflow" "missing" "$(wf_symlink_state "${l7_home}/.gemini/config/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10g10 codex-legacy-equiv preserves agy third-party file" "tp-agy-keep" "$(cat "${l7_home}/.agents/skills/keep-agy-tp.txt")"
+wf_assert_eq "T10g11 codex-legacy-equiv preserves codex third-party file" "tp-codex-keep" "$(cat "${l7_home}/.gemini/config/skills/keep-codex-tp.txt")"
+wf_assert_eq "T10g12 codex-legacy-equiv leaves non-planned bdd-acceptance untouched" "ok" "$(wf_symlink_state "${l7_home}/.gemini/config/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
+
 # Final real $HOME protection check (covers T1 through T10)
 REAL_HOME_AFTER=$(_snapshot_real_home)
 wf_assert_eq "T7d real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 223
+wf_test_summary 235

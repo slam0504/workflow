@@ -1004,6 +1004,7 @@ fi
 plan_sources=()
 plan_targets=()
 plan_count=0
+protected_skills_dirs_nl=""
 
 rest_agents="${agents_csv},"
 while [ -n "$rest_agents" ]; do
@@ -1011,6 +1012,11 @@ while [ -n "$rest_agents" ]; do
   rest_agents="${rest_agents#*,}"
   [ -n "$agent" ] || continue
   skills_dir=$(wf_agent_skills_dir "$agent" "$opt_home") || exit 2
+  if [ -z "$protected_skills_dirs_nl" ]; then
+    protected_skills_dirs_nl="$skills_dir"
+  else
+    protected_skills_dirs_nl="${protected_skills_dirs_nl}"$'\n'"${skills_dir}"
+  fi
 
   rest_skills="${skills_csv},"
   while [ -n "$rest_skills" ]; do
@@ -1397,7 +1403,7 @@ if [ "$opt_dry_run" -eq 1 ]; then
   done
 
   if _csv_has "$agents_csv" "agy"; then
-    wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" 1 0 "$WF_ALL_SKILLS" || exit 1
+    wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" 1 0 "$WF_ALL_SKILLS" "$protected_skills_dirs_nl" || exit 1
   fi
 
   if [ "$rag_enabled" -eq 1 ]; then
@@ -1447,7 +1453,7 @@ else
 fi
 
 if _csv_has "$agents_csv" "agy"; then
-  wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" 0 0 "$WF_ALL_SKILLS" || exit 1
+  wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" 0 0 "$WF_ALL_SKILLS" "$protected_skills_dirs_nl" || exit 1
 fi
 
 if [ "$rag_enabled" -eq 1 ]; then

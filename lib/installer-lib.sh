@@ -301,15 +301,19 @@ _wf_legacy_msg() {
 }
 
 # Inspects legacy agy skills directory (~/.gemini/config/skills) relative to
-# active agy skills directory. Outputs one of:
-#   skip-equivalent  (active agy dir equals legacy dir; skip cleanup)
+# active agy skills directory and any additional protected active-agent skills
+# directories (newline-separated string and/or extra positional args). Outputs one of:
+#   skip-equivalent  (active agy or any protected agent dir equals legacy dir; skip cleanup)
 #   absent           (legacy dir does not exist and is not a symlink)
 #   unsafe-symlink   (legacy dir or an ancestor is a non-OS symlink or contains ..)
 #   not-a-dir        (legacy path exists but is not a directory)
 #   ready            (safe real directory ready for repo-symlink cleanup)
 wf_legacy_agy_cleanup_status() {
   local home_override="${1:-}"
-  local legacy_dir agy_dir
+  local legacy_dir agy_dir nl arg rest_prot prot_dir
+  if [ "$#" -gt 0 ]; then
+    shift
+  fi
 
   legacy_dir=$(wf_legacy_agy_skills_dir "$home_override") || {
     printf 'absent\n'
@@ -320,6 +324,23 @@ wf_legacy_agy_cleanup_status() {
   if [ -n "$agy_dir" ] && wf_paths_equivalent "$agy_dir" "$legacy_dir"; then
     printf 'skip-equivalent\n'
     return 0
+  fi
+
+  if [ "$#" -gt 0 ]; then
+    nl=$'\n'
+    for arg in "$@"; do
+      [ -n "$arg" ] || continue
+      rest_prot="${arg}${nl}"
+      while [ -n "$rest_prot" ]; do
+        prot_dir="${rest_prot%%"$nl"*}"
+        rest_prot="${rest_prot#*"$nl"}"
+        [ -n "$prot_dir" ] || continue
+        if wf_paths_equivalent "$prot_dir" "$legacy_dir"; then
+          printf 'skip-equivalent\n'
+          return 0
+        fi
+      done
+    done
   fi
 
   if [ ! -e "$legacy_dir" ] && [ ! -L "$legacy_dir" ]; then
@@ -342,7 +363,7 @@ wf_legacy_agy_cleanup_status() {
 }
 
 # Safely cleans repo-owned symlinks under ~/.gemini/config/skills/<skill>.
-# Args: <repo_root> <home_override> [dry_run=0] [strict_unsafe=0] [skills_csv=$WF_ALL_SKILLS]
+# Args: <repo_root> <home_override> [dry_run=0] [strict_unsafe=0] [skills_csv=$WF_ALL_SKILLS] [protected_dirs_nl...]
 # Never deletes the legacy directory itself, mcp_config.json, or any non-repo entry.
 wf_cleanup_legacy_agy_skills() {
   local repo_root="${1:-}"
@@ -352,12 +373,22 @@ wf_cleanup_legacy_agy_skills() {
   local skills_csv="${5:-$WF_ALL_SKILLS}"
   local status legacy_dir rest_skills skill src_dir legacy_target state
 
+  if [ "$#" -ge 5 ]; then
+    shift 5
+  else
+    set --
+  fi
+
   if [ -z "$repo_root" ] || [ ! -d "$repo_root" ]; then
     printf 'Error: invalid repo_root "%s"\n' "$repo_root" >&2
     return 1
   fi
 
-  status=$(wf_legacy_agy_cleanup_status "$home_override")
+  if [ "$#" -gt 0 ]; then
+    status=$(wf_legacy_agy_cleanup_status "$home_override" "$@")
+  else
+    status=$(wf_legacy_agy_cleanup_status "$home_override")
+  fi
   case "$status" in
     skip-equivalent|absent)
       return 0

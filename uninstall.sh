@@ -296,6 +296,7 @@ plan_sources=()
 plan_targets=()
 plan_count=0
 has_unsafe=0
+protected_skills_dirs_nl=""
 
 if [ -n "$unique_skills" ]; then
   rest_agents="${unique_agents},"
@@ -305,6 +306,11 @@ if [ -n "$unique_skills" ]; then
     [ -n "$agent" ] || continue
 
     skills_dir=$(wf_agent_skills_dir "$agent" "$opt_home") || exit 2
+    if [ -z "$protected_skills_dirs_nl" ]; then
+      protected_skills_dirs_nl="$skills_dir"
+    else
+      protected_skills_dirs_nl="${protected_skills_dirs_nl}"$'\n'"${skills_dir}"
+    fi
     if _path_has_symlink_component "$skills_dir"; then
       printf 'Error: refusing unsafe or symlinked skills directory for %s: %s (skipped)\n' "$agent" "$skills_dir" >&2
       has_unsafe=1
@@ -342,33 +348,27 @@ fi
 legacy_agy_status="skip-not-agy"
 legacy_agy_dir=""
 if _csv_has "$unique_agents" "agy"; then
-  agy_actual_dir=$(wf_agent_skills_dir "agy" "$opt_home" 2>/dev/null || true)
   legacy_agy_dir=$(wf_legacy_agy_skills_dir "$opt_home" 2>/dev/null || true)
-  if [ -n "$legacy_agy_dir" ] && [ -n "$agy_actual_dir" ] && wf_paths_equivalent "$agy_actual_dir" "$legacy_agy_dir"; then
-    legacy_agy_status="skip-equivalent"
-  elif [ -n "$legacy_agy_dir" ] && _path_has_symlink_component "$legacy_agy_dir"; then
+  legacy_agy_status=$(wf_legacy_agy_cleanup_status "$opt_home" "$protected_skills_dirs_nl")
+  if [ "$legacy_agy_status" = "absent" ] && [ -n "$legacy_agy_dir" ] && _path_has_symlink_component "$legacy_agy_dir"; then
     legacy_agy_status="unsafe-symlink"
-    printf 'Error: refusing unsafe or symlinked legacy agy skills directory: %s (skipped)\n' "$legacy_agy_dir" >&2
-    has_unsafe=1
-  else
-    legacy_agy_status=$(wf_legacy_agy_cleanup_status "$opt_home")
-    case "$legacy_agy_status" in
-      unsafe-symlink)
-        printf 'Error: refusing unsafe or symlinked legacy agy skills directory: %s (skipped)\n' "${legacy_agy_dir:-<unknown>}" >&2
-        has_unsafe=1
-        ;;
-      not-a-dir)
-        printf 'Error: legacy agy skills path is not a directory: %s (skipped)\n' "${legacy_agy_dir:-<unknown>}" >&2
-        has_unsafe=1
-        ;;
-      ready|skip-equivalent|absent)
-        ;;
-      *)
-        printf 'Error: unexpected legacy agy skills status "%s" for %s\n' "$legacy_agy_status" "${legacy_agy_dir:-<unknown>}" >&2
-        has_unsafe=1
-        ;;
-    esac
   fi
+  case "$legacy_agy_status" in
+    unsafe-symlink)
+      printf 'Error: refusing unsafe or symlinked legacy agy skills directory: %s (skipped)\n' "${legacy_agy_dir:-<unknown>}" >&2
+      has_unsafe=1
+      ;;
+    not-a-dir)
+      printf 'Error: legacy agy skills path is not a directory: %s (skipped)\n' "${legacy_agy_dir:-<unknown>}" >&2
+      has_unsafe=1
+      ;;
+    ready|skip-equivalent|absent)
+      ;;
+    *)
+      printf 'Error: unexpected legacy agy skills status "%s" for %s\n' "$legacy_agy_status" "${legacy_agy_dir:-<unknown>}" >&2
+      has_unsafe=1
+      ;;
+  esac
 fi
 
 if [ "$has_unsafe" -ne 0 ]; then
@@ -448,7 +448,7 @@ while [ "$idx" -lt "$dedup_count" ]; do
 done
 
 if [ "$legacy_agy_status" = "ready" ]; then
-  wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" "$is_dry_run" 1 "$WF_ALL_SKILLS" || exit $?
+  wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" "$is_dry_run" 1 "$WF_ALL_SKILLS" "$protected_skills_dirs_nl" || exit $?
 fi
 
 if [ "$opt_purge_config" -eq 1 ]; then
