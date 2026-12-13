@@ -198,6 +198,24 @@
   ```
 - **對應驗收標準**：AC-2、AC-3、AC-4
 
+### M8.5: BUG-5 修補 — Windows 真實 Codex CLI 唯讀沙盒啟用（AC-4 實機發現）
+
+- **目標**：修正 Windows Server 2022 實機 AC-4 測出之 Codex `0.177.3` 預設 `sandbox backend: disabled` 導致 `codex exec -s read-only` 無法讀取任何檔案（`Rejected("approval request failed")`）的問題。
+- **前置依賴**：M8（已於實機驗證 `--config windows.sandbox="unelevated"` 可在 `--ignore-user-config` 與 `codex.cmd` 下成功讀取檔案且硬擋寫入）。
+- **子任務**：
+  - [ ] 在 `agents.d/codex.sh` 的 `agent_codex_readonly_argv` 僅於 Windows（`MINGW*|MSYS*|CYGWIN*` 或 `WF_TEST_FORCE_WINDOWS=1`）補上 `--config` 與 `windows.sandbox="unelevated"`；POSIX 維持原狀。
+  - [ ] 在 `lib/wf-dispatch.sh` 的 `wf_validate_readonly_cmd` 僅精準白名單放行成對參數 `--config` + `windows.sandbox="unelevated"`，其餘任何 `--config`／`--config=`／`-c` 仍一律以 `exit 4` 阻斷。
+  - [ ] 在 `tests/test-adapter.sh` 新增正負向回歸測試（不可弱化既有斷言），並通過 `PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" /bin/bash tests/run-all.sh`。
+- **允許修改檔案**：`agents.d/codex.sh`、`lib/wf-dispatch.sh`、`tests/test-adapter.sh`。
+- **禁止修改檔案**：其餘所有檔案。
+- **建議 Builder Tier**：`fast`
+- **自動化驗收指令**：
+  ```bash
+  /bin/bash tests/test-adapter.sh
+  PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" /bin/bash tests/run-all.sh
+  ```
+- **對應驗收標準**：AC-4、AC-5
+
 ### M9: 雙平台最終迴歸與 `audit-final.md`
 
 - **目標**：macOS 與 Windows 皆全綠，審計報告結論為通過。
@@ -284,3 +302,7 @@
 - 2026-12-12（win-e2e-compat-p3 / M7）：
   1. 核准 `tests/test_cli_i18n_bdd.py:384-388` 於 Windows 同時接受 `os.path.isjunction()`（對應 `WINP0_S01_1` / `lib/installer-lib.sh` 於 Windows 建立 NTFS Directory Junction，且 Python 3.12 `Path.is_symlink()` 對 Junction 回傳 `False`；macOS/Linux 不具 `os.path.isjunction` 維持嚴格 `is_symlink()`）。
   2. 明確同步 M7 允許修改範圍為 `^(tests/|teamwork-workflow/tests/|workflow-qa/tests/)`，零生產檔異動。
+- `win-e2e-compat-p4`（`feat/win-e2e-compat-p4-codex-win-sandbox`）：實作 M8.5（允許修改：`agents.d/codex.sh`、`lib/wf-dispatch.sh`、`tests/test-adapter.sh`），解決 Windows 實機 AC-4 發現之 Codex 預設 `sandbox backend: disabled` 問題。
+- 2026-12-13（win-e2e-compat-p4 / M8.5 r1 審查修正）：
+  1. 核准 `agents.d/codex.sh` 於判定 Windows 時同時檢查 Bash 內建 `$OSTYPE`（`msys*|cygwin*`）與 `uname -s`（避免受限 `PATH` 缺少 `uname` 導致漏判），並將 `uname` 納入 `tests/test-adapter.sh` 之 `CLEAN_BIN`。
+  2. 核准在 `tests/test-adapter.sh:145-149` 與 `tests/test-reviewer-adapter.sh:150-156` 的 `assert_no_continuation_flags`（P4 允許清單同步納入 `tests/test-reviewer-adapter.sh`），僅精準略過成對白名單參數 `ARG=--config` 緊接 `ARG=windows.sandbox="unelevated"`（其餘任何 `--config`／`-c` 仍必觸發失敗），確保 Windows 實機跑既有 `T1a.10`/`T1f.4`/`T1.16`/`T2.8` 不因合法白名單誤報。
