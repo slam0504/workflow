@@ -1396,6 +1396,10 @@ if [ "$opt_dry_run" -eq 1 ]; then
     idx=$((idx + 1))
   done
 
+  if _csv_has "$agents_csv" "agy"; then
+    wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" 1 0 "$WF_ALL_SKILLS" || exit 1
+  fi
+
   if [ "$rag_enabled" -eq 1 ]; then
     _apply_rag_mcp_for_agents 1 || exit $?
   fi
@@ -1440,6 +1444,10 @@ elif [ "$cfg_state" = "missing" ] || [ "$cfg_state" = "conflict-file" ] || [ "$c
 else
   printf 'Error: unexpected config state "%s" for %s\n' "$cfg_state" "$cfg_path" >&2
   exit 1
+fi
+
+if _csv_has "$agents_csv" "agy"; then
+  wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" 0 0 "$WF_ALL_SKILLS" || exit 1
 fi
 
 if [ "$rag_enabled" -eq 1 ]; then

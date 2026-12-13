@@ -496,6 +496,73 @@ class CliI18nBddTests(unittest.TestCase):
         # AC-ASSERT: I18N_S05_2 agent neutrality gate passes with exit 0
         self.assertEqual(res.returncode, 0, res.stdout + "\n" + res.stderr)
 
+    def test_I18N_legacy_cleanup_bilingual_and_tokens(self) -> None:
+        cases = [
+            (
+                "install.legacy_cleanup.dry_run_remove",
+                ["/tmp/a", "/tmp/b"],
+                "[DRY-RUN]",
+                "舊路徑",
+            ),
+            (
+                "install.legacy_cleanup.removed",
+                ["/tmp/a"],
+                "[OK]",
+                "舊路徑",
+            ),
+            (
+                "install.legacy_cleanup.skip_unsafe",
+                ["/tmp/a"],
+                "[WARN]",
+                "舊路徑",
+            ),
+        ]
+        for key, args, token, zh_fragment in cases:
+            quoted_args = " ".join(f'"{a}"' for a in args)
+            res_en = _run_bash_snippet(
+                f'source "{I18N_LIB}" && wf_msg "{key}" {quoted_args}',
+                {"WORKFLOW_LANG": "en"},
+            )
+            self.assertEqual(res_en.returncode, 0, res_en.stderr)
+            self.assertNotEqual(res_en.stdout, key, f"missing en key: {key}")
+            self.assertIn(token, res_en.stdout, f"en key {key} missing token {token}")
+
+            res_zh = _run_bash_snippet(
+                f'source "{I18N_LIB}" && wf_msg "{key}" {quoted_args}',
+                {"WORKFLOW_LANG": "zh-TW"},
+            )
+            self.assertEqual(res_zh.returncode, 0, res_zh.stderr)
+            self.assertNotEqual(res_zh.stdout, key, f"missing zh-TW key: {key}")
+            self.assertNotEqual(res_zh.stdout, res_en.stdout, f"zh-TW key {key} not localized")
+            self.assertIn(token, res_zh.stdout, f"zh-TW key {key} missing token {token}")
+            self.assertIn(zh_fragment, res_zh.stdout, f"zh-TW key {key} missing {zh_fragment}")
+
+        with tempfile.TemporaryDirectory() as tmp_home:
+            legacy_dir = Path(tmp_home) / ".gemini" / "config" / "skills"
+            legacy_dir.mkdir(parents=True, exist_ok=True)
+            legacy_link = legacy_dir / "teamwork-workflow"
+            legacy_link.symlink_to(REPO_ROOT / "teamwork-workflow" / "skill")
+
+            res_dry_zh = _run_cli(
+                "install.sh",
+                ["--non-interactive", "--dry-run", "--agents", "agy", "--home", tmp_home],
+                env_overrides={"WORKFLOW_LANG": "zh-TW"},
+            )
+            self.assertEqual(res_dry_zh.returncode, 0, res_dry_zh.stderr)
+            self.assertIn("[DRY-RUN]", res_dry_zh.stdout)
+            self.assertIn("舊路徑", res_dry_zh.stdout)
+            self.assertTrue(legacy_link.is_symlink(), "dry-run must not delete legacy symlink")
+
+            res_real_zh = _run_cli(
+                "install.sh",
+                ["--non-interactive", "--agents", "agy", "--home", tmp_home],
+                env_overrides={"WORKFLOW_LANG": "zh-TW"},
+            )
+            self.assertEqual(res_real_zh.returncode, 0, res_real_zh.stderr)
+            self.assertIn("[OK]", res_real_zh.stdout)
+            self.assertIn("舊路徑", res_real_zh.stdout)
+            self.assertFalse(legacy_link.exists() or legacy_link.is_symlink())
+
 
 if __name__ == "__main__":
     unittest.main()
