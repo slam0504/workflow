@@ -21,6 +21,7 @@ SCRIPT_DIR=$(_wf_resolve_script_dir "${BASH_SOURCE[0]}")
 REPO_ROOT=$(cd -P "${SCRIPT_DIR}/../../.." && pwd)
 DISPATCH="${REPO_ROOT}/lib/wf-dispatch.sh"
 CHECK_ARTIFACTS="${SCRIPT_DIR}/check-artifacts.sh"
+STATE_GATE="${SCRIPT_DIR}/l0-state-gate.py"
 COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
 I18N_LIB="${REPO_ROOT}/lib/i18n.sh"
 
@@ -45,6 +46,9 @@ RAG_DB=""
 RAG_HARNESS_ROOT=""
 CONFIRM_ROUND=0
 CONFIRM_SCOPE=""
+PROGRESS=""
+ENFORCE_3C_GATE=0
+USER_AUTHORIZED=0
 SLICE=""
 REVIEW_PACK=""
 PREV_AUDIT=""
@@ -66,6 +70,10 @@ usage() {
   wf_msgln auditor.usage.opt_round
   wf_msgln auditor.usage.opt_confirm_round
   wf_msgln auditor.usage.opt_confirm_scope
+  printf '%s\n' \
+    '  --progress <progress.md>            Optional progress.md for single non-skip audit-route check' \
+    '  --enforce-3c-gate                   Enforce strict 4-condition 3C confirm-round gate' \
+    '  --user-authorized                   Declare explicit user authorization for 3C confirm-round'
   wf_msgln auditor.usage.opt_checklist
   wf_msgln auditor.usage.opt_slice
   wf_msgln auditor.usage.opt_review_pack
@@ -192,6 +200,19 @@ while [ "$#" -gt 0 ]; do
       CONFIRM_SCOPE="$2"
       shift 2
       ;;
+    --progress)
+      require_opt_val "$1" "$#" "${2:-}"
+      PROGRESS="$2"
+      shift 2
+      ;;
+    --enforce-3c-gate)
+      ENFORCE_3C_GATE=1
+      shift
+      ;;
+    --user-authorized)
+      USER_AUTHORIZED=1
+      shift
+      ;;
     --dry-run)
       DRY_RUN=1
       shift
@@ -220,8 +241,24 @@ if [ "$MODE" = "milestone" ] && { [ -z "$MILESTONE" ] || [ -z "$ROUND" ]; }; the
   printf 'Error: --milestone and --round are required for --mode milestone\n' >&2
   exit 1
 fi
+if [ "$MODE" = "milestone" ]; then
+  case "$ROUND" in
+    ""|0|0*|*[!0-9]*)
+      printf 'Error: --round must be a positive integer (got "%s")\n' "$ROUND" >&2
+      exit 1
+      ;;
+  esac
+fi
 if [ "$CONFIRM_ROUND" -eq 1 ] && [ "$MODE" != "milestone" ]; then
   printf 'Error: --confirm-round is only supported with --mode milestone\n' >&2
+  exit 1
+fi
+if [ "$CONFIRM_ROUND" -eq 1 ] && [ "$ROUND" != "3" ]; then
+  printf 'Error: --confirm-round requires --round 3 (got "%s")\n' "$ROUND" >&2
+  exit 1
+fi
+if [ "$ENFORCE_3C_GATE" -eq 1 ] && [ "$CONFIRM_ROUND" -ne 1 ]; then
+  printf 'Error: --enforce-3c-gate requires --confirm-round\n' >&2
   exit 1
 fi
 if [ "$CONFIRM_ROUND" -eq 1 ] && [ -z "$CONFIRM_SCOPE" ]; then
@@ -256,6 +293,9 @@ fi
 if [ -n "$PREV_AUDIT" ]; then
   PREV_AUDIT=$(wf_norm_path "$PREV_AUDIT")
 fi
+if [ -n "$PROGRESS" ]; then
+  PROGRESS=$(wf_norm_path "$PROGRESS")
+fi
 
 if [ ! -d "$WORKDIR" ]; then
   printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
@@ -283,6 +323,10 @@ if [ -n "$REVIEW_PACK" ] && [ ! -f "$REVIEW_PACK" ]; then
 fi
 if [ -n "$PREV_AUDIT" ] && [ ! -f "$PREV_AUDIT" ]; then
   printf 'Error: prev-audit file not found: %s\n' "$PREV_AUDIT" >&2
+  exit 1
+fi
+if [ -n "$PROGRESS" ] && [ ! -f "$PROGRESS" ]; then
+  printf 'Error: progress file not found: %s\n' "$PROGRESS" >&2
   exit 1
 fi
 case "$INLINE_BUDGET" in
@@ -387,7 +431,69 @@ fi
 if [ -n "$PREV_AUDIT" ]; then
   PREV_AUDIT=$(abspath "$PREV_AUDIT")
 fi
+if [ -n "$PROGRESS" ]; then
+  PROGRESS=$(abspath "$PROGRESS")
+fi
 OUTPUT=$(abspath "$OUTPUT")
+
+if [ "$MODE" = "milestone" ] && [ -n "$PROGRESS" ]; then
+  if [ ! -f "$STATE_GATE" ]; then
+    printf 'Error: state gate script not found: %s\n' "$STATE_GATE" >&2
+    exit 1
+  fi
+  if ! GATE_PY=$(wf_python_bin); then
+    exit 1
+  fi
+  gate_rc=0
+  gate_out=$(PYTHONDONTWRITEBYTECODE=1 "$GATE_PY" -B "$STATE_GATE" audit-route --milestones "$MILESTONES" --progress "$PROGRESS") || gate_rc=$?
+  if [ "$gate_rc" -ne 0 ]; then
+    printf 'Error: audit-route gate failed for progress file: %s\n' "$PROGRESS" >&2
+    exit 1
+  fi
+  gate_compact=${gate_out//[[:space:]]/}
+  case "$gate_compact" in
+    *'"audit_mode":"final"'*)
+      printf 'Error: 全程僅剩 1 個非 skip 里程碑，請改用 --mode final（progress: %s）\n' "$PROGRESS" >&2
+      exit 1
+      ;;
+    *'"audit_mode":"none"'*)
+      printf 'Error: 全程無非 skip 里程碑，請改用 --mode final（progress: %s）\n' "$PROGRESS" >&2
+      exit 1
+      ;;
+  esac
+fi
+
+if [ "$ENFORCE_3C_GATE" -eq 1 ]; then
+  if [ ! -f "$STATE_GATE" ]; then
+    printf 'Error: state gate script not found: %s\n' "$STATE_GATE" >&2
+    exit 1
+  fi
+  if ! GATE_PY=$(wf_python_bin); then
+    exit 1
+  fi
+  GATE_ARGS=(confirm-gate --round "$ROUND" --workdir "$WORKDIR")
+  if [ -n "$CONFIRM_SCOPE" ]; then
+    GATE_ARGS+=(--confirm-scope "$CONFIRM_SCOPE")
+  fi
+  if [ -n "$REVIEW_PACK" ]; then
+    GATE_ARGS+=(--review-pack "$REVIEW_PACK")
+  fi
+  if [ -n "$PREV_AUDIT" ]; then
+    GATE_ARGS+=(--prev-audit "$PREV_AUDIT")
+  fi
+  if [ "$USER_AUTHORIZED" -eq 1 ]; then
+    GATE_ARGS+=(--user-authorized)
+  fi
+  cg_rc=0
+  cg_out=$(PYTHONDONTWRITEBYTECODE=1 "$GATE_PY" -B "$STATE_GATE" "${GATE_ARGS[@]}") || cg_rc=$?
+  if [ "$cg_rc" -ne 0 ]; then
+    printf 'Error: 3C confirm-round gate rejected (exit %s)\n' "$cg_rc" >&2
+    if [ -n "$cg_out" ]; then
+      printf '%s\n' "$cg_out" >&2
+    fi
+    exit 1
+  fi
+fi
 
 if [ ! -x "$DISPATCH" ]; then
   printf 'Error: dispatcher not found or not executable: %s\n' "$DISPATCH" >&2
