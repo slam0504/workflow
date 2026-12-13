@@ -134,6 +134,332 @@ wf_create_dir_link() {
   ln -s "$source_dir" "$target_path"
 }
 
+_wf_is_dir_link() {
+  local p="${1:-}"
+  [ -n "$p" ] && [ -L "$p" ]
+}
+
+_wf_remove_dir_link() {
+  local target_path="${1:-}"
+  if [ -z "$target_path" ] || ! _wf_is_dir_link "$target_path"; then
+    return 1
+  fi
+  if ! rm -f "$target_path" 2>/dev/null; then
+    rmdir "$target_path"
+  fi
+}
+
+_wf_is_macos_system_symlink() {
+  local p="${1:-}"
+  local phys=""
+  case "$p" in
+    /tmp|/var|/etc)
+      if [ -L "$p" ]; then
+        phys=$(cd -P "$p" 2>/dev/null && pwd || true)
+        if [ "$phys" = "/private${p}" ]; then
+          return 0
+        fi
+      fi
+      ;;
+  esac
+  return 1
+}
+
+# Returns 0 if dir_path is unsafe (empty, root, contains .. traversal, is a symlink,
+# or has any non-OS-canonical symlink path component); returns 1 if safe.
+wf_path_has_unsafe_symlink_component() {
+  local raw_dir="${1:-}"
+  local norm_dir cur="" part rest
+
+  if [ -z "$raw_dir" ]; then
+    return 0
+  fi
+
+  raw_dir=$(_wf_norm_win_drive_path "$raw_dir")
+  raw_dir=$(_wf_strip_trailing_slash "$raw_dir")
+
+  case "/${raw_dir}/" in
+    */../*) return 0 ;;
+  esac
+
+  case "$raw_dir" in
+    /*) ;;
+    *) raw_dir="${PWD%/}/${raw_dir}" ;;
+  esac
+
+  if [ -L "$raw_dir" ]; then
+    return 0
+  fi
+
+  norm_dir=$(_wf_lex_norm_path "$raw_dir")
+  if [ "$norm_dir" = "/" ]; then
+    return 0
+  fi
+
+  rest="${norm_dir#/}"
+  while [ -n "$rest" ]; do
+    case "$rest" in
+      */*)
+        part="${rest%%/*}"
+        rest="${rest#*/}"
+        ;;
+      *)
+        part="$rest"
+        rest=""
+        ;;
+    esac
+    [ -n "$part" ] || continue
+    cur="${cur}/${part}"
+    if [ -L "$cur" ]; then
+      if [ "$cur" = "$norm_dir" ]; then
+        return 0
+      fi
+      if _wf_is_macos_system_symlink "$cur"; then
+        continue
+      fi
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+wf_legacy_agy_skills_dir() {
+  local home_override="${1:-}"
+  local effective_home
+
+  effective_home="${home_override:-${WORKFLOW_HOME:-${HOME:-}}}"
+  effective_home=$(_wf_norm_win_drive_path "$effective_home")
+  effective_home=$(_wf_strip_trailing_slash "$effective_home")
+  if [ -z "$effective_home" ]; then
+    return 1
+  fi
+  if [ "$effective_home" = "/" ]; then
+    printf '/.gemini/config/skills\n'
+  else
+    printf '%s/.gemini/config/skills\n' "$effective_home"
+  fi
+}
+
+wf_paths_equivalent() {
+  local p1="${1:-}"
+  local p2="${2:-}"
+  local n1 n2 phys1 phys2
+
+  if [ -z "$p1" ] || [ -z "$p2" ]; then
+    return 1
+  fi
+
+  p1=$(_wf_norm_win_drive_path "$p1")
+  p2=$(_wf_norm_win_drive_path "$p2")
+  p1=$(_wf_strip_trailing_slash "$p1")
+  p2=$(_wf_strip_trailing_slash "$p2")
+
+  case "$p1" in
+    /*) ;;
+    *) p1="${PWD%/}/${p1}" ;;
+  esac
+  case "$p2" in
+    /*) ;;
+    *) p2="${PWD%/}/${p2}" ;;
+  esac
+
+  n1=$(_wf_lex_norm_path "$p1")
+  n2=$(_wf_lex_norm_path "$p2")
+  if [ "$n1" = "$n2" ]; then
+    return 0
+  fi
+
+  if [ -d "$p1" ]; then
+    phys1=$(cd -P "$p1" 2>/dev/null && pwd || true)
+  else
+    phys1=$(_wf_resolve_dir_phys "$p1" 2>/dev/null || true)
+  fi
+  if [ -d "$p2" ]; then
+    phys2=$(cd -P "$p2" 2>/dev/null && pwd || true)
+  else
+    phys2=$(_wf_resolve_dir_phys "$p2" 2>/dev/null || true)
+  fi
+
+  if [ -n "$phys1" ] && [ -n "$phys2" ] && [ "$phys1" = "$phys2" ]; then
+    return 0
+  fi
+
+  return 1
+}
+
+_wf_legacy_msg() {
+  local key="$1"
+  local fallback_fmt="$2"
+  shift 2
+  if [ "$(type -t wf_msgln 2>/dev/null || true)" = "function" ]; then
+    wf_msgln "$key" "$@"
+  else
+    # shellcheck disable=SC2059
+    printf "${fallback_fmt}\n" "$@"
+  fi
+}
+
+# Inspects legacy agy skills directory (~/.gemini/config/skills) relative to
+# active agy skills directory and any additional protected active-agent skills
+# directories (newline-separated string and/or extra positional args). Outputs one of:
+#   skip-equivalent  (active agy or any protected agent dir equals legacy dir; skip cleanup)
+#   absent           (legacy dir does not exist and is not a symlink)
+#   unsafe-symlink   (legacy dir or an ancestor is a non-OS symlink or contains ..)
+#   not-a-dir        (legacy path exists but is not a directory)
+#   ready            (safe real directory ready for repo-symlink cleanup)
+wf_legacy_agy_cleanup_status() {
+  local home_override="${1:-}"
+  local legacy_dir agy_dir nl arg rest_prot prot_dir
+  if [ "$#" -gt 0 ]; then
+    shift
+  fi
+
+  legacy_dir=$(wf_legacy_agy_skills_dir "$home_override") || {
+    printf 'absent\n'
+    return 0
+  }
+
+  agy_dir=$(wf_agent_skills_dir "agy" "$home_override" 2>/dev/null || true)
+  if [ -n "$agy_dir" ] && wf_paths_equivalent "$agy_dir" "$legacy_dir"; then
+    printf 'skip-equivalent\n'
+    return 0
+  fi
+
+  if [ "$#" -gt 0 ]; then
+    nl=$'\n'
+    for arg in "$@"; do
+      [ -n "$arg" ] || continue
+      rest_prot="${arg}${nl}"
+      while [ -n "$rest_prot" ]; do
+        prot_dir="${rest_prot%%"$nl"*}"
+        rest_prot="${rest_prot#*"$nl"}"
+        [ -n "$prot_dir" ] || continue
+        if wf_paths_equivalent "$prot_dir" "$legacy_dir"; then
+          printf 'skip-equivalent\n'
+          return 0
+        fi
+      done
+    done
+  fi
+
+  if [ ! -e "$legacy_dir" ] && [ ! -L "$legacy_dir" ]; then
+    printf 'absent\n'
+    return 0
+  fi
+
+  if wf_path_has_unsafe_symlink_component "$legacy_dir"; then
+    printf 'unsafe-symlink\n'
+    return 0
+  fi
+
+  if [ ! -d "$legacy_dir" ]; then
+    printf 'not-a-dir\n'
+    return 0
+  fi
+
+  printf 'ready\n'
+  return 0
+}
+
+# Safely cleans repo-owned symlinks under ~/.gemini/config/skills/<skill>.
+# Args: <repo_root> <home_override> [dry_run=0] [strict_unsafe=0] [skills_csv=$WF_ALL_SKILLS] [protected_dirs_nl...]
+# Never deletes the legacy directory itself, mcp_config.json, or any non-repo entry.
+wf_cleanup_legacy_agy_skills() {
+  local repo_root="${1:-}"
+  local home_override="${2:-}"
+  local dry_run="${3:-0}"
+  local strict_unsafe="${4:-0}"
+  local skills_csv="${5:-$WF_ALL_SKILLS}"
+  local status legacy_dir rest_skills skill src_dir legacy_target state
+
+  if [ "$#" -ge 5 ]; then
+    shift 5
+  else
+    set --
+  fi
+
+  if [ -z "$repo_root" ] || [ ! -d "$repo_root" ]; then
+    printf 'Error: invalid repo_root "%s"\n' "$repo_root" >&2
+    return 1
+  fi
+
+  if [ "$#" -gt 0 ]; then
+    status=$(wf_legacy_agy_cleanup_status "$home_override" "$@")
+  else
+    status=$(wf_legacy_agy_cleanup_status "$home_override")
+  fi
+  case "$status" in
+    skip-equivalent|absent)
+      return 0
+      ;;
+    unsafe-symlink)
+      legacy_dir=$(wf_legacy_agy_skills_dir "$home_override" 2>/dev/null || true)
+      if [ "$strict_unsafe" -eq 1 ]; then
+        printf 'Error: refusing unsafe or symlinked legacy agy skills directory: %s\n' "${legacy_dir:-<unknown>}" >&2
+        return 2
+      fi
+      _wf_legacy_msg "install.legacy_cleanup.skip_unsafe" \
+        "[WARN] skipped legacy skills cleanup: unsafe or symlinked path (%s)" \
+        "${legacy_dir:-<unknown>}" >&2
+      return 0
+      ;;
+    not-a-dir)
+      legacy_dir=$(wf_legacy_agy_skills_dir "$home_override" 2>/dev/null || true)
+      if [ "$strict_unsafe" -eq 1 ]; then
+        printf 'Error: legacy agy skills path is not a directory: %s\n' "${legacy_dir:-<unknown>}" >&2
+        return 2
+      fi
+      return 0
+      ;;
+    ready)
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+
+  legacy_dir=$(wf_legacy_agy_skills_dir "$home_override") || return 0
+
+  rest_skills="${skills_csv},"
+  while [ -n "$rest_skills" ]; do
+    skill="${rest_skills%%,*}"
+    rest_skills="${rest_skills#*,}"
+    [ -n "$skill" ] || continue
+
+    src_dir=$(wf_skill_source_dir "$repo_root" "$skill" 2>/dev/null) || continue
+    legacy_target="${legacy_dir%/}/${skill}"
+
+    if ! wf_path_within_dir "$legacy_dir" "$legacy_target"; then
+      continue
+    fi
+    if ! _wf_is_dir_link "$legacy_target"; then
+      continue
+    fi
+
+    state=$(wf_symlink_state "$legacy_target" "$src_dir")
+    if [ "$state" != "ok" ]; then
+      continue
+    fi
+
+    if [ "$dry_run" -eq 1 ]; then
+      _wf_legacy_msg "install.legacy_cleanup.dry_run_remove" \
+        "[DRY-RUN] remove legacy symlink %s -> %s" \
+        "$legacy_target" "$src_dir"
+    else
+      if ! _wf_is_dir_link "$legacy_target"; then
+        continue
+      fi
+      _wf_remove_dir_link "$legacy_target" || return 1
+      _wf_legacy_msg "install.legacy_cleanup.removed" \
+        "[OK] removed legacy symlink %s" \
+        "$legacy_target"
+    fi
+  done
+
+  return 0
+}
+
 _wf_strip_trailing_slash() {
   local p="${1:-}"
   while [ "${#p}" -gt 1 ]; do

@@ -296,6 +296,7 @@ plan_sources=()
 plan_targets=()
 plan_count=0
 has_unsafe=0
+protected_skills_dirs_nl=""
 
 if [ -n "$unique_skills" ]; then
   rest_agents="${unique_agents},"
@@ -305,6 +306,11 @@ if [ -n "$unique_skills" ]; then
     [ -n "$agent" ] || continue
 
     skills_dir=$(wf_agent_skills_dir "$agent" "$opt_home") || exit 2
+    if [ -z "$protected_skills_dirs_nl" ]; then
+      protected_skills_dirs_nl="$skills_dir"
+    else
+      protected_skills_dirs_nl="${protected_skills_dirs_nl}"$'\n'"${skills_dir}"
+    fi
     if _path_has_symlink_component "$skills_dir"; then
       printf 'Error: refusing unsafe or symlinked skills directory for %s: %s (skipped)\n' "$agent" "$skills_dir" >&2
       has_unsafe=1
@@ -339,17 +345,71 @@ if [ -n "$unique_skills" ]; then
   done
 fi
 
+legacy_agy_status="skip-not-agy"
+legacy_agy_dir=""
+if _csv_has "$unique_agents" "agy"; then
+  legacy_agy_dir=$(wf_legacy_agy_skills_dir "$opt_home" 2>/dev/null || true)
+  legacy_agy_status=$(wf_legacy_agy_cleanup_status "$opt_home" "$protected_skills_dirs_nl")
+  if [ "$legacy_agy_status" = "absent" ] && [ -n "$legacy_agy_dir" ] && _path_has_symlink_component "$legacy_agy_dir"; then
+    legacy_agy_status="unsafe-symlink"
+  fi
+  case "$legacy_agy_status" in
+    unsafe-symlink)
+      printf 'Error: refusing unsafe or symlinked legacy agy skills directory: %s (skipped)\n' "${legacy_agy_dir:-<unknown>}" >&2
+      has_unsafe=1
+      ;;
+    not-a-dir)
+      printf 'Error: legacy agy skills path is not a directory: %s (skipped)\n' "${legacy_agy_dir:-<unknown>}" >&2
+      has_unsafe=1
+      ;;
+    ready|skip-equivalent|absent)
+      ;;
+    *)
+      printf 'Error: unexpected legacy agy skills status "%s" for %s\n' "$legacy_agy_status" "${legacy_agy_dir:-<unknown>}" >&2
+      has_unsafe=1
+      ;;
+  esac
+fi
+
 if [ "$has_unsafe" -ne 0 ]; then
   printf 'Error: aborted before removing any files due to unsafe directory or path checks\n' >&2
   exit 2
 fi
 
+# Deduplicate plan entries by target_path string (keep first occurrence)
+dedup_agents=()
+dedup_skills=()
+dedup_sources=()
+dedup_targets=()
+dedup_count=0
 idx=0
 while [ "$idx" -lt "$plan_count" ]; do
-  p_agent="${plan_agents[$idx]}"
-  p_skill="${plan_skills[$idx]}"
-  p_src="${plan_sources[$idx]}"
-  p_target="${plan_targets[$idx]}"
+  cand_target="${plan_targets[$idx]}"
+  is_dup=0
+  dedup_i=0
+  while [ "$dedup_i" -lt "$dedup_count" ]; do
+    if [ "${dedup_targets[$dedup_i]}" = "$cand_target" ]; then
+      is_dup=1
+      break
+    fi
+    dedup_i=$((dedup_i + 1))
+  done
+  if [ "$is_dup" -eq 0 ]; then
+    dedup_agents[$dedup_count]="${plan_agents[$idx]}"
+    dedup_skills[$dedup_count]="${plan_skills[$idx]}"
+    dedup_sources[$dedup_count]="${plan_sources[$idx]}"
+    dedup_targets[$dedup_count]="$cand_target"
+    dedup_count=$((dedup_count + 1))
+  fi
+  idx=$((idx + 1))
+done
+
+idx=0
+while [ "$idx" -lt "$dedup_count" ]; do
+  p_agent="${dedup_agents[$idx]}"
+  p_skill="${dedup_skills[$idx]}"
+  p_src="${dedup_sources[$idx]}"
+  p_target="${dedup_targets[$idx]}"
   state=$(wf_symlink_state "$p_target" "$p_src")
 
   case "$state" in
@@ -386,6 +446,10 @@ while [ "$idx" -lt "$plan_count" ]; do
   esac
   idx=$((idx + 1))
 done
+
+if [ "$legacy_agy_status" = "ready" ]; then
+  wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" "$is_dry_run" 1 "$WF_ALL_SKILLS" "$protected_skills_dirs_nl" || exit $?
+fi
 
 if [ "$opt_purge_config" -eq 1 ]; then
   if [ "$is_dry_run" -eq 1 ]; then

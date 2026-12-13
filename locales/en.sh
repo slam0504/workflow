@@ -60,6 +60,10 @@ wf_locale_lookup_en() {
 
     install.conflict.rerun_hint) printf '%s' 'Hint: Re-run with --backup to rename conflicting files and continue: %s' ;;
 
+    install.legacy_cleanup.dry_run_remove) printf '%s' '[DRY-RUN] remove legacy symlink %s -> %s' ;;
+    install.legacy_cleanup.removed) printf '%s' '[OK] removed legacy symlink %s' ;;
+    install.legacy_cleanup.skip_unsafe) printf '%s' '[WARN] skipped legacy skills cleanup: unsafe or symlinked path (%s)' ;;
+
     install.next.header) printf '%s' 'Next steps:' ;;
     install.next.status) printf '%s' '  Check status: ./install.sh --status' ;;
     install.next.rag_cli_intro) printf '%s' '  RAG is in CLI mode (suitable when no DB exists yet or each project uses a separate DB).' ;;

@@ -271,7 +271,7 @@ out=$(wf_tier_model unknown_agent fast 2>&1) || rc=$?
 wf_assert_rc_nonzero "T6l unknown agent in wf_tier_model fails" "$rc" "$out"
 
 # --- 7. Skills dir & overrides ---
-wf_assert_eq "T7a agy default skills dir" "${HOME}/.gemini/config/skills" "$(wf_agent_skills_dir agy)"
+wf_assert_eq "T7a agy default skills dir" "${HOME}/.agents/skills" "$(wf_agent_skills_dir agy)"
 wf_assert_eq "T7b claude default skills dir" "${HOME}/.claude/skills" "$(wf_agent_skills_dir claude)"
 wf_assert_eq "T7c codex default skills dir" "${HOME}/.agents/skills" "$(wf_agent_skills_dir codex)"
 

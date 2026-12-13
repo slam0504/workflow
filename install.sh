@@ -1004,6 +1004,7 @@ fi
 plan_sources=()
 plan_targets=()
 plan_count=0
+protected_skills_dirs_nl=""
 
 rest_agents="${agents_csv},"
 while [ -n "$rest_agents" ]; do
@@ -1011,6 +1012,11 @@ while [ -n "$rest_agents" ]; do
   rest_agents="${rest_agents#*,}"
   [ -n "$agent" ] || continue
   skills_dir=$(wf_agent_skills_dir "$agent" "$opt_home") || exit 2
+  if [ -z "$protected_skills_dirs_nl" ]; then
+    protected_skills_dirs_nl="$skills_dir"
+  else
+    protected_skills_dirs_nl="${protected_skills_dirs_nl}"$'\n'"${skills_dir}"
+  fi
 
   rest_skills="${skills_csv},"
   while [ -n "$rest_skills" ]; do
@@ -1028,6 +1034,39 @@ while [ -n "$rest_agents" ]; do
     plan_count=$((plan_count + 1))
   done
 done
+
+# Deduplicate plan entries by target_path (keep first occurrence; Bash 3.2 compatible)
+dedup_sources=()
+dedup_targets=()
+dedup_count=0
+idx=0
+while [ "$idx" -lt "$plan_count" ]; do
+  cand_target="${plan_targets[$idx]}"
+  cand_source="${plan_sources[$idx]}"
+  is_dup=0
+  dup_idx=0
+  while [ "$dup_idx" -lt "$dedup_count" ]; do
+    if [ "${dedup_targets[$dup_idx]}" = "$cand_target" ]; then
+      is_dup=1
+      break
+    fi
+    dup_idx=$((dup_idx + 1))
+  done
+  if [ "$is_dup" -eq 0 ]; then
+    dedup_sources[$dedup_count]="$cand_source"
+    dedup_targets[$dedup_count]="$cand_target"
+    dedup_count=$((dedup_count + 1))
+  fi
+  idx=$((idx + 1))
+done
+if [ "$dedup_count" -gt 0 ]; then
+  plan_sources=("${dedup_sources[@]}")
+  plan_targets=("${dedup_targets[@]}")
+else
+  plan_sources=()
+  plan_targets=()
+fi
+plan_count="$dedup_count"
 
 _print_dry_run_config() {
   printf '[DRY-RUN] Config path: %s\n' "$cfg_path"
@@ -1363,6 +1402,10 @@ if [ "$opt_dry_run" -eq 1 ]; then
     idx=$((idx + 1))
   done
 
+  if _csv_has "$agents_csv" "agy"; then
+    wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" 1 0 "$WF_ALL_SKILLS" "$protected_skills_dirs_nl" || exit 1
+  fi
+
   if [ "$rag_enabled" -eq 1 ]; then
     _apply_rag_mcp_for_agents 1 || exit $?
   fi
@@ -1407,6 +1450,10 @@ elif [ "$cfg_state" = "missing" ] || [ "$cfg_state" = "conflict-file" ] || [ "$c
 else
   printf 'Error: unexpected config state "%s" for %s\n' "$cfg_state" "$cfg_path" >&2
   exit 1
+fi
+
+if _csv_has "$agents_csv" "agy"; then
+  wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" 0 0 "$WF_ALL_SKILLS" "$protected_skills_dirs_nl" || exit 1
 fi
 
 if [ "$rag_enabled" -eq 1 ]; then

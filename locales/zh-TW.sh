@@ -60,6 +60,10 @@ wf_locale_lookup_zh_TW() {
 
     install.conflict.rerun_hint) printf '%s' '提示：若要使用 --backup 自動備份舊檔並繼續安裝，請重跑：%s' ;;
 
+    install.legacy_cleanup.dry_run_remove) printf '%s' '[DRY-RUN] 移除舊路徑符號連結 %s -> %s' ;;
+    install.legacy_cleanup.removed) printf '%s' '[OK] 已移除舊路徑符號連結 %s' ;;
+    install.legacy_cleanup.skip_unsafe) printf '%s' '[WARN] 已跳過舊路徑技能清理：路徑不安全或包含符號連結（%s）' ;;
+
     install.next.header) printf '%s' '下一步：' ;;
     install.next.status) printf '%s' '  檢查狀態：./install.sh --status' ;;
     install.next.rag_cli_intro) printf '%s' '  RAG 目前為 CLI 模式（適合尚無資料庫或各專案分開建立索引的情境）。' ;;
