@@ -6,7 +6,7 @@ agent_agy_label() {
 }
 
 agent_agy_skills_subdir() {
-  printf '%s\n' ".gemini/config/skills"
+  printf '%s\n' ".agents/skills"
 }
 
 agent_agy_cli_bin() {
