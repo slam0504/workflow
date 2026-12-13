@@ -6,10 +6,10 @@
 
 - 必驗案例 17 個（規格共 17 個案例，核准例外 0 個）：通過 17 個、未通過 0 個
 - 指令：python3 -B bdd-acceptance/tools/junit_runner.py --out {junit_dir} --pattern 'test_workflow_l0_gates_*_bdd.py' tests
-- 開始：2026-12-13T18:01:46.806+08:00
-- 結束：2026-12-13T18:02:02.892+08:00
+- 開始：2026-12-13T18:54:49.152+08:00
+- 結束：2026-12-13T18:55:06.937+08:00
 - 測試指令結束碼：0
-- HEAD：b8746a49401ca82bafe28d6d24708b1d3ecca300
+- HEAD：c4674a052bebd4f564d7c0ff58b906e29fbbc66f
 - 規格：docs/acceptance/workflow-l0-gates.md
 - 規格雜湊：bcbbca38bc2e07b3ee950cfcdc82f25269daa659
 - 核准紀錄版本：v1
@@ -17,10 +17,10 @@
 - 作業系統：Darwin
 - ac_trace.py 路徑：/Users/eason/playground/workflow-l0-p3/bdd-acceptance/tools/ac_trace.py
 - ac_trace.py 內容雜湊：cb363996996c8a993afa8bf1025639b77e72ed8e
-- ac_trace.py 所在 commit：b8746a49401ca82bafe28d6d24708b1d3ecca300
+- ac_trace.py 所在 commit：c4674a052bebd4f564d7c0ff58b906e29fbbc66f
 - ac_trace.py 位於受測工作目錄之外：否
 - 執行型態：當時執行
-- 執行目錄：/Users/eason/playground/workflow-l0-p3/.scratch/ac-runs/b787d218
+- 執行目錄：/Users/eason/playground/workflow-l0-p3/.scratch/ac-runs/f65579be
 
 ## 未通過案例
 
@@ -39,8 +39,8 @@
 - 紅燈 commit 365db4b9ffb487ad5d8dd2820a1e0f59d72900dc 不是 HEAD 的祖先；經 squash commit d3066c4f6fc1bfbd81784c57bc7d4cb663e82a26（Phase workflow-l0-gates-p1、Reviewed-SHA 56c0ac3f85aea251b7a039640dab4eadf0d29bb6）追溯，測試檔在 Reviewed-SHA 與 HEAD 相同
 - 紅燈 commit 6e2482cd70f5545f7cd934c0c7c41f36458983b9 不是 HEAD 的祖先；經 squash commit 6bde0ff52a8110d753b8cb4c2d39726e2326518b（Phase workflow-l0-gates-p2、Reviewed-SHA c1948c3d31845f872c8ecd1b02a999f2de538f20）追溯，測試檔在 Reviewed-SHA 與 HEAD 相同
 - 紅燈 commit 19f668489eb05181901f4fa522481d2e0ec5a619 是 HEAD 的祖先；測試檔 git diff --stat（紅燈 commit 到 HEAD）：
-     tests/test_workflow_l0_gates_p3_bdd.py | 576 +++++++++++++++++++++++++++++++++
-     1 file changed, 576 insertions(+)
+     tests/test_workflow_l0_gates_p3_bdd.py | 637 +++++++++++++++++++++++++++++++++
+     1 file changed, 637 insertions(+)
 
 ### 以 fake 通過
 

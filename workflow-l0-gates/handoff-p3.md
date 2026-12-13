@@ -7,8 +7,9 @@
 - **紅燈 commit SHA**：`19f668489eb05181901f4fa522481d2e0ec5a619`（`verify-trailers.sh --red-commit HEAD --phase workflow-l0-gates-p3` 驗證通過）
 - **首輪實作 SHA**：`a0f04a2b4c000d175cd96701c2a9baf5e92e7330`
 - **R1 修正 SHA**：`44a6398354c0f789e1543f854b1e20dd80aa72a5`（`fix(workflow-l0-gates): 修正命令證據辨識、子句否定範圍與超大整數參數處理`）
-- **最新 HEAD SHA（R2 修正）**：`b8746a49401ca82bafe28d6d24708b1d3ecca300`（`fix(workflow-l0-gates): 補齊無冒號執行語境命令辨識與禁止列舉語意保留`）
-- **狀態**：已完成 `review-p3-r2.md` 2 項阻塞修正、回歸補強、雙版 Python 31/31 與 17/17 零例外驗收，待第 3 輪獨立審查
+- **R2 修正 SHA**：`b8746a49401ca82bafe28d6d24708b1d3ecca300`（`fix(workflow-l0-gates): 補齊無冒號執行語境命令辨識與禁止列舉語意保留`）
+- **最新 HEAD SHA（3C 修正）**：`c4674a052bebd4f564d7c0ff58b906e29fbbc66f`（`fix(workflow-l0-gates): 保留並列連接詞重複動詞禁止列舉語意`）
+- **狀態**：已完成 `review-p3-r3.md` 唯一阻塞修正、回歸補強、雙版 Python 32/32 與 17/17 零例外驗收，經使用者授權進入 3C 確認輪
 
 ## 變更檔案清單（嚴格限於規劃 4 檔）
 
@@ -26,21 +27,22 @@
    - `WorkflowL0GatesP3BddTests` 6 個 BDD 驗收測試（`WFL0_S05_1..2`、`WFL0_S06_1..4`）與既有 `WorkflowL0GatesP3Regressions` 測試方法 AST 完全維持不變。
    - R1 於 `WorkflowL0GatesP3Regressions` 追加 `test_r1_cmd_evidence_clause_negation_and_huge_window_exit_2`（名稱不含 `WFL0_S`），涵蓋無參數 `pytest` 命令證據 vs `README.md`/`src/a.py` 純檔名拒絕、同子句否定 vs 跨子句／轉折後執行寫回命令攔截、5,000 位數 `--window` exit 2 無 traceback 及 5,000 位數報告行號 `REF_LINE_OUT_OF_RANGE`。
    - R2 於 `WorkflowL0GatesP3Regressions` 追加 `test_r2_exec_context_bare_cmd_and_prohibition_enumerations`（名稱不含 `WFL0_S`），涵蓋 `實測執行 \`uname\``／`實測：\`uname\``／`ran \`uname\`` 通過 vs `README.md`／`src/a.py` 拒絕，以及 9 組寫回禁止／列舉通過與跨子句肯定執行攔截正反例。
+   - 3C 於 `l0-audit-gates.py` 將 `COMMA_NEW_CLAUSE_RE` 拆為 `COMMA_HARD_CLAUSE_RE`／`COMMA_VERB_CLAUSE_RE`／`COMMA_PARALLEL_CONJ_RE`（並列禁止連接詞涵蓋 `或是／或者／亦或／或／以及／及／與／or／nor`，刻意排除 `並／並且／and`），使重複動詞並列禁止列舉保留前段否定語意（rc=0），而後續肯定與時間順序子句維持攔截（rc=1）；並於 `WorkflowL0GatesP3Regressions` 尾端追加 `test_r3_parallel_conj_prohibition_enumerations`（4 組 rc=0 + 6 組 rc=1）。
 4. `docs/acceptance/workflow-l0-gates.tests.md`（+6）：僅追加 p3 6 列（總計 17 列），未更動既有 p1+p2 11 列。
 
-## 驗證與證據結果（R2 修正後重跑通過）
+## 驗證與證據結果（3C 修正後重跑通過）
 
 - **完整 17/17 零例外驗收**（`/Users/eason/playground/workflow-records/workflow-l0-gates/acceptance-run-p3.md`）：
-  - `ac_trace.py --run`（傳入 `red-p1.md` + `red-p2.md` + `red-p3.md`）→ **exit 0、`結論：通過`**、**必驗案例 17 個（核准例外 0 個）：通過 17 個、未通過 0 個**（`HEAD: b8746a49401ca82bafe28d6d24708b1d3ecca300`，執行目錄 `.scratch/ac-runs/b787d218`）。
+  - `ac_trace.py --run`（傳入 `red-p1.md` + `red-p2.md` + `red-p3.md`）→ **exit 0、`結論：通過`**、**必驗案例 17 個（核准例外 0 個）：通過 17 個、未通過 0 個**（`HEAD: c4674a052bebd4f564d7c0ff58b906e29fbbc66f`，執行目錄 `.scratch/ac-runs/f65579be`）。
   - `ac_trace.py --verify-chain /Users/eason/playground/workflow-records/workflow-l0-gates/acceptance-approval-v1.md` → **exit 0、`結論：通過`**。
 - **既有測試 AST 未改確認**：
-  - 比對 `19f668489eb05181901f4fa522481d2e0ec5a619`（6 個 `test_WFL0_*`）與 `44a6398354c0f789e1543f854b1e20dd80aa72a5`（12 個既有測試方法）與最新 `HEAD`：`AST_AND_ENCODING_OK 6 12 ['test_r2_exec_context_bare_cmd_and_prohibition_enumerations']`。
+  - 比對紅燈 `19f668489eb05181901f4fa522481d2e0ec5a619`（6 個 `test_WFL0_*`）與最新 `HEAD`（`c4674a05`）：`ALL 6 AST MATCH: True`；所有既有回歸測試方法均維持未改，僅尾端追加 `test_r3_parallel_conj_prohibition_enumerations`。
 - **雙版 Python 測試與純標準函式庫**：
-  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p 'test_workflow_l0_gates_*_bdd.py' -v`（Python 3.9.6）：**Ran 31 tests ... OK**。
-  - `PYTHONDONTWRITEBYTECODE=1 /opt/homebrew/bin/python3 -B -m unittest discover -s tests -p 'test_workflow_l0_gates_*_bdd.py' -v`（Python 3.15.2）：**Ran 31 tests ... OK**。
-- **ShellCheck 與參考 R1 完整 runner**：
-  - `PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin shellcheck -S warning teamwork-workflow/skill/scripts/check-artifacts.sh` → **exit 0**。
-  - 另 R1（`44a6398`）曾執行 `TMPDIR=/tmp PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 /bin/bash tests/run-all.sh` → **exit 0**（R2 未修改 `.sh` 檔）。
+  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p 'test_workflow_l0_gates_*_bdd.py' -v`（Python 3.9.6）：**Ran 32 tests ... OK**。
+  - `PYTHONDONTWRITEBYTECODE=1 /opt/homebrew/bin/python3 -B -m unittest discover -s tests -p 'test_workflow_l0_gates_*_bdd.py' -v`（Python 3.15.2）：**Ran 32 tests ... OK**。
+- **ShellCheck 與完整整合驗證**：
+  - `PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin shellcheck -S warning teamwork-workflow/skill/scripts/check-artifacts.sh` → **exit 0**（3C 未修改 `.sh` 檔）。
+  - 完整 `tests/run-all.sh` 將於 p3 整合後的 §4.6 驗證節點於 `workflow-l0-integ` 全量執行並留存輸出。
 - **編碼與工作樹潔淨度**：
   - 修改檔案皆通過 UTF-8 無 BOM、LF 換行與 `git diff --check` 驗證；`git status --porcelain --untracked-files=all` 為空，無 `__pycache__`。
   - 紀錄檔皆寫於 `/Users/eason/playground/workflow-records/workflow-l0-gates/`，未於紀錄 worktree 執行 `git commit`。
