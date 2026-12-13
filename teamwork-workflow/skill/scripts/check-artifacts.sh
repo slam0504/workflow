@@ -4,15 +4,114 @@ set -euo pipefail
 # 避免 macOS BSD awk 在 UTF-8 locale 下因 strcoll() 將不同中文標題判為相等，並確保 length()/index()/substr() 位移一致
 export LC_ALL=C
 
-if [[ $# -ne 2 ]]; then
-  echo "Usage: $0 <request|milestones|handover|audit|review-pack|skip|research-synthesis> <file-path>" >&2
+usage() {
+  echo "Usage: $0 <request|milestones|handover|audit|review-pack|skip|research-synthesis> <file-path> [--workdir <dir> [--base-ref <ref>]]" >&2
+}
+
+WORKDIR=""
+WORKDIR_SET=0
+BASE_REF=""
+BASE_REF_SET=0
+POS_COUNT=0
+POS1=""
+POS2=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --workdir)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "Error: --workdir requires a non-empty directory path" >&2
+        exit 2
+      fi
+      WORKDIR="$2"
+      WORKDIR_SET=1
+      shift 2
+      ;;
+    --workdir=*)
+      WORKDIR="${1#--workdir=}"
+      if [[ -z "$WORKDIR" ]]; then
+        echo "Error: --workdir requires a non-empty directory path" >&2
+        exit 2
+      fi
+      WORKDIR_SET=1
+      shift
+      ;;
+    --base-ref)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "Error: --base-ref requires a non-empty git ref" >&2
+        exit 2
+      fi
+      BASE_REF="$2"
+      BASE_REF_SET=1
+      shift 2
+      ;;
+    --base-ref=*)
+      BASE_REF="${1#--base-ref=}"
+      if [[ -z "$BASE_REF" ]]; then
+        echo "Error: --base-ref requires a non-empty git ref" >&2
+        exit 2
+      fi
+      BASE_REF_SET=1
+      shift
+      ;;
+    --*)
+      echo "Error: unknown option: $1" >&2
+      exit 2
+      ;;
+    *)
+      POS_COUNT=$((POS_COUNT + 1))
+      if [[ "$POS_COUNT" -eq 1 ]]; then
+        POS1="$1"
+      elif [[ "$POS_COUNT" -eq 2 ]]; then
+        POS2="$1"
+      else
+        echo "Error: unexpected positional argument: $1" >&2
+        usage
+        exit 2
+      fi
+      shift
+      ;;
+  esac
+done
+
+if [[ "$POS_COUNT" -ne 2 ]]; then
+  usage
+  if [[ "$WORKDIR_SET" -eq 1 || "$BASE_REF_SET" -eq 1 ]]; then
+    exit 2
+  fi
   exit 1
 fi
 
-KIND="$1"
-FILE="$2"
+KIND="$POS1"
+FILE="$POS2"
 
-if [[ ! -s "$FILE" ]]; then
+if [[ "$WORKDIR_SET" -eq 1 || "$BASE_REF_SET" -eq 1 ]]; then
+  if [[ "$KIND" != "skip" ]]; then
+    echo "Error: --workdir and --base-ref are only supported for artifact kind 'skip', got: $KIND" >&2
+    exit 2
+  fi
+  if [[ "$BASE_REF_SET" -eq 1 && "$WORKDIR_SET" -eq 0 ]]; then
+    echo "Error: --base-ref requires --workdir" >&2
+    exit 2
+  fi
+  if [[ ! -d "$WORKDIR" ]]; then
+    echo "Error: --workdir is not an existing directory: $WORKDIR" >&2
+    exit 2
+  fi
+  IN_WT="$(git -C "$WORKDIR" rev-parse --is-inside-work-tree 2>/dev/null || true)"
+  if [[ "$IN_WT" != "true" ]]; then
+    echo "Error: --workdir is not a git repository: $WORKDIR" >&2
+    exit 2
+  fi
+  if [[ "$BASE_REF_SET" -eq 1 ]]; then
+    if ! git -C "$WORKDIR" rev-parse --verify --quiet "${BASE_REF}^{commit}" >/dev/null 2>&1; then
+      echo "Error: --base-ref is not a valid commit in $WORKDIR: $BASE_REF" >&2
+      exit 2
+    fi
+  fi
+fi
+
+if [[ ! -f "$FILE" || ! -s "$FILE" ]]; then
   echo "Error: artifact missing or empty: $FILE" >&2
   exit 1
 fi
@@ -392,6 +491,7 @@ check_audit_detail() {
 }
 
 check_skip_detail() {
+  local emit_paths="${1:-0}"
   require_heading "## 跳過理由"
   require_heading "## 變更檔案清單"
   require_heading "## 自核證據"
@@ -399,7 +499,7 @@ check_skip_detail() {
   require_nonempty_section "## 變更檔案清單"
   require_nonempty_section "## 自核證據"
 
-  awk '
+  awk -v emit_paths="$emit_paths" '
     function rindex(str, delim,    pos, idx, rest, offset, dlen) {
       pos = 0
       offset = 0
@@ -516,6 +616,13 @@ check_skip_detail() {
         err = 1
         exit 1
       }
+      if (emit_paths) {
+        norm_path = clean_path
+        while (substr(norm_path, 1, 2) == "./") {
+          norm_path = substr(norm_path, 3)
+        }
+        print norm_path
+      }
     }
     END {
       if (err) exit 1
@@ -525,6 +632,107 @@ check_skip_detail() {
       }
     }
   ' "$FILE"
+}
+
+collect_git_changed_paths() {
+  if [[ "$BASE_REF_SET" -eq 1 ]]; then
+    git -C "$WORKDIR" -c core.quotepath=false diff --name-only "$BASE_REF"
+    git -C "$WORKDIR" -c core.quotepath=false ls-files --full-name --others --exclude-standard
+  elif git -C "$WORKDIR" rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
+    git -C "$WORKDIR" -c core.quotepath=false diff --name-only HEAD
+    git -C "$WORKDIR" -c core.quotepath=false ls-files --full-name --others --exclude-standard
+  else
+    git -C "$WORKDIR" -c core.quotepath=false diff --cached --name-only
+    git -C "$WORKDIR" -c core.quotepath=false diff --name-only
+    git -C "$WORKDIR" -c core.quotepath=false ls-files --full-name --others --exclude-standard
+  fi
+}
+
+check_skip_git_diff() {
+  local reported_raw reported_paths actual_raw actual_paths
+  reported_raw="$(check_skip_detail 1)"
+  reported_paths="$(printf '%s\n' "$reported_raw" | awk 'NF { print }' | LC_ALL=C sort -u)"
+  actual_raw="$(collect_git_changed_paths)"
+  actual_paths="$(printf '%s\n' "$actual_raw" | awk 'NF { sub(/\r$/, ""); while (substr($0, 1, 2) == "./") $0 = substr($0, 3); print }' | LC_ALL=C sort -u)"
+
+  if ! WF_REPORTED="$reported_paths" WF_ACTUAL="$actual_paths" awk '
+    function is_whitelisted(p,    lp, base) {
+      lp = tolower(p)
+      base = lp
+      sub(/^.*\//, "", base)
+      if (base == "license" || base == "license.md" || base == "license.txt") {
+        return 1
+      }
+      if (base ~ /^.+\.(md|txt|rst|adoc|png|jpg|jpeg|gif|svg|webp)$/) {
+        return 1
+      }
+      return 0
+    }
+    BEGIN {
+      rep_cnt = 0
+      n_rep = split(ENVIRON["WF_REPORTED"], rep_arr, "\n")
+      for (i = 1; i <= n_rep; i++) {
+        if (rep_arr[i] != "") {
+          rep_set[rep_arr[i]] = 1
+          rep_list[++rep_cnt] = rep_arr[i]
+        }
+      }
+      act_cnt = 0
+      n_act = split(ENVIRON["WF_ACTUAL"], act_arr, "\n")
+      for (i = 1; i <= n_act; i++) {
+        if (act_arr[i] != "") {
+          act_set[act_arr[i]] = 1
+          act_list[++act_cnt] = act_arr[i]
+        }
+      }
+
+      err = 0
+      non_wl_cnt = 0
+      miss_cnt = 0
+      extra_cnt = 0
+      for (i = 1; i <= act_cnt; i++) {
+        p = act_list[i]
+        if (!is_whitelisted(p)) {
+          non_wl[++non_wl_cnt] = p
+          err = 1
+        }
+        if (!(p in rep_set)) {
+          missing[++miss_cnt] = p
+          err = 1
+        }
+      }
+      for (i = 1; i <= rep_cnt; i++) {
+        p = rep_list[i]
+        if (!(p in act_set)) {
+          extra[++extra_cnt] = p
+          err = 1
+        }
+      }
+
+      if (non_wl_cnt > 0) {
+        printf "Error: skip audit rejected: real git changes include non-whitelisted path(s):\n" > "/dev/stderr"
+        for (i = 1; i <= non_wl_cnt; i++) {
+          printf "  - %s\n", non_wl[i] > "/dev/stderr"
+        }
+      }
+      if (miss_cnt > 0) {
+        printf "Error: skip audit rejected: real git changes missing from ## 變更檔案清單 (unreported):\n" > "/dev/stderr"
+        for (i = 1; i <= miss_cnt; i++) {
+          printf "  - %s\n", missing[i] > "/dev/stderr"
+        }
+      }
+      if (extra_cnt > 0) {
+        printf "Error: skip audit rejected: ## 變更檔案清單 contains file(s) not in real git changes (over-reported):\n" > "/dev/stderr"
+        for (i = 1; i <= extra_cnt; i++) {
+          printf "  - %s\n", extra[i] > "/dev/stderr"
+        }
+      }
+      if (err) exit 1
+      exit 0
+    }
+  '; then
+    exit 1
+  fi
 }
 
 case "$KIND" in
@@ -561,7 +769,11 @@ case "$KIND" in
     fi
     ;;
   skip)
-    check_skip_detail
+    if [[ "$WORKDIR_SET" -eq 1 ]]; then
+      check_skip_git_diff
+    else
+      check_skip_detail 0
+    fi
     ;;
   research-synthesis)
     require_heading "## 調研範圍與子任務清單"

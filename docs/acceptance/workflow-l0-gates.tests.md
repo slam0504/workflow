@@ -1,0 +1,21 @@
+# 測試清單：workflow Phase 0 L0 確定性閘門與 Phase trailer 補強（WFL0）
+
+| 案例 ID | 測試識別 | 原始檔 |
+|---|---|---|
+| WFL0_S01_1 | test_workflow_l0_gates_p1_bdd.WorkflowL0GatesP1BddTests::test_WFL0_S01_1_red_phase_trailer_and_cross_squash_trace_zero_exceptions | tests/test_workflow_l0_gates_p1_bdd.py |
+| WFL0_S01_2 | test_workflow_l0_gates_p1_bdd.WorkflowL0GatesP1BddTests::test_WFL0_S01_2_red_phase_mismatch_blocks_and_omitted_phase_compat_warns | tests/test_workflow_l0_gates_p1_bdd.py |
+| WFL0_S01_3 | test_workflow_l0_gates_p1_bdd.WorkflowL0GatesP1BddTests::test_WFL0_S01_3_bdd_skill_documents_phase_trailer_and_passes_qa_gates | tests/test_workflow_l0_gates_p1_bdd.py |
+| WFL0_S02_1 | test_workflow_l0_gates_p1_bdd.WorkflowL0GatesP1BddTests::test_WFL0_S02_1_verify_trailers_accepts_valid_squash_skip_report_and_red_commit | tests/test_workflow_l0_gates_p1_bdd.py |
+| WFL0_S02_2 | test_workflow_l0_gates_p1_bdd.WorkflowL0GatesP1BddTests::test_WFL0_S02_2_verify_trailers_rejects_broken_trailers_mismatch_and_bad_args | tests/test_workflow_l0_gates_p1_bdd.py |
+| WFL0_S03_1 | test_workflow_l0_gates_p2_bdd.WorkflowL0GatesP2BddTests::test_WFL0_S03_1_route_plan_milestone_count_and_dag_parallel_tracks | tests/test_workflow_l0_gates_p2_bdd.py |
+| WFL0_S03_2 | test_workflow_l0_gates_p2_bdd.WorkflowL0GatesP2BddTests::test_WFL0_S03_2_single_non_skip_milestone_routes_to_final_and_blocks_milestone_mode | tests/test_workflow_l0_gates_p2_bdd.py |
+| WFL0_S03_3 | test_workflow_l0_gates_p2_bdd.WorkflowL0GatesP2BddTests::test_WFL0_S03_3_escalation_ladder_fast_default_high_and_round3_flag | tests/test_workflow_l0_gates_p2_bdd.py |
+| WFL0_S04_1 | test_workflow_l0_gates_p2_bdd.WorkflowL0GatesP2BddTests::test_WFL0_S04_1_succession_four_thresholds_and_handover_skeleton | tests/test_workflow_l0_gates_p2_bdd.py |
+| WFL0_S04_2 | test_workflow_l0_gates_p2_bdd.WorkflowL0GatesP2BddTests::test_WFL0_S04_2_confirm_gate_and_invoke_auditor_enforce_3c_four_conditions | tests/test_workflow_l0_gates_p2_bdd.py |
+| WFL0_S04_3 | test_workflow_l0_gates_p2_bdd.WorkflowL0GatesP2BddTests::test_WFL0_S04_3_invoke_auditor_compat_without_enforce_and_invalid_round_rejected | tests/test_workflow_l0_gates_p2_bdd.py |
+| WFL0_S05_1 | test_workflow_l0_gates_p3_bdd.WorkflowL0GatesP3BddTests::test_WFL0_S05_1_check_artifacts_skip_workdir_matches_real_git_changes_and_compat | tests/test_workflow_l0_gates_p3_bdd.py |
+| WFL0_S05_2 | test_workflow_l0_gates_p3_bdd.WorkflowL0GatesP3BddTests::test_WFL0_S05_2_check_artifacts_skip_workdir_blocks_unreported_code_and_drift | tests/test_workflow_l0_gates_p3_bdd.py |
+| WFL0_S06_1 | test_workflow_l0_gates_p3_bdd.WorkflowL0GatesP3BddTests::test_WFL0_S06_1_verify_refs_accepts_valid_anchors_window_symbols_and_cmd_evidence | tests/test_workflow_l0_gates_p3_bdd.py |
+| WFL0_S06_2 | test_workflow_l0_gates_p3_bdd.WorkflowL0GatesP3BddTests::test_WFL0_S06_2_verify_refs_blocks_missing_escape_oob_symbol_and_no_evidence | tests/test_workflow_l0_gates_p3_bdd.py |
+| WFL0_S06_3 | test_workflow_l0_gates_p3_bdd.WorkflowL0GatesP3BddTests::test_WFL0_S06_3_audit_preflight_checks_ac_refs_hash_mismatch_draft_and_writeback | tests/test_workflow_l0_gates_p3_bdd.py |
+| WFL0_S06_4 | test_workflow_l0_gates_p3_bdd.WorkflowL0GatesP3BddTests::test_WFL0_S06_4_e2e_all_l0_clis_exit_codes_cross_cwd_and_readonly_zero_diff | tests/test_workflow_l0_gates_p3_bdd.py |
