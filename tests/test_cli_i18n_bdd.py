@@ -563,6 +563,76 @@ class CliI18nBddTests(unittest.TestCase):
             self.assertIn("舊路徑", res_real_zh.stdout)
             self.assertFalse(legacy_link.exists() or legacy_link.is_symlink())
 
+    def test_I18N_uninstall_legacy_cleanup_bilingual_and_tokens(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_home:
+            res_inst = _run_cli(
+                "install.sh",
+                ["--non-interactive", "--agents", "agy", "--home", tmp_home],
+                env_overrides={"WORKFLOW_LANG": "en"},
+            )
+            self.assertEqual(res_inst.returncode, 0, res_inst.stderr)
+
+            legacy_dir = Path(tmp_home) / ".gemini" / "config" / "skills"
+            legacy_dir.mkdir(parents=True, exist_ok=True)
+            legacy_link = legacy_dir / "teamwork-workflow"
+            legacy_link.symlink_to(REPO_ROOT / "teamwork-workflow" / "skill")
+
+            res_prev_zh = _run_cli(
+                "uninstall.sh",
+                ["--home", tmp_home],
+                env_overrides={"WORKFLOW_LANG": "zh-TW"},
+            )
+            self.assertEqual(res_prev_zh.returncode, 0, res_prev_zh.stderr)
+            self.assertIn("[DRY-RUN]", res_prev_zh.stdout)
+            self.assertIn("DRY-RUN", res_prev_zh.stdout)
+            self.assertIn("with --yes", res_prev_zh.stdout)
+            self.assertIn("舊路徑", res_prev_zh.stdout)
+            self.assertTrue(legacy_link.is_symlink(), "preview must not delete legacy symlink")
+
+            res_prev_en = _run_cli(
+                "uninstall.sh",
+                ["--home", tmp_home],
+                env_overrides={"WORKFLOW_LANG": "en"},
+            )
+            self.assertEqual(res_prev_en.returncode, 0, res_prev_en.stderr)
+            self.assertIn("[DRY-RUN]", res_prev_en.stdout)
+            self.assertIn("legacy symlink", res_prev_en.stdout)
+            self.assertIn("with --yes", res_prev_en.stdout)
+            self.assertTrue(legacy_link.is_symlink(), "en preview must not delete legacy symlink")
+
+            res_exec_zh = _run_cli(
+                "uninstall.sh",
+                ["--yes", "--home", tmp_home],
+                env_overrides={"WORKFLOW_LANG": "zh-TW"},
+            )
+            self.assertEqual(res_exec_zh.returncode, 0, res_exec_zh.stderr)
+            self.assertIn("[OK]", res_exec_zh.stdout)
+            self.assertIn("舊路徑", res_exec_zh.stdout)
+            self.assertFalse(legacy_link.exists() or legacy_link.is_symlink())
+
+        with tempfile.TemporaryDirectory() as tmp_home_en:
+            res_inst_en = _run_cli(
+                "install.sh",
+                ["--non-interactive", "--agents", "agy", "--home", tmp_home_en],
+                env_overrides={"WORKFLOW_LANG": "en"},
+            )
+            self.assertEqual(res_inst_en.returncode, 0, res_inst_en.stderr)
+
+            legacy_dir_en = Path(tmp_home_en) / ".gemini" / "config" / "skills"
+            legacy_dir_en.mkdir(parents=True, exist_ok=True)
+            legacy_link_en = legacy_dir_en / "teamwork-workflow"
+            legacy_link_en.symlink_to(REPO_ROOT / "teamwork-workflow" / "skill")
+
+            res_exec_en = _run_cli(
+                "uninstall.sh",
+                ["--yes", "--home", tmp_home_en],
+                env_overrides={"WORKFLOW_LANG": "en"},
+            )
+            self.assertEqual(res_exec_en.returncode, 0, res_exec_en.stderr)
+            self.assertIn("[OK]", res_exec_en.stdout)
+            self.assertIn("removed legacy symlink", res_exec_en.stdout)
+            self.assertFalse(legacy_link_en.exists() or legacy_link_en.is_symlink())
+
 
 if __name__ == "__main__":
     unittest.main()

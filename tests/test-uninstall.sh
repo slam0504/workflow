@@ -18,7 +18,8 @@ _snapshot_home_paths() {
   for p in \
     "${base_home}/.config/workflow" \
     "${base_home}/.claude/skills" \
-    "${base_home}/.agents/skills"; do
+    "${base_home}/.agents/skills" \
+    "${base_home}/.gemini/config/skills"; do
     if [ ! -e "$p" ] && [ ! -L "$p" ]; then
       printf 'absent|%s\n' "$p"
       continue
@@ -57,6 +58,16 @@ REAL_HOME_BEFORE=$(_snapshot_real_home)
 source "${SCRIPT_DIR}/helpers.sh"
 
 wf_test_init_home
+
+WF_UNINST_EXTRA_TMP=""
+_uninstall_test_cleanup() {
+  if [ -n "${WF_UNINST_EXTRA_TMP:-}" ] && [ -d "${WF_UNINST_EXTRA_TMP}" ]; then
+    chmod -R u+w "${WF_UNINST_EXTRA_TMP}" 2>/dev/null || true
+    rm -rf "${WF_UNINST_EXTRA_TMP}"
+  fi
+  wf_test_cleanup
+}
+trap _uninstall_test_cleanup EXIT
 
 if [ ! -f "$COMMON_LIB" ] || [ ! -f "$INSTALLER_LIB" ] || [ ! -x "$INSTALL_SH" ]; then
   wf_test_fail "prerequisite libs and install.sh exist" "missing prerequisite under ${REPO_ROOT}"
@@ -541,9 +552,6 @@ rm -f "${sent_home}/.agents/skills/my_link"
 sent_snap4=$(_snapshot_home_paths "$sent_home")
 wf_assert_ne "T7c sentinel detects deleted symlink" "$sent_snap3" "$sent_snap4"
 
-REAL_HOME_AFTER=$(_snapshot_real_home)
-wf_assert_eq "T7d real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
-
 # --- 8. Windows drive path normalization for --home / --config ---
 rc=0
 win_un_out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --home 'C:\Gas\win-home' --config 'C:/Gas/win-cfg/roles.conf' 2>&1) || rc=$?
@@ -625,4 +633,273 @@ wf_assert_rc "T9v split WORKFLOW_SKILLS_DIR_AGY --yes exit 0" 0 "$rc" "$out"
 wf_assert_eq "T9w split removes custom agy symlink" "missing" "$(wf_symlink_state "${split_agy}/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
 wf_assert_eq "T9x split removes codex .agents/skills symlink" "missing" "$(wf_symlink_state "${split_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
 
-wf_test_summary 147
+# --- 10. Legacy ~/.gemini/config/skills safe cleanup ---
+# (a) Default preview (no --yes) and --yes --dry-run list legacy symlinks without deleting
+l1_dir="${WF_TEST_TMP}/leg-preview"
+l1_home="${l1_dir}/home"
+l1_cfg="${l1_dir}/roles.conf"
+mkdir -p "$l1_home"
+"$INSTALL_SH" --non-interactive --agents agy --home "$l1_home" --config "$l1_cfg" >/dev/null
+mkdir -p "${l1_home}/.gemini/config/skills"
+for skill in teamwork-workflow git-branch-workflow bdd-acceptance; do
+  ln -s "${REPO_ROOT}/${skill}/skill" "${l1_home}/.gemini/config/skills/${skill}"
+done
+
+rc=0
+out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --home "$l1_home" --config "$l1_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10a1 legacy default preview exit 0" 0 "$rc" "$out"
+wf_assert_contains "T10a2 legacy default preview lists legacy teamwork-workflow with [DRY-RUN]" "$out" "\\[DRY-RUN\\].*${l1_home}/\\.gemini/config/skills/teamwork-workflow"
+wf_assert_contains "T10a3 legacy default preview keeps with --yes token" "$out" "with --yes"
+wf_assert_eq "T10a4 legacy default preview keeps teamwork-workflow" "ok" "$(wf_symlink_state "${l1_home}/.gemini/config/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10a5 legacy default preview keeps git-branch-workflow" "ok" "$(wf_symlink_state "${l1_home}/.gemini/config/skills/git-branch-workflow" "${REPO_ROOT}/git-branch-workflow/skill")"
+wf_assert_eq "T10a6 legacy default preview keeps bdd-acceptance" "ok" "$(wf_symlink_state "${l1_home}/.gemini/config/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --yes --dry-run --home "$l1_home" --config "$l1_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10a7 legacy --yes --dry-run exit 0" 0 "$rc" "$out"
+wf_assert_contains "T10a8 legacy --yes --dry-run lists legacy bdd-acceptance with [DRY-RUN]" "$out" "\\[DRY-RUN\\].*${l1_home}/\\.gemini/config/skills/bdd-acceptance"
+wf_assert_eq "T10a9 legacy --yes --dry-run keeps legacy teamwork-workflow" "ok" "$(wf_symlink_state "${l1_home}/.gemini/config/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10a10 legacy --yes --dry-run keeps legacy bdd-acceptance" "ok" "$(wf_symlink_state "${l1_home}/.gemini/config/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
+wf_assert_eq "T10a11 legacy --yes --dry-run keeps new .agents/skills/teamwork-workflow" "ok" "$(wf_symlink_state "${l1_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+
+# (b) --yes removes all WF_ALL_SKILLS legacy repo symlinks even when roles.conf skills is a subset
+l2_dir="${WF_TEST_TMP}/leg-subset"
+l2_home="${l2_dir}/home"
+l2_cfg="${l2_dir}/roles.conf"
+mkdir -p "$l2_home"
+"$INSTALL_SH" --non-interactive --agents agy --skills teamwork-workflow --home "$l2_home" --config "$l2_cfg" >/dev/null
+mkdir -p "${l2_home}/.gemini/config/skills"
+printf '{"mcpServers":{}}\n' > "${l2_home}/.gemini/config/mcp_config.json"
+for skill in teamwork-workflow git-branch-workflow bdd-acceptance; do
+  ln -s "${REPO_ROOT}/${skill}/skill" "${l2_home}/.gemini/config/skills/${skill}"
+done
+
+rc=0
+out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --yes --home "$l2_home" --config "$l2_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10b1 legacy subset --yes exit 0" 0 "$rc" "$out"
+wf_assert_eq "T10b2 new .agents/skills/teamwork-workflow removed" "missing" "$(wf_symlink_state "${l2_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10b3 legacy teamwork-workflow removed" "absent" "$([ -e "${l2_home}/.gemini/config/skills/teamwork-workflow" ] || [ -L "${l2_home}/.gemini/config/skills/teamwork-workflow" ] && echo present || echo absent)"
+wf_assert_eq "T10b4 legacy git-branch-workflow removed despite roles.conf subset" "absent" "$([ -e "${l2_home}/.gemini/config/skills/git-branch-workflow" ] || [ -L "${l2_home}/.gemini/config/skills/git-branch-workflow" ] && echo present || echo absent)"
+wf_assert_eq "T10b5 legacy bdd-acceptance removed despite roles.conf subset" "absent" "$([ -e "${l2_home}/.gemini/config/skills/bdd-acceptance" ] || [ -L "${l2_home}/.gemini/config/skills/bdd-acceptance" ] && echo present || echo absent)"
+wf_assert_eq "T10b6 legacy skills directory itself preserved" "present" "$([ -d "${l2_home}/.gemini/config/skills" ] && echo present || echo absent)"
+wf_assert_eq "T10b7 mcp_config.json preserved untouched" '{"mcpServers":{}}' "$(cat "${l2_home}/.gemini/config/mcp_config.json")"
+
+# (c) Third-party files, dirs, foreign/broken/wrong-skill symlinks preserved without error
+l3_dir="${WF_TEST_TMP}/leg-third-party"
+l3_home="${l3_dir}/home"
+l3_cfg="${l3_dir}/roles.conf"
+l3_ext="${l3_dir}/ext-target"
+mkdir -p "$l3_home" "$l3_ext"
+printf 'ext-secret\n' > "${l3_ext}/secret.txt"
+"$INSTALL_SH" --non-interactive --agents agy --home "$l3_home" --config "$l3_cfg" >/dev/null
+mkdir -p "${l3_home}/.gemini/config/skills/third-party-dir"
+printf 'tp-file\n' > "${l3_home}/.gemini/config/skills/third-party.txt"
+printf 'tp-dir-note\n' > "${l3_home}/.gemini/config/skills/third-party-dir/note.txt"
+ln -s "$l3_ext" "${l3_home}/.gemini/config/skills/teamwork-workflow"
+ln -s "${l3_dir}/no-such-target" "${l3_home}/.gemini/config/skills/git-branch-workflow"
+ln -s "${REPO_ROOT}/teamwork-workflow/skill" "${l3_home}/.gemini/config/skills/bdd-acceptance"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --yes --home "$l3_home" --config "$l3_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10c1 legacy third-party/foreign/broken/wrong-skill --yes exit 0" 0 "$rc" "$out"
+wf_assert_eq "T10c2 legacy third-party file preserved" "tp-file" "$(cat "${l3_home}/.gemini/config/skills/third-party.txt")"
+wf_assert_eq "T10c3 legacy third-party dir preserved" "tp-dir-note" "$(cat "${l3_home}/.gemini/config/skills/third-party-dir/note.txt")"
+wf_assert_eq "T10c4 legacy foreign symlink preserved" "$l3_ext" "$(readlink "${l3_home}/.gemini/config/skills/teamwork-workflow")"
+wf_assert_eq "T10c5 legacy external target untouched" "ext-secret" "$(cat "${l3_ext}/secret.txt")"
+wf_assert_eq "T10c6 legacy broken symlink preserved" "${l3_dir}/no-such-target" "$(readlink "${l3_home}/.gemini/config/skills/git-branch-workflow")"
+wf_assert_eq "T10c7 legacy wrong-skill symlink preserved" "${REPO_ROOT}/teamwork-workflow/skill" "$(readlink "${l3_home}/.gemini/config/skills/bdd-acceptance")"
+
+l3b_dir="${WF_TEST_TMP}/leg-third-party-slots"
+l3b_home="${l3b_dir}/home"
+l3b_cfg="${l3b_dir}/roles.conf"
+mkdir -p "$l3b_home"
+"$INSTALL_SH" --non-interactive --agents agy --home "$l3b_home" --config "$l3b_cfg" >/dev/null
+mkdir -p "${l3b_home}/.gemini/config/skills/git-branch-workflow"
+printf 'reg-at-skill\n' > "${l3b_home}/.gemini/config/skills/teamwork-workflow"
+printf 'dir-at-skill\n' > "${l3b_home}/.gemini/config/skills/git-branch-workflow/inside.txt"
+ln -s "${REPO_ROOT}/bdd-acceptance/skill" "${l3b_home}/.gemini/config/skills/bdd-acceptance"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --yes --home "$l3b_home" --config "$l3b_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10c8 legacy file/dir at skill slots --yes exit 0" 0 "$rc" "$out"
+wf_assert_eq "T10c9 legacy regular file at skill slot preserved" "reg-at-skill" "$(cat "${l3b_home}/.gemini/config/skills/teamwork-workflow")"
+wf_assert_eq "T10c10 legacy dir at skill slot preserved" "dir-at-skill" "$(cat "${l3b_home}/.gemini/config/skills/git-branch-workflow/inside.txt")"
+wf_assert_eq "T10c11 legacy valid repo link bdd-acceptance removed" "absent" "$([ -e "${l3b_home}/.gemini/config/skills/bdd-acceptance" ] || [ -L "${l3b_home}/.gemini/config/skills/bdd-acceptance" ] && echo present || echo absent)"
+
+# (d) WORKFLOW_SKILLS_DIR_AGY equivalent to legacy path (trailing / and /tmp vs /private/tmp) skips duplicate legacy cleanup
+l4_dir="${WF_TEST_TMP}/leg-equiv-slash"
+l4_home="${l4_dir}/home"
+l4_cfg="${l4_dir}/roles.conf"
+mkdir -p "$l4_home"
+WORKFLOW_SKILLS_DIR_AGY="${l4_home}/.gemini/config/skills/" "$INSTALL_SH" --non-interactive --agents agy --skills teamwork-workflow --home "$l4_home" --config "$l4_cfg" >/dev/null
+printf 'tp-keep\n' > "${l4_home}/.gemini/config/skills/keep-tp.txt"
+ln -s "${REPO_ROOT}/bdd-acceptance/skill" "${l4_home}/.gemini/config/skills/bdd-acceptance"
+
+rc=0
+out=$(WORKFLOW_LANG=en WORKFLOW_SKILLS_DIR_AGY="${l4_home}/.gemini/config/skills/" "$UNINSTALL_SH" --home "$l4_home" --config "$l4_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10d1 equivalent trailing-slash preview exit 0" 0 "$rc" "$out"
+wf_assert_not_contains "T10d2 equivalent trailing-slash preview skips duplicate legacy line" "$out" "legacy symlink"
+eq_dry_cnt=$(printf '%s\n' "$out" | grep -c '^\[DRY-RUN\] remove symlink ' || true)
+wf_assert_eq "T10d3 equivalent trailing-slash preview lists 1 planned removal" "1" "$eq_dry_cnt"
+
+rc=0
+out=$(WORKFLOW_LANG=en WORKFLOW_SKILLS_DIR_AGY="${l4_home}/.gemini/config/skills/" "$UNINSTALL_SH" --yes --home "$l4_home" --config "$l4_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10d4 equivalent trailing-slash --yes exit 0" 0 "$rc" "$out"
+wf_assert_not_contains "T10d5 equivalent trailing-slash --yes skips legacy cleanup" "$out" "removed legacy symlink"
+wf_assert_eq "T10d6 equivalent trailing-slash removes planned teamwork-workflow" "missing" "$(wf_symlink_state "${l4_home}/.gemini/config/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10d7 equivalent trailing-slash preserves third-party file" "tp-keep" "$(cat "${l4_home}/.gemini/config/skills/keep-tp.txt")"
+wf_assert_eq "T10d8 equivalent trailing-slash leaves non-planned bdd-acceptance untouched" "ok" "$(wf_symlink_state "${l4_home}/.gemini/config/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
+
+tmp_l4=$(mktemp -d /tmp/wf-uninst-equiv.XXXXXX)
+WF_UNINST_EXTRA_TMP="$tmp_l4"
+phys_l4=$(cd -P "$tmp_l4" && pwd)
+WORKFLOW_SKILLS_DIR_AGY="${phys_l4}/.gemini/config/skills/" "$INSTALL_SH" --non-interactive --agents agy --skills teamwork-workflow --home "$tmp_l4" --config "${tmp_l4}/roles.conf" >/dev/null
+printf 'tmp-tp\n' > "${tmp_l4}/.gemini/config/skills/tp.txt"
+ln -s "${REPO_ROOT}/bdd-acceptance/skill" "${tmp_l4}/.gemini/config/skills/bdd-acceptance"
+
+rc=0
+out=$(WORKFLOW_LANG=en WORKFLOW_SKILLS_DIR_AGY="${phys_l4}/.gemini/config/skills/" "$UNINSTALL_SH" --yes --home "$tmp_l4" --config "${tmp_l4}/roles.conf" 2>&1) || rc=$?
+wf_assert_rc "T10d9 /tmp vs /private/tmp override --yes exit 0" 0 "$rc" "$out"
+wf_assert_not_contains "T10d10 /tmp vs /private/tmp override skips legacy cleanup" "$out" "removed legacy symlink"
+wf_assert_eq "T10d11 /tmp vs /private/tmp override removes planned teamwork-workflow" "missing" "$(wf_symlink_state "${tmp_l4}/.gemini/config/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10d12 /tmp vs /private/tmp override preserves third-party file" "tmp-tp" "$(cat "${tmp_l4}/.gemini/config/skills/tp.txt")"
+wf_assert_eq "T10d13 /tmp vs /private/tmp override leaves non-planned bdd-acceptance untouched" "ok" "$(wf_symlink_state "${tmp_l4}/.gemini/config/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
+
+# /tmp home (macOS /tmp -> /private/tmp whitelist) with absent .gemini and non-equivalent agy path succeeds
+mkdir -p "${tmp_l4}/absent-home"
+"$INSTALL_SH" --non-interactive --agents agy --skills teamwork-workflow --home "${tmp_l4}/absent-home" --config "${tmp_l4}/absent.conf" >/dev/null
+rc=0
+out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --yes --home "${tmp_l4}/absent-home" --config "${tmp_l4}/absent.conf" 2>&1) || rc=$?
+wf_assert_rc "T10d14 /tmp home with absent .gemini exits 0" 0 "$rc" "$out"
+wf_assert_eq "T10d15 /tmp home with absent .gemini removes .agents/skills link" "missing" "$(wf_symlink_state "${tmp_l4}/absent-home/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+rm -rf "$tmp_l4"
+WF_UNINST_EXTRA_TMP=""
+
+# (e) Pre-flight atomic abort (exit 2) when legacy dir or parent is unsafe symlink or non-dir
+l5_dir="${WF_TEST_TMP}/leg-unsafe-dir"
+l5_home="${l5_dir}/home"
+l5_cfg="${l5_dir}/roles.conf"
+l5_ext="${l5_dir}/ext-skills"
+mkdir -p "$l5_home" "$l5_ext"
+"$INSTALL_SH" --non-interactive --agents agy,claude --home "$l5_home" --config "$l5_cfg" >/dev/null
+mkdir -p "${l5_home}/.gemini/config"
+ln -s "${REPO_ROOT}/teamwork-workflow/skill" "${l5_ext}/teamwork-workflow"
+printf 'ext-keep\n' > "${l5_ext}/keep.txt"
+ln -s "$l5_ext" "${l5_home}/.gemini/config/skills"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --yes --purge-config --home "$l5_home" --config "$l5_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10e1 symlinked legacy dir aborted with exit 2" 2 "$rc" "$out"
+wf_assert_eq "T10e2 symlinked legacy dir preserves new .agents/skills link" "ok" "$(wf_symlink_state "${l5_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10e3 symlinked legacy dir preserves new .claude/skills link" "ok" "$(wf_symlink_state "${l5_home}/.claude/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10e4 symlinked legacy dir preserves external link" "ok" "$(wf_symlink_state "${l5_ext}/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10e5 symlinked legacy dir preserves external file" "ext-keep" "$(cat "${l5_ext}/keep.txt")"
+wf_assert_eq "T10e6 symlinked legacy dir preserves roles.conf" "present" "$([ -f "$l5_cfg" ] && echo present || echo absent)"
+
+l5b_dir="${WF_TEST_TMP}/leg-unsafe-gemini"
+l5b_home="${l5b_dir}/home"
+l5b_cfg="${l5b_dir}/roles.conf"
+l5b_ext="${l5b_dir}/ext-gemini"
+mkdir -p "$l5b_home" "${l5b_ext}/config/skills"
+"$INSTALL_SH" --non-interactive --agents agy --home "$l5b_home" --config "$l5b_cfg" >/dev/null
+ln -s "${REPO_ROOT}/teamwork-workflow/skill" "${l5b_ext}/config/skills/teamwork-workflow"
+ln -s "$l5b_ext" "${l5b_home}/.gemini"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --yes --purge-config --home "$l5b_home" --config "$l5b_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10e7 symlinked parent .gemini aborted with exit 2" 2 "$rc" "$out"
+wf_assert_eq "T10e8 symlinked parent .gemini preserves new .agents/skills link" "ok" "$(wf_symlink_state "${l5b_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10e9 symlinked parent .gemini preserves external link" "ok" "$(wf_symlink_state "${l5b_ext}/config/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10e10 symlinked parent .gemini preserves roles.conf" "present" "$([ -f "$l5b_cfg" ] && echo present || echo absent)"
+
+l5c_dir="${WF_TEST_TMP}/leg-unsafe-config"
+l5c_home="${l5c_dir}/home"
+l5c_cfg="${l5c_dir}/roles.conf"
+l5c_ext="${l5c_dir}/ext-config"
+mkdir -p "$l5c_home" "${l5c_ext}/skills"
+"$INSTALL_SH" --non-interactive --agents agy --home "$l5c_home" --config "$l5c_cfg" >/dev/null
+mkdir -p "${l5c_home}/.gemini"
+ln -s "${REPO_ROOT}/teamwork-workflow/skill" "${l5c_ext}/skills/teamwork-workflow"
+ln -s "$l5c_ext" "${l5c_home}/.gemini/config"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --yes --purge-config --home "$l5c_home" --config "$l5c_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10e11 symlinked parent .gemini/config aborted with exit 2" 2 "$rc" "$out"
+wf_assert_eq "T10e12 symlinked parent .gemini/config preserves new .agents/skills link" "ok" "$(wf_symlink_state "${l5c_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10e13 symlinked parent .gemini/config preserves external link" "ok" "$(wf_symlink_state "${l5c_ext}/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10e14 symlinked parent .gemini/config preserves roles.conf" "present" "$([ -f "$l5c_cfg" ] && echo present || echo absent)"
+
+l5d_dir="${WF_TEST_TMP}/leg-not-a-dir"
+l5d_home="${l5d_dir}/home"
+l5d_cfg="${l5d_dir}/roles.conf"
+mkdir -p "$l5d_home"
+"$INSTALL_SH" --non-interactive --agents agy --home "$l5d_home" --config "$l5d_cfg" >/dev/null
+mkdir -p "${l5d_home}/.gemini/config"
+printf 'not-a-dir-content\n' > "${l5d_home}/.gemini/config/skills"
+
+rc=0
+out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --yes --purge-config --home "$l5d_home" --config "$l5d_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10e15 non-directory legacy path aborted with exit 2" 2 "$rc" "$out"
+wf_assert_eq "T10e16 non-directory legacy path preserves new .agents/skills link" "ok" "$(wf_symlink_state "${l5d_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10e17 non-directory legacy path preserves regular file" "not-a-dir-content" "$(cat "${l5d_home}/.gemini/config/skills")"
+wf_assert_eq "T10e18 non-directory legacy path preserves roles.conf" "present" "$([ -f "$l5d_cfg" ] && echo present || echo absent)"
+
+# Ancestor .gemini is an external symlink while config/skills is absent and WORKFLOW_SKILLS_DIR_AGY is safe
+l5e_dir="${WF_TEST_TMP}/leg-unsafe-gemini-absent"
+l5e_home="${l5e_dir}/home"
+l5e_safe_agy="${l5e_dir}/safe-agy-skills"
+l5e_cfg="${l5e_dir}/roles.conf"
+l5e_ext="${l5e_dir}/ext-gemini-empty"
+mkdir -p "$l5e_home" "$l5e_safe_agy" "$l5e_ext"
+WORKFLOW_SKILLS_DIR_AGY="$l5e_safe_agy" "$INSTALL_SH" --non-interactive --agents agy --home "$l5e_home" --config "$l5e_cfg" >/dev/null
+ln -s "$l5e_ext" "${l5e_home}/.gemini"
+
+rc=0
+out=$(WORKFLOW_LANG=en WORKFLOW_SKILLS_DIR_AGY="$l5e_safe_agy" "$UNINSTALL_SH" --yes --purge-config --home "$l5e_home" --config "$l5e_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10e19 symlinked .gemini with absent config/skills aborted with exit 2" 2 "$rc" "$out"
+wf_assert_contains "T10e20 symlinked .gemini with absent config/skills reports unsafe legacy dir" "$out" "refusing unsafe or symlinked legacy agy skills directory"
+wf_assert_eq "T10e21 symlinked .gemini with absent config/skills preserves safe agy link" "ok" "$(wf_symlink_state "${l5e_safe_agy}/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10e22 symlinked .gemini with absent config/skills preserves roles.conf" "present" "$([ -f "$l5e_cfg" ] && echo present || echo absent)"
+
+# --home itself is an external symlink while .gemini is absent and WORKFLOW_SKILLS_DIR_AGY is safe
+l5f_dir="${WF_TEST_TMP}/leg-unsafe-home-absent"
+l5f_real_home="${l5f_dir}/real-home"
+l5f_link_home="${l5f_dir}/link-home"
+l5f_safe_agy="${l5f_dir}/safe-agy-skills"
+l5f_cfg="${l5f_dir}/roles.conf"
+mkdir -p "$l5f_real_home" "$l5f_safe_agy"
+ln -s "$l5f_real_home" "$l5f_link_home"
+WORKFLOW_SKILLS_DIR_AGY="$l5f_safe_agy" "$INSTALL_SH" --non-interactive --agents agy --home "$l5f_real_home" --config "$l5f_cfg" >/dev/null
+
+rc=0
+out=$(WORKFLOW_LANG=en WORKFLOW_SKILLS_DIR_AGY="$l5f_safe_agy" "$UNINSTALL_SH" --yes --purge-config --home "$l5f_link_home" --config "$l5f_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10e23 symlinked --home with absent .gemini aborted with exit 2" 2 "$rc" "$out"
+wf_assert_eq "T10e24 symlinked --home with absent .gemini preserves safe agy link" "ok" "$(wf_symlink_state "${l5f_safe_agy}/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10e25 symlinked --home with absent .gemini preserves roles.conf" "present" "$([ -f "$l5f_cfg" ] && echo present || echo absent)"
+
+# (f) roles.conf without agy (claude,codex) does not trigger legacy cleanup
+l6_dir="${WF_TEST_TMP}/leg-non-agy"
+l6_home="${l6_dir}/home"
+l6_cfg="${l6_dir}/roles.conf"
+mkdir -p "$l6_home"
+"$INSTALL_SH" --non-interactive --agents claude,codex --home "$l6_home" --config "$l6_cfg" >/dev/null
+mkdir -p "${l6_home}/.gemini/config/skills"
+for skill in teamwork-workflow git-branch-workflow bdd-acceptance; do
+  ln -s "${REPO_ROOT}/${skill}/skill" "${l6_home}/.gemini/config/skills/${skill}"
+done
+
+rc=0
+out=$(WORKFLOW_LANG=en "$UNINSTALL_SH" --yes --home "$l6_home" --config "$l6_cfg" 2>&1) || rc=$?
+wf_assert_rc "T10f1 non-agy (claude,codex) --yes exit 0" 0 "$rc" "$out"
+wf_assert_eq "T10f2 non-agy removes .claude/skills/teamwork-workflow" "missing" "$(wf_symlink_state "${l6_home}/.claude/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10f3 non-agy removes .agents/skills/teamwork-workflow" "missing" "$(wf_symlink_state "${l6_home}/.agents/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10f4 non-agy preserves legacy teamwork-workflow" "ok" "$(wf_symlink_state "${l6_home}/.gemini/config/skills/teamwork-workflow" "${REPO_ROOT}/teamwork-workflow/skill")"
+wf_assert_eq "T10f5 non-agy preserves legacy git-branch-workflow" "ok" "$(wf_symlink_state "${l6_home}/.gemini/config/skills/git-branch-workflow" "${REPO_ROOT}/git-branch-workflow/skill")"
+wf_assert_eq "T10f6 non-agy preserves legacy bdd-acceptance" "ok" "$(wf_symlink_state "${l6_home}/.gemini/config/skills/bdd-acceptance" "${REPO_ROOT}/bdd-acceptance/skill")"
+wf_assert_not_contains "T10f7 non-agy output does not mention legacy" "$out" "legacy"
+
+# Final real $HOME protection check (covers T1 through T10)
+REAL_HOME_AFTER=$(_snapshot_real_home)
+wf_assert_eq "T7d real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
+
+wf_test_summary 223
