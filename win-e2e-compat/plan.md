@@ -306,3 +306,6 @@
 - 2026-12-13（win-e2e-compat-p4 / M8.5 r1 審查修正）：
   1. 核准 `agents.d/codex.sh` 於判定 Windows 時同時檢查 Bash 內建 `$OSTYPE`（`msys*|cygwin*`）與 `uname -s`（避免受限 `PATH` 缺少 `uname` 導致漏判），並將 `uname` 納入 `tests/test-adapter.sh` 之 `CLEAN_BIN`。
   2. 核准在 `tests/test-adapter.sh:145-149` 與 `tests/test-reviewer-adapter.sh:150-156` 的 `assert_no_continuation_flags`（P4 允許清單同步納入 `tests/test-reviewer-adapter.sh`），僅精準略過成對白名單參數 `ARG=--config` 緊接 `ARG=windows.sandbox="unelevated"`（其餘任何 `--config`／`-c` 仍必觸發失敗），確保 Windows 實機跑既有 `T1a.10`/`T1f.4`/`T1.16`/`T2.8` 不因合法白名單誤報。
+- 2026-12-13（使用者結案範圍核定 — 對應 `audit-final.md` B1／B4）：
+  1. 使用者明確核定：全部 5 項 Production 缺陷（BUG-1～BUG-5）與 AC-1／AC-2／AC-4（7/7 真實 `claude`/`codex` CLI ＋ `cmd.exe` 讀檔成功／寫檔 `Access is denied` 沙盒實證）皆已於真實 Windows Server 2022 嚴格實證通過（macOS 6/6 全綠含 52/52 ShellCheck），不再追加 P5 追修 Windows 測試框剩餘邊角（`test_tw_ctx_opt_s3_bdd.py` 未安裝 `shellcheck`、Python BDD `PATH`/`cp1252`、POSIX 檔案 symlink/`chmod 555` 與 8 支大型套件 240s 逾時），將其列為已知 Windows 測試框限制留痕。
+  2. 使用者明確核准：先刪除 GCP VM `wf-win-2022` 與專案 `wf-win-test-20261212`（完成 AC-6 / M10）、通過 Final Success Audit 後，依 `git-branch-workflow` 4.7／4.8 將 `feat/win-e2e-compat` 合併回 `main` 並清理階段分支與 worktree。
