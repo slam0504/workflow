@@ -1177,6 +1177,68 @@ def judge_red(ctx: Context, run: RunResult, case_ids: list) -> list:
     return findings
 
 
+def red_phase_findings(ctx: Context, expected_phase: str | None) -> list:
+    """檢核紅燈 commit HEAD 的 Phase trailer。
+
+    - 指定 --phase 時：必須存在唯一且非空的 Phase trailer 且嚴格等於 expected_phase；
+      缺少、重複或不符時加入致命發現（結束碼 1）。
+    - 未指定 --phase 時：維持單分支向後相容（不阻斷），若未含唯一非空 Phase trailer
+      則附加非致命提醒（fatal=False）。
+    """
+    rc, out, err = _git(
+        ctx.root,
+        "log",
+        "-1",
+        "--format=%(trailers:key=Phase,valueonly,separator=%x1e)",
+        "HEAD",
+    )
+    if rc != 0:
+        msg = f"無法讀取 HEAD 的 Phase trailer（git log 結束碼 {rc}）：{err}"
+        if expected_phase is not None:
+            return [Finding("red-phase", None, msg)]
+        return [Finding("red-phase-reminder", None, f"提醒：{msg}", fatal=False)]
+
+    raw = out.rstrip("\r\n")
+    vals = [v.strip() for v in raw.split("\x1e")] if raw else []
+    unique_val = vals[0] if len(vals) == 1 and vals[0] else None
+
+    if expected_phase is not None:
+        if unique_val is None:
+            if len(vals) > 1:
+                shown = "、".join(repr(v) for v in vals)
+                return [Finding(
+                    "red-phase",
+                    None,
+                    f"紅燈 commit HEAD 含有多個 Phase trailer（{shown}），"
+                    f"必須唯一且為「Phase: {expected_phase}」",
+                )]
+            return [Finding(
+                "red-phase",
+                None,
+                f"紅燈 commit HEAD 缺少有效的 Phase trailer（預期：Phase: {expected_phase}）；"
+                f"請於 commit 訊息最後連續 trailer 段加上「Phase: {expected_phase}」",
+            )]
+        if unique_val != expected_phase:
+            return [Finding(
+                "red-phase",
+                None,
+                f"紅燈 commit HEAD 的 Phase trailer 為 {unique_val!r}，"
+                f"與 --phase 指定的 {expected_phase!r} 不符（預期：Phase: {expected_phase}）",
+            )]
+        return []
+
+    if unique_val is None:
+        return [Finding(
+            "red-phase-reminder",
+            None,
+            "提醒：此紅燈 commit 未含唯一且非空的 Phase trailer；"
+            "若搭配 git-branch-workflow squash 合併，請於紅燈 commit 最後連續 trailer 段加上 "
+            "Phase: <phase> 並可用 --phase <phase> 強制檢核",
+            fatal=False,
+        )]
+    return []
+
+
 def load_red_evidence(path) -> dict:
     """讀紅燈報告中唯一的 `json ac-trace-evidence` 區塊。檔案不存在為使用錯誤；區塊缺少或格式不對丟 ValueError。"""
     text = read_text(Path(path), "紅燈報告")
@@ -2034,6 +2096,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cmd")
     p.add_argument("--red-evidence", nargs="+", action="extend", default=[], metavar="PATH")
     p.add_argument("--external-tool", nargs="+", action="extend", default=[], metavar="PATH")
+    p.add_argument("--phase", metavar="PHASE")
     return p
 
 
@@ -2044,6 +2107,8 @@ def run(argv) -> int:
             raise UsageError("--verify-chain 不接受 --report")
         if args.regression or args.cases is not None:
             raise UsageError("--verify-chain 不使用 --regression 或 --cases")
+        if args.phase is not None:
+            raise UsageError("--phase 只能搭配 --red")
         if args.cmd or args.red_evidence or args.external_tool or args.prev:
             raise UsageError("--verify-chain 不使用測試執行或 --prev 參數")
         if args.spec or args.approval or args.manifest or args.tests:
@@ -2062,6 +2127,8 @@ def run(argv) -> int:
             raise UsageError("--diff 不接受 --report")
         if args.regression or args.cases is not None:
             raise UsageError("--regression 與 --cases 只能搭配 --run")
+        if args.phase is not None:
+            raise UsageError("--phase 只能搭配 --red")
         if args.cmd or args.red_evidence or args.external_tool:
             raise UsageError("--diff 不使用測試執行參數")
         spec_path = Path(args.spec)
@@ -2091,6 +2158,11 @@ def run(argv) -> int:
         raise UsageError("--cases 只能搭配 --run")
     if args.cases is not None and args.regression:
         raise UsageError("--cases 不能與 --regression 併用")
+    if args.phase is not None:
+        if args.red is None:
+            raise UsageError("--phase 只能搭配 --red")
+        if not args.phase.strip() or "\n" in args.phase or "\r" in args.phase:
+            raise UsageError("--phase 不可為空字串、純空白或含換行字元")
     executing = args.run or args.red is not None
     if executing and not args.cmd:
         raise UsageError("--red 與 --run 必須提供 --cmd")
@@ -2160,6 +2232,7 @@ def run(argv) -> int:
             extra.update(views=views, adopted=adopted, bind_notes=bind_notes, case_ids=selected_cases)
         if args.red is not None:
             findings += judge_red(ctx, run_result, args.red)
+            findings += red_phase_findings(ctx, args.phase)
             evidence = red_evidence_block(ctx, run_result, args.red, info)
             extra.update(evidence=evidence, evidence_cases=evidence["cases"])
         report = render_report(ctx, mode, findings, run=run_result, extra=extra)

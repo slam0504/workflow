@@ -63,7 +63,7 @@ description: >
    - 依 `../templates/approval.md` 與使用者原話完成核准紀錄（貼入 `--diff` 產出的「本版差異」與「指紋表」，填入「核准日期」、逐字記錄含版本號與規格 commit 至少前 7 碼的「使用者原話」、補齊「來源」欄與同步「核准範圍」）。走 `git-branch-workflow` 時放紀錄分支 `<topic>/acceptance-approval-v<N>.md`，否則放 `docs/acceptance/approvals/<topic>-v<N>.md`。
    - 執行 `ac_trace.py --verify-chain` 從 `v1` 核對歷史鏈到最新版。
 3. **規劃（`writing-plans`）**：每個 task 標明要讓哪些案例 ID 由紅轉綠；**文件之間引用案例一律用案例 ID，不用行號**。
-4. **逐案例／逐批案例建立紅燈證據**：撰寫測試並登記至測試清單（`docs/acceptance/<topic>.tests.md`，依 `../templates/test-manifest.md`）→ commit → 執行 `ac_trace.py --red <案例 ID...>` 留下紅燈證據。
+4. **逐案例／逐批案例建立紅燈證據**：撰寫測試並登記至測試清單（`docs/acceptance/<topic>.tests.md`，依 `../templates/test-manifest.md`）→ commit（若走多階段 `git-branch-workflow`，此紅燈前測試 commit 必須於最後連續 trailer 段附上 `Phase: <topic>-p<N>`）→ 執行 `ac_trace.py --red <案例 ID...>`（多階段應搭配 `--phase <topic>-p<N>` 強制檢核）留下紅燈證據。
 5. **TDD 實作**：實作並 commit → 開發中可用 `ac_trace.py --run --cases <ID...>` 部分驗收（指定案例全過時結束碼為 `3`，非 `0`）。重複步驟 4–5 至全部案例完成。
 6. **完整驗收**：執行 `ac_trace.py --run`（**不帶 `--cases`、`--regression`**），加上 `ac_trace.py --verify-chain` 核對歷史鏈，留下綠燈報告。
 
@@ -242,7 +242,7 @@ func RecordDataSource(caseID, testID, mode, detail string) error {
 | `--coverage-only` | `--spec` `--approval` `--manifest` `--tests` | `# ID 對照檢查（非驗收）` | 不執行測試，僅對照 ID、清單與核准指紋；非驗收 |
 | `--diff` | `--spec`（選填 `--prev <舊紀錄>`） | `## 本版差異`＋`## 指紋表` | 核准前唯讀輸出待核准差異至 stdout，**不接受 `--report`**；依前一版檢查 ID 規則 |
 | `--verify-chain <v1> <v2> ...` | 無（不接受 `--spec`、`--approval`、`--manifest`、`--tests`、`--prev`、`--cmd`、`--report`） | `# 逐版核對` | 唯讀核對 `v1` 至最新版歷史鏈與 ID 規則 |
-| `--red <ID...>` | `--spec` `--approval` `--manifest` `--tests` `--cmd`（選填 `--external-tool`） | `# 紅燈證據（--red）` | 只檢查指定案例，登記測試皆須執行且為 `failure` 或 `error` |
+| `--red <ID...>` | `--spec` `--approval` `--manifest` `--tests` `--cmd`（選填 `--phase <phase>`、`--external-tool`） | `# 紅燈證據（--red）` | 只檢查指定案例，登記測試皆須執行且為 `failure` 或 `error`；帶 `--phase` 時強制核對 `HEAD` 具唯一相符 `Phase:` trailer |
 | `--run` | `--spec` `--approval` `--manifest` `--tests` `--cmd`（選填 `--red-evidence`、`--external-tool`） | `# 完整驗收（--run）` | 完整驗收全部必驗案例，並以指紋核對「新增」案例紅燈證據 |
 | `--run --cases <ID...>` | 同 `--run` | `# 部分驗收（僅指定案例，非完整驗收）` | 只判定指定案例；全過結束碼為 `3`；不可與 `--regression` 併用；**不得用於 4.6／4.7** |
 | `--run --regression` | 同 `--run` | `# 回歸執行（未核對紅燈證據）` | 不核對紅燈證據；不可與 `--cases` 併用；**只能在 4.8 清理後使用，不得用於 4.6／4.7** |
@@ -275,9 +275,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py \
 PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py \
   --verify-chain ../repo-records/inv/acceptance-approval-v1.md ../repo-records/inv/acceptance-approval-v2.md
 
-# 3. 留紅燈證據
+# 3. 留紅燈證據（多階段流程加 --phase <topic>-p<N> 強制檢核 HEAD 的 Phase trailer）
 PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py \
   --red INV_S01_1 INV_S01_2 \
+  --phase inv-p1 \
   --spec docs/acceptance/inv.md \
   --approval ../repo-records/inv/acceptance-approval-v1.md \
   --manifest docs/acceptance/inv.tests.md \
@@ -327,7 +328,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 bdd-acceptance/tools/ac_trace.py \
 ## 9. 與 `git-branch-workflow` 的銜接
 
 - **4.1／4.2（整合者）**：規劃書引用規格與核准紀錄路徑，每個階段完成條件寫成該階段負責的案例 ID 清單。須於 4.2 打 base tag 前依序完成：規格撰寫與 commit（在整合分支 `feat/<topic>`）→ 執行 `ac_trace.py --diff` 並連同差異清單（含區段變動、「修改（既有，不要求紅燈）」標記）、來源說明與核准範圍呈交使用者 → 待使用者核准後依原話完成核准紀錄（寫進紀錄分支）→ 執行 `ac_trace.py --verify-chain` 核對歷史鏈。
-- **4.3（階段執行者）**：依第 3 節步驟 4–6 進行；紅燈與綠燈報告寫進紀錄 worktree，由整合者 commit。階段進行中規格修訂時，由整合者在整合分支修改並 commit 後，先執行 `--diff` 呈交待核准差異、待使用者核准後完成核准紀錄並執行 `--verify-chain`，階段 worktree 再**改以 `git merge origin/feat/<topic>` 同步，不可 `cherry-pick` 或 `rebase`**（否則規格 commit 不是祖先或改寫紅燈 commit SHA）。
+- **4.3（階段執行者）**：依第 3 節步驟 4–6 進行；紅燈與綠燈報告寫進紀錄 worktree，由整合者 commit。走多階段 `git-branch-workflow` 時，階段紅燈前測試 commit 必須於 commit 訊息最後連續 trailer 段附上 `Phase: <topic>-p<N>`，並以 `ac_trace.py --red <案例 ID...> --phase <topic>-p<N>` 強制檢核，使後續 4.5 squash 合併後可免例外跨 squash 追溯。階段進行中規格修訂時，由整合者在整合分支修改並 commit 後，先執行 `--diff` 呈交待核准差異、待使用者核准後完成核准紀錄並執行 `--verify-chain`，階段 worktree 再**改以 `git merge origin/feat/<topic>` 同步，不可 `cherry-pick` 或 `rebase`**（否則規格 commit 不是祖先或改寫紅燈 commit SHA）。
 - **4.6／4.7（整合者）**：驗證指令必須包含完整 `ac_trace.py --run`（**禁用 `--cases` 與 `--regression`**）**加上**逐版核對（先於紀錄 worktree 確認各版核准紀錄通過 `git ls-files --error-unmatch` 與 `git diff --quiet HEAD`，再執行 `ac_trace.py --verify-chain`）。
 - **4.4 獨立審查（reviewer）**：整合者透過 `git-branch-workflow` 的 `invoke-reviewer.sh` 或同等獨立唯讀審查 session，在審查 prompt 要求載入 `bdd-acceptance` skill，並完整審查以下兩組項目（可用 `--coverage-only` 唯讀對照，但該輸出不代表驗收）：
   - **既有七項（v4 6.2）**：

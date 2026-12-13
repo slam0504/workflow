@@ -132,6 +132,17 @@ description: >
        && test "$(printf '%s\n' "$T" | grep '^Refs:')" = 'Refs: <票號>' \
        || exit 1
      ```
+     亦可直接呼叫可重用 L0 檢核腳本 `./scripts/verify-trailers.sh`（exit `0` 通過、`1` 違規、`2` 參數錯）一次完成 squash 訊息檔、審查報告或紅燈 commit 的 `Phase:` trailer 核對：
+     ```bash
+     # 一般審查 squash 訊息檔核對
+     ./scripts/verify-trailers.sh --msg-file "<訊息檔>" --phase "<topic>-p<N>" --refs "<票號>" --reviewed-sha "$REVIEWED"
+     # 白名單免審 squash 訊息檔核對
+     ./scripts/verify-trailers.sh --msg-file "<訊息檔>" --phase "<topic>-p<N>" --refs "<票號>" --skip-review --skip-reviewed-sha "$SKIP_REVIEWED"
+     # 審查報告結論與受審 SHA 核對
+     ./scripts/verify-trailers.sh --review-report "<審查紀錄>" --expected-sha "$REVIEWED"
+     # 紅燈 commit Phase trailer 核對
+     ./scripts/verify-trailers.sh --red-commit HEAD --phase "<topic>-p<N>" --workdir "<階段 worktree>"
+     ```
 3. **佔位符全部換成實際值**：`<topic>`、`<slug>`、`<repo>`、`<驗證指令>`、`<票號>` 等換完才執行，不可留下角括號。沒有票號時 `Refs` 寫規劃書 tag（例如 `<topic>-plan-v1`）。`<Reviewed-SHA>` 必須取自審查紀錄，**不可**用 `git rev-parse` 現取遠端頂端代替，亦不可將免審階段偽填為 `Reviewed-SHA`，否則 4.5 的核對就失去意義。
 4. **核對失敗就停止**：任何 `test` 核對失敗或整段回傳非 0，停止並回報失敗的是哪一項、相關 SHA 是什麼。不改寫指令、不拿掉核對、不加 `--force`、不手動補建驗證紀錄；依草案該節列出的處理方式處理，草案沒寫到的情況問使用者。
 5. **驗證紅旗與 `git stash -u`（草案 4.6）**：驗證須確認假綠三問（變異生效／測試總數吻合／到達目標狀態），防範假紅與 mock 承重支；若使用 `git stash` 清理工作目錄，必須用 `git stash -u` 不可省 `-u`，避免未追蹤檔殘留造成假通或阻塞 4.6 核對。
