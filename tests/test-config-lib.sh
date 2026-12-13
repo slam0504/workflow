@@ -25,7 +25,7 @@ actual_root=$(wf_repo_root)
 wf_assert_eq "T1a wf_repo_root resolves physical repo root" "$REPO_ROOT" "$actual_root"
 
 sym_root="${WF_TEST_TMP}/repo-link"
-ln -s "$REPO_ROOT" "$sym_root"
+wf_test_dir_link "$REPO_ROOT" "$sym_root"
 actual_sym_root=$(wf_repo_root "$sym_root")
 wf_assert_eq "T1b wf_repo_root resolves symlinked directory" "$REPO_ROOT" "$actual_sym_root"
 
@@ -407,4 +407,95 @@ wf_assert_rc "T9j config with minimal 6-function adapter validates" 0 "$rc" "$ou
 
 unset WORKFLOW_AGENTS_DIR
 
-wf_test_summary 123
+# --- 10. wf_resolve_cli_bin PATH order & Windows .cmd resolution ---
+cli_dir1="${WF_TEST_TMP}/cli-dir1"
+cli_dir2="${WF_TEST_TMP}/cli-dir2"
+cli_dir_both="${WF_TEST_TMP}/cli-dir-both"
+cli_dir_bad="${WF_TEST_TMP}/cli-dir-bad"
+mkdir -p "$cli_dir1" "$cli_dir2" "$cli_dir_both" "$cli_dir_bad"
+
+printf '@echo off\r\n' > "${cli_dir1}/codex.cmd"
+printf '#!/usr/bin/env bash\nexit 0\n' > "${cli_dir2}/codex"
+chmod +x "${cli_dir2}/codex"
+
+printf '#!/usr/bin/env bash\nexit 0\n' > "${cli_dir_both}/codex"
+chmod +x "${cli_dir_both}/codex"
+printf '@echo off\r\n' > "${cli_dir_both}/codex.cmd"
+
+mkdir -p "${cli_dir_bad}/codex" "${cli_dir_bad}/codex.cmd"
+
+rc=0
+resolved_win_cmd=$(WF_TEST_FORCE_WINDOWS=1 PATH="${cli_dir1}:${cli_dir2}" wf_resolve_cli_bin codex 2>&1) || rc=$?
+wf_assert_rc "T10a Windows PATH order resolves earlier .cmd (rc 0)" 0 "$rc" "$resolved_win_cmd"
+wf_assert_eq "T10b Windows PATH order prefers earlier .cmd over later extensionless bin" "${cli_dir1}/codex.cmd" "$resolved_win_cmd"
+
+rc=0
+resolved_win_both=$(WF_TEST_FORCE_WINDOWS=1 PATH="${cli_dir_both}:${cli_dir2}" wf_resolve_cli_bin codex 2>&1) || rc=$?
+wf_assert_rc "T10c Windows same dir with both bin and .cmd succeeds" 0 "$rc" "$resolved_win_both"
+wf_assert_eq "T10d Windows same dir prefers extensionless executable over .cmd" "${cli_dir_both}/codex" "$resolved_win_both"
+
+rc=0
+resolved_win_dir=$(WF_TEST_FORCE_WINDOWS=1 PATH="${cli_dir_bad}:${cli_dir1}:${cli_dir2}" wf_resolve_cli_bin codex 2>&1) || rc=$?
+wf_assert_rc "T10e Windows skips directory entries named bin or bin.cmd" 0 "$rc" "$resolved_win_dir"
+wf_assert_eq "T10f Windows resolves next dir .cmd after skipping directory entries" "${cli_dir1}/codex.cmd" "$resolved_win_dir"
+
+rc=0
+resolved_win_slash=$(WF_TEST_FORCE_WINDOWS=1 wf_resolve_cli_bin "${cli_dir2}/codex" 2>&1) || rc=$?
+wf_assert_rc "T10g Windows slash path resolves via command -v" 0 "$rc" "$resolved_win_slash"
+wf_assert_eq "T10h Windows slash path matches exact binary" "${cli_dir2}/codex" "$resolved_win_slash"
+
+# --- 11. wf_cfg_validate Windows drive path normalize-then-validate ---
+win_bs_cfg="${WF_TEST_TMP}/win-bs-roles.conf"
+printf 'version=1\r\nrepo_root=C:\\Gas\\workflow\r\nagents=claude,codex\r\nrole.host=claude\r\nrole.planner=claude\r\nrole.auditor=codex\r\nskills=teamwork-workflow\r\nrag_harness_root=C:\\Gas\\rag\r\nrag_db_path=C:\\Gas\\rag\\index.db\r\nac_root=C:\\Gas\\ac\r\nac_python=C:\\Gas\\venv\\Scripts\\python.exe\r\nac_config_dir=C:\\Gas\\cfg\r\nac_local_config=C:\\Gas\\local\\config.toml\r\n' \
+  > "$win_bs_cfg"
+rc=0
+out=$(wf_cfg_validate "$win_bs_cfg" 2>&1) || rc=$?
+wf_assert_rc "T11a wf_cfg_validate accepts Windows backslash drive paths in repo_root, rag_*, ac_*" 0 "$rc" "$out"
+
+assert_invalid_cfg "T11b wf_cfg_validate rejects non-drive backslash ac_root" "version=1
+repo_root=${REPO_ROOT}
+agents=claude
+role.host=claude
+role.planner=claude
+role.auditor=claude
+ac_root=/tmp/bad\\ac" "disallowed|backslash"
+
+assert_invalid_cfg "T11c wf_cfg_validate rejects relative backslash ac_root" "version=1
+repo_root=${REPO_ROOT}
+agents=claude
+role.host=claude
+role.planner=claude
+role.auditor=claude
+ac_root=foo\\bar" "absolute path"
+
+assert_invalid_cfg "T11d wf_cfg_validate rejects double quote in Windows drive ac_root" "version=1
+repo_root=${REPO_ROOT}
+agents=claude
+role.host=claude
+role.planner=claude
+role.auditor=claude
+ac_root=C:\\Gas\"dq\\ac" "disallowed|quote"
+
+assert_invalid_cfg "T11e wf_cfg_validate rejects single quote in Windows drive ac_root" "version=1
+repo_root=${REPO_ROOT}
+agents=claude
+role.host=claude
+role.planner=claude
+role.auditor=claude
+ac_root=C:\\Gas'sq\\ac" "single quote"
+
+assert_invalid_cfg "T11f wf_cfg_validate rejects non-drive backslash repo_root" "version=1
+repo_root=/tmp/bad\\repo
+agents=claude
+role.host=claude
+role.planner=claude
+role.auditor=claude" "disallowed|backslash"
+
+assert_invalid_cfg "T11g wf_cfg_validate rejects relative backslash repo_root" "version=1
+repo_root=foo\\bar
+agents=claude
+role.host=claude
+role.planner=claude
+role.auditor=claude" "repo_root"
+
+wf_test_summary 144

@@ -118,10 +118,7 @@ cp "$MS_FILE" "${CALLER_DIR}/inputs/ms.md"
 cp "$CHK_FILE" "${CALLER_DIR}/inputs/chk.md"
 
 for tool in bash dirname basename readlink tr grep sed cat mkdir mktemp mv rm git env awk tail; do
-  tool_path=$(command -v "$tool" 2>/dev/null || true)
-  if [ -n "$tool_path" ]; then
-    ln -sf "$tool_path" "${CLEAN_BIN}/${tool}"
-  fi
+  wf_test_link_tool "$tool" "$CLEAN_BIN"
 done
 
 # Mock claude CLI (stdout mode; supports milestones or audit output)
@@ -652,7 +649,7 @@ wf_assert_rc "T5.15 auditor --agent codex works without config" 0 "$rc" "$out"
 # ============================================================
 SYM_SKILLS="${WF_TEST_TMP}/skills"
 mkdir -p "$SYM_SKILLS"
-ln -s "${TW_ROOT}/skill" "${SYM_SKILLS}/teamwork-workflow"
+wf_test_dir_link "${TW_ROOT}/skill" "${SYM_SKILLS}/teamwork-workflow"
 
 rm -f "${OUT_DIR}/t6-sym-plan.md" "${OUT_DIR}/t6-sym-audit.md"
 rc=0

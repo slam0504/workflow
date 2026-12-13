@@ -24,6 +24,13 @@ _wf_ac_mcp_script_path() {
   printf '%s/lib/ac_mcp_config.py\n' "${repo_root%/}"
 }
 
+_wf_ac_mcp_is_windows() {
+  if [ "${WF_TEST_FORCE_WINDOWS:-0}" = "1" ]; then
+    return 0
+  fi
+  _wf_is_windows
+}
+
 wf_ac_mcp_config_path() {
   local agent_id="${1:-}"
   local home_override="${2:-}"
@@ -39,6 +46,7 @@ wf_ac_mcp_config_path() {
     printf 'Error: unable to determine home directory for agent "%s"\n' "$agent_id" >&2
     return 1
   fi
+  effective_home=$(_wf_norm_win_drive_path "$effective_home")
   effective_home=$(_wf_strip_trailing_slash "$effective_home")
   relpath="${relpath#/}"
   if [ "$effective_home" = "/" ]; then
@@ -60,6 +68,19 @@ _wf_ac_mcp_invoke() {
 
   py_tool=$(_wf_ac_mcp_script_path) || return 1
   py_bin=$(wf_python_bin) || return 1
+
+  if _wf_ac_mcp_is_windows; then
+    py_tool=$(_wf_to_py_path "$py_tool") || return 1
+    cfg_path=$(_wf_to_py_path "$cfg_path") || return 1
+    ac_python=$(_wf_to_py_path "$ac_python") || return 1
+    ac_root=$(_wf_to_py_path "$ac_root") || return 1
+    if [ -n "$ac_config_dir" ]; then
+      ac_config_dir=$(_wf_to_py_path "$ac_config_dir") || return 1
+    fi
+    if [ -n "$ac_local_config" ]; then
+      ac_local_config=$(_wf_to_py_path "$ac_local_config") || return 1
+    fi
+  fi
 
   set -- \
     --format "$fmt" \

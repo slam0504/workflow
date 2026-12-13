@@ -570,4 +570,18 @@ wf_assert_ne "T10b sentinel detects modified nested skill file content" "$sent_s
 REAL_HOME_AFTER=$(_snapshot_real_home)
 wf_assert_eq "T10c real HOME untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 200
+# --- 11. Windows drive path helpers & --home/--config normalization in --dry-run ---
+wf_assert_eq "T11a _wf_norm_win_drive_path C:/..." "/c/Gas/home" "$(_wf_norm_win_drive_path 'C:/Gas/home')"
+wf_assert_eq "T11b _wf_norm_win_drive_path C:\\..." "/c/Gas/home" "$(_wf_norm_win_drive_path 'C:\Gas\home')"
+wf_assert_eq "T11c _wf_norm_win_drive_path empty stays empty" "" "$(_wf_norm_win_drive_path '')"
+wf_assert_eq "T11d _wf_norm_win_drive_path preserves POSIX backslash" '/tmp/bad\dir' "$(_wf_norm_win_drive_path '/tmp/bad\dir')"
+
+rc=0
+win_home_dry=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --dry-run --agents claude \
+  --home 'C:\Gas\win-home' --config 'C:/Gas/win-cfg/roles.conf' 2>&1) || rc=$?
+wf_assert_rc "T11e install.sh --dry-run accepts Windows --home/--config" 0 "$rc" "$win_home_dry"
+wf_assert_contains "T11f install.sh --dry-run normalizes --config" "$win_home_dry" 'Config path: /c/Gas/win-cfg/roles\.conf'
+wf_assert_contains "T11g install.sh --dry-run normalizes --home" "$win_home_dry" '/c/Gas/win-home/\.claude/skills/'
+wf_assert_not_contains "T11h install.sh --dry-run never produces /C:/" "$win_home_dry" '/[Cc]:/'
+
+wf_test_summary 208

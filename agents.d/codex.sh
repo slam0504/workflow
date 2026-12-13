@@ -21,6 +21,7 @@ agent_codex_readonly_argv() {
   local workdir="${2:-}"
   local output="${3:-}"
   local is_git=""
+  local is_win=0
 
   printf '%s\n' \
     "codex" \
@@ -37,6 +38,22 @@ agent_codex_readonly_argv() {
   fi
   if [ "$is_git" != "true" ]; then
     printf '%s\n' "--skip-git-repo-check"
+  fi
+
+  if [ "${WF_TEST_FORCE_WINDOWS:-0}" = "1" ]; then
+    is_win=1
+  else
+    case "${OSTYPE:-}" in
+      msys*|cygwin*) is_win=1 ;;
+      *)
+        case "$(uname -s 2>/dev/null || true)" in
+          MINGW*|MSYS*|CYGWIN*) is_win=1 ;;
+        esac
+        ;;
+    esac
+  fi
+  if [ "$is_win" -eq 1 ]; then
+    printf '%s\n' "--config" 'windows.sandbox="unelevated"'
   fi
 }
 

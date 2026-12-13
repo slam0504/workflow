@@ -138,7 +138,7 @@ def _has_disallowed_chars(val: str) -> bool:
 
 
 def _is_abs_path(val: str) -> bool:
-    return os.path.isabs(val) or bool(WIN_ABS_PATH_RE.fullmatch(val))
+    return os.path.isabs(val) or val.startswith("/") or bool(WIN_ABS_PATH_RE.fullmatch(val))
 
 
 def _strip_trailing_slash(val: str) -> str:

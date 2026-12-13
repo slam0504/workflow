@@ -63,6 +63,13 @@ def _clean_env(overrides: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     return env
 
 
+def _bash_bin() -> str:
+    """Return /bin/bash on POSIX when present, otherwise resolve bash from PATH."""
+    if os.name != "nt" and os.path.exists("/bin/bash"):
+        return "/bin/bash"
+    return shutil.which("bash") or "/bin/bash"
+
+
 def _run_bash(
     snippet: str,
     env_overrides: Optional[Dict[str, str]] = None,
@@ -70,7 +77,7 @@ def _run_bash(
 ) -> subprocess.CompletedProcess:
     """Run a /bin/bash -c snippet safely with closed stdin."""
     return subprocess.run(
-        ["/bin/bash", "-c", snippet],
+        [_bash_bin(), "-c", snippet],
         cwd=str(cwd or REPO_ROOT),
         env=_clean_env(env_overrides),
         stdin=subprocess.DEVNULL,
@@ -90,7 +97,7 @@ def _run_script(
 ) -> subprocess.CompletedProcess:
     """Run a bash script directly with closed stdin."""
     return subprocess.run(
-        ["/bin/bash", str(script), *args],
+        [_bash_bin(), str(script), *args],
         cwd=str(cwd or REPO_ROOT),
         env=_clean_env(env_overrides),
         stdin=subprocess.DEVNULL,
@@ -107,56 +114,58 @@ def _make_mock_cli_bin(mock_bin: Path) -> None:
     mock_bin.mkdir(parents=True, exist_ok=True)
 
     claude_script = mock_bin / "claude"
-    claude_script.write_text(
-        "#!/usr/bin/env bash\n"
-        "set -euo pipefail\n"
-        'if [ -n "${MOCK_CLAUDE_LOG:-}" ]; then\n'
-        "  {\n"
-        '    for arg in "$@"; do\n'
-        "      printf 'ARG=%s\\n' \"$arg\"\n"
-        "    done\n"
-        '  } > "$MOCK_CLAUDE_LOG"\n'
-        "fi\n"
-        'if [ -n "${MOCK_CLAUDE_STDIN:-}" ]; then\n'
-        '  cat > "$MOCK_CLAUDE_STDIN"\n'
-        "else\n"
-        "  cat >/dev/null\n"
-        "fi\n"
-        "printf 'MOCK_CLAUDE_OK\\n'\n",
-        encoding="utf-8",
+    claude_script.write_bytes(
+        (
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            'if [ -n "${MOCK_CLAUDE_LOG:-}" ]; then\n'
+            "  {\n"
+            '    for arg in "$@"; do\n'
+            "      printf 'ARG=%s\\n' \"$arg\"\n"
+            "    done\n"
+            '  } > "$MOCK_CLAUDE_LOG"\n'
+            "fi\n"
+            'if [ -n "${MOCK_CLAUDE_STDIN:-}" ]; then\n'
+            '  cat > "$MOCK_CLAUDE_STDIN"\n'
+            "else\n"
+            "  cat >/dev/null\n"
+            "fi\n"
+            "printf 'MOCK_CLAUDE_OK\\n'\n"
+        ).encode("utf-8")
     )
     claude_script.chmod(0o755)
 
     codex_script = mock_bin / "codex"
-    codex_script.write_text(
-        "#!/usr/bin/env bash\n"
-        "set -euo pipefail\n"
-        'out_file=""\n'
-        'if [ -n "${MOCK_CODEX_LOG:-}" ]; then\n'
-        "  {\n"
-        '    for arg in "$@"; do\n'
-        "      printf 'ARG=%s\\n' \"$arg\"\n"
-        "    done\n"
-        '  } > "$MOCK_CODEX_LOG"\n'
-        "fi\n"
-        'if [ -n "${MOCK_CODEX_STDIN:-}" ]; then\n'
-        '  cat > "$MOCK_CODEX_STDIN"\n'
-        "else\n"
-        "  cat >/dev/null\n"
-        "fi\n"
-        'while [ "$#" -gt 0 ]; do\n'
-        '  if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then\n'
-        '    out_file="$2"\n'
-        "    shift 2\n"
-        "    continue\n"
-        "  fi\n"
-        "  shift\n"
-        "done\n"
-        'if [ -n "$out_file" ]; then\n'
-        '  mkdir -p "$(dirname "$out_file")"\n'
-        "  printf 'MOCK_CODEX_OK\\n' > \"$out_file\"\n"
-        "fi\n",
-        encoding="utf-8",
+    codex_script.write_bytes(
+        (
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            'out_file=""\n'
+            'if [ -n "${MOCK_CODEX_LOG:-}" ]; then\n'
+            "  {\n"
+            '    for arg in "$@"; do\n'
+            "      printf 'ARG=%s\\n' \"$arg\"\n"
+            "    done\n"
+            '  } > "$MOCK_CODEX_LOG"\n'
+            "fi\n"
+            'if [ -n "${MOCK_CODEX_STDIN:-}" ]; then\n'
+            '  cat > "$MOCK_CODEX_STDIN"\n'
+            "else\n"
+            "  cat >/dev/null\n"
+            "fi\n"
+            'while [ "$#" -gt 0 ]; do\n'
+            '  if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then\n'
+            '    out_file="$2"\n'
+            "    shift 2\n"
+            "    continue\n"
+            "  fi\n"
+            "  shift\n"
+            "done\n"
+            'if [ -n "$out_file" ]; then\n'
+            '  mkdir -p "$(dirname "$out_file")"\n'
+            "  printf 'MOCK_CODEX_OK\\n' > \"$out_file\"\n"
+            "fi\n"
+        ).encode("utf-8")
     )
     codex_script.chmod(0o755)
 
@@ -242,6 +251,33 @@ def _populate_isolated_posix_bin(iso_bin: Path) -> None:
         "sort",
         "printf",
     ]
+    if os.name == "nt":
+        bash_path = Path(_bash_bin())
+        nt_dirs: List[str] = []
+        for candidate_dir in (
+            bash_path.parent,
+            bash_path.parent.parent / "usr" / "bin",
+            bash_path.parent.parent / "bin",
+        ):
+            if candidate_dir.is_dir() and str(candidate_dir) not in nt_dirs:
+                nt_dirs.append(str(candidate_dir))
+        orig_path = os.environ.get("PATH", "")
+        nt_search_path = os.pathsep.join([*nt_dirs, orig_path]) if orig_path else os.pathsep.join(nt_dirs)
+        for tool in tools:
+            dst = iso_bin / tool
+            if dst.exists():
+                continue
+            cand = shutil.which(tool, path=nt_search_path)
+            if cand:
+                shebang = "#!/bin/sh" if tool == "bash" else "#!/usr/bin/env bash"
+                dst.write_bytes(
+                    f"{shebang}\nexec {shlex.quote(Path(cand).as_posix())} \"$@\"\n".encode(
+                        "utf-8"
+                    )
+                )
+                dst.chmod(0o755)
+        return
+
     search_dirs = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]
     for tool in tools:
         for d in search_dirs:
@@ -429,9 +465,9 @@ class WindowsP0BddTests(unittest.TestCase):
             prompt_file = tmp / "prompt.txt"
             prompt_marker = "PROMPT_MARKER_STDIN_ONLY_WINP0"
             prompt_body = f"Analyze strictly read-only.\n{prompt_marker}\n"
-            prompt_file.write_text(prompt_body, encoding="utf-8")
+            prompt_file.write_bytes(prompt_body.encode("utf-8"))
 
-            path_val = f"{mock_bin}:{os.environ.get('PATH', '')}"
+            path_val = f"{mock_bin}{os.pathsep}{os.environ.get('PATH', '')}"
             expected_py = _resolve_expected_python_bin(path_val)
             expected_claude_bytes = (
                 prompt_body
@@ -544,7 +580,7 @@ class WindowsP0BddTests(unittest.TestCase):
             expected_bytes = len(prompt_bytes)
             expected_newlines = prompt_bytes.count(b"\n")
 
-            path_val = f"{mock_bin}:{os.environ.get('PATH', '')}"
+            path_val = f"{mock_bin}{os.pathsep}{os.environ.get('PATH', '')}"
 
             claude_stdin = tmp / "claude.stdin"
             res_claude = _run_script(
@@ -608,14 +644,15 @@ class WindowsP0BddTests(unittest.TestCase):
             prompt_file.write_text("Check readonly guardrails.\n", encoding="utf-8")
 
             for agent_id, bad_flag in (("evil_cont", "--continue"), ("evil_write", "--write")):
-                (agents_dir / f"{agent_id}.sh").write_text(
-                    f"agent_{agent_id}_label() {{ printf '%s\\n' '{agent_id}'; }}\n"
-                    f"agent_{agent_id}_skills_subdir() {{ printf '%s\\n' '.{agent_id}/skills'; }}\n"
-                    f"agent_{agent_id}_cli_bin() {{ printf '%s\\n' 'echo'; }}\n"
-                    f"agent_{agent_id}_readonly_cli() {{ printf '%s\\n' 'yes'; }}\n"
-                    f"agent_{agent_id}_readonly_argv() {{ printf '%s\\n' 'echo' '--read-only' '{bad_flag}'; }}\n"
-                    f"agent_{agent_id}_tier_model() {{ return 0; }}\n",
-                    encoding="utf-8",
+                (agents_dir / f"{agent_id}.sh").write_bytes(
+                    (
+                        f"agent_{agent_id}_label() {{ printf '%s\\n' '{agent_id}'; }}\n"
+                        f"agent_{agent_id}_skills_subdir() {{ printf '%s\\n' '.{agent_id}/skills'; }}\n"
+                        f"agent_{agent_id}_cli_bin() {{ printf '%s\\n' 'echo'; }}\n"
+                        f"agent_{agent_id}_readonly_cli() {{ printf '%s\\n' 'yes'; }}\n"
+                        f"agent_{agent_id}_readonly_argv() {{ printf '%s\\n' 'echo' '--read-only' '{bad_flag}'; }}\n"
+                        f"agent_{agent_id}_tier_model() {{ return 0; }}\n"
+                    ).encode("utf-8")
                 )
                 res = _run_script(
                     DISPATCH_SH,
@@ -788,13 +825,13 @@ class WindowsP0BddTests(unittest.TestCase):
             _populate_isolated_posix_bin(iso_bin)
 
             fake_py3 = iso_bin / "python3"
-            fake_py3.write_text("#!/bin/sh\nexit 9009\n", encoding="utf-8")
+            fake_py3.write_bytes("#!/bin/sh\nexit 9009\n".encode("utf-8"))
             fake_py3.chmod(0o755)
 
             real_py_wrap = iso_bin / "python"
-            real_py_wrap.write_text(
-                f"#!/bin/sh\nexec {shlex.quote(sys.executable)} \"$@\"\n",
-                encoding="utf-8",
+            py_exec = Path(sys.executable).as_posix() if os.name == "nt" else sys.executable
+            real_py_wrap.write_bytes(
+                f"#!/bin/sh\nexec {shlex.quote(py_exec)} \"$@\"\n".encode("utf-8")
             )
             real_py_wrap.chmod(0o755)
 
@@ -807,8 +844,19 @@ class WindowsP0BddTests(unittest.TestCase):
             resolved = res.stdout.strip()
             self.assertTrue(resolved, "wf_python_bin returned empty path")
             self.assertEqual(Path(resolved).name, "python")
+            ver_cmd = (
+                [
+                    _bash_bin(),
+                    "-c",
+                    'exec "$1" -c "import sys; print(sys.version_info >= (3, 9))"',
+                    "_",
+                    resolved,
+                ]
+                if os.name == "nt"
+                else [resolved, "-c", "import sys; print(sys.version_info >= (3, 9))"]
+            )
             ver_check = subprocess.run(
-                [resolved, "-c", "import sys; print(sys.version_info >= (3, 9))"],
+                ver_cmd,
                 env={"PATH": str(iso_bin)},
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
@@ -852,7 +900,7 @@ class WindowsP0BddTests(unittest.TestCase):
                     str(rag_db),
                 ],
                 {
-                    "PATH": f"{mock_bin}:{iso_bin}",
+                    "PATH": f"{mock_bin}{os.pathsep}{iso_bin}",
                     "MOCK_CLAUDE_STDIN": str(claude_stdin),
                 },
             )
@@ -893,14 +941,15 @@ class WindowsP0BddTests(unittest.TestCase):
             _populate_isolated_posix_bin(iso_38)
             for name in ("python3", "python"):
                 stub = iso_38 / name
-                stub.write_text(
-                    "#!/bin/sh\n"
-                    'if [ "${1:-}" = "--version" ] || [ "${1:-}" = "-V" ]; then\n'
-                    "  printf 'Python 3.8.18\\n'\n"
-                    "  exit 0\n"
-                    "fi\n"
-                    "exit 1\n",
-                    encoding="utf-8",
+                stub.write_bytes(
+                    (
+                        "#!/bin/sh\n"
+                        'if [ "${1:-}" = "--version" ] || [ "${1:-}" = "-V" ]; then\n'
+                        "  printf 'Python 3.8.18\\n'\n"
+                        "  exit 0\n"
+                        "fi\n"
+                        "exit 1\n"
+                    ).encode("utf-8")
                 )
                 stub.chmod(0o755)
 

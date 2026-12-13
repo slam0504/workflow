@@ -127,7 +127,16 @@ wf_validate_readonly_cmd() {
         printf 'Error: guardrail violation: option terminator "--" is reserved for dispatcher and forbidden in readonly command\n' >&2
         return 4
         ;;
-      -r|-r=*|-r?*|--resume|--resume=*|--resume-session|--resume-session=*|-c|-c=*|-c?*|--continue|--continue=*|--config|--config=*|--session|--session=*|--session-id|--session-id=*|--fork-session|--fork-session=*|--from-pr|--from-pr=*|--teleport|--teleport=*|--cloud|--cloud=*|--remote|--remote=*|--remote-control|--remote-control=*)
+      -r|-r=*|-r?*|--resume|--resume=*|--resume-session|--resume-session=*|-c|-c=*|-c?*|--continue|--continue=*|--config=*|--session|--session=*|--session-id|--session-id=*|--fork-session|--fork-session=*|--from-pr|--from-pr=*|--teleport|--teleport=*|--cloud|--cloud=*|--remote|--remote=*|--remote-control|--remote-control=*)
+        printf 'Error: guardrail violation: forbidden continuation/session flag "%s" in readonly command\n' "$arg" >&2
+        return 4
+        ;;
+      --config)
+        if [ "$#" -ge 2 ] && [ "$next_arg" = 'windows.sandbox="unelevated"' ]; then
+          prev_arg="$next_arg"
+          shift 2
+          continue
+        fi
         printf 'Error: guardrail violation: forbidden continuation/session flag "%s" in readonly command\n' "$arg" >&2
         return 4
         ;;
@@ -303,7 +312,20 @@ _wf_validate_safe_abs_path() {
   fi
 
   case "$val" in
-    *\"*|*\\*|*[[:cntrl:]]*)
+    *\"*|*[[:cntrl:]]*)
+      printf 'Error: guardrail violation: %s contains disallowed character (quote, backslash, or control char)\n' "$label" >&2
+      return 4
+      ;;
+  esac
+
+  case "$val" in
+    [A-Za-z]:/*|[A-Za-z]:\\*)
+      val=$(wf_norm_path "$val")
+      ;;
+  esac
+
+  case "$val" in
+    *\\*)
       printf 'Error: guardrail violation: %s contains disallowed character (quote, backslash, or control char)\n' "$label" >&2
       return 4
       ;;
@@ -313,6 +335,13 @@ _wf_validate_safe_abs_path() {
     /*) ;;
     *)
       printf 'Error: guardrail violation: %s must be an absolute path (got "%s")\n' "$label" "$val" >&2
+      return 4
+      ;;
+  esac
+
+  case "$val" in
+    ..|../*|*/..|*/../*)
+      printf 'Error: guardrail violation: %s must not contain ".." traversal (got "%s")\n' "$label" "$val" >&2
       return 4
       ;;
   esac
@@ -620,21 +649,42 @@ else
   _raw_ac_config_dir=""
   _raw_ac_local_config=""
   while IFS= read -r _cfg_line || [ -n "$_cfg_line" ]; do
+    _cfg_line="${_cfg_line%$'\r'}"
     case "$_cfg_line" in
       ac_root=*)
         _raw_ac_root="${_cfg_line#ac_root=}"
+        if _wf_value_is_safe "$_raw_ac_root"; then
+          case "$_raw_ac_root" in
+            [A-Za-z]:/*|[A-Za-z]:\\*) _raw_ac_root=$(wf_norm_path "$_raw_ac_root") ;;
+          esac
+        fi
         _wf_validate_ac_value "ac_root" "$_raw_ac_root" || exit 4
         ;;
       ac_python=*)
         _raw_ac_python="${_cfg_line#ac_python=}"
+        if _wf_value_is_safe "$_raw_ac_python"; then
+          case "$_raw_ac_python" in
+            [A-Za-z]:/*|[A-Za-z]:\\*) _raw_ac_python=$(wf_norm_path "$_raw_ac_python") ;;
+          esac
+        fi
         _wf_validate_ac_value "ac_python" "$_raw_ac_python" || exit 4
         ;;
       ac_config_dir=*)
         _raw_ac_config_dir="${_cfg_line#ac_config_dir=}"
+        if _wf_value_is_safe "$_raw_ac_config_dir"; then
+          case "$_raw_ac_config_dir" in
+            [A-Za-z]:/*|[A-Za-z]:\\*) _raw_ac_config_dir=$(wf_norm_path "$_raw_ac_config_dir") ;;
+          esac
+        fi
         _wf_validate_ac_value "ac_config_dir" "$_raw_ac_config_dir" || exit 4
         ;;
       ac_local_config=*)
         _raw_ac_local_config="${_cfg_line#ac_local_config=}"
+        if _wf_value_is_safe "$_raw_ac_local_config"; then
+          case "$_raw_ac_local_config" in
+            [A-Za-z]:/*|[A-Za-z]:\\*) _raw_ac_local_config=$(wf_norm_path "$_raw_ac_local_config") ;;
+          esac
+        fi
         _wf_validate_ac_value "ac_local_config" "$_raw_ac_local_config" || exit 4
         ;;
     esac
@@ -742,12 +792,22 @@ if [ -n "${WORKFLOW_AC_ROOT:-}" ]; then
 elif [ -n "$CFG_AC_ROOT" ]; then
   RESOLVED_AC_ROOT="$CFG_AC_ROOT"
 fi
+if [ -n "$RESOLVED_AC_ROOT" ] && _wf_value_is_safe "$RESOLVED_AC_ROOT"; then
+  case "$RESOLVED_AC_ROOT" in
+    [A-Za-z]:/*|[A-Za-z]:\\*) RESOLVED_AC_ROOT=$(wf_norm_path "$RESOLVED_AC_ROOT") ;;
+  esac
+fi
 
 RESOLVED_AC_PYTHON=""
 if [ -n "${WORKFLOW_AC_PYTHON:-}" ]; then
   RESOLVED_AC_PYTHON="$WORKFLOW_AC_PYTHON"
 elif [ -n "$CFG_AC_PYTHON" ]; then
   RESOLVED_AC_PYTHON="$CFG_AC_PYTHON"
+fi
+if [ -n "$RESOLVED_AC_PYTHON" ] && _wf_value_is_safe "$RESOLVED_AC_PYTHON"; then
+  case "$RESOLVED_AC_PYTHON" in
+    [A-Za-z]:/*|[A-Za-z]:\\*) RESOLVED_AC_PYTHON=$(wf_norm_path "$RESOLVED_AC_PYTHON") ;;
+  esac
 fi
 
 RESOLVED_AC_CONFIG_DIR=""
@@ -756,12 +816,22 @@ if [ -n "${WORKFLOW_AC_CONFIG_DIR:-}" ]; then
 elif [ -n "$CFG_AC_CONFIG_DIR" ]; then
   RESOLVED_AC_CONFIG_DIR="$CFG_AC_CONFIG_DIR"
 fi
+if [ -n "$RESOLVED_AC_CONFIG_DIR" ] && _wf_value_is_safe "$RESOLVED_AC_CONFIG_DIR"; then
+  case "$RESOLVED_AC_CONFIG_DIR" in
+    [A-Za-z]:/*|[A-Za-z]:\\*) RESOLVED_AC_CONFIG_DIR=$(wf_norm_path "$RESOLVED_AC_CONFIG_DIR") ;;
+  esac
+fi
 
 RESOLVED_AC_LOCAL_CONFIG=""
 if [ -n "${WORKFLOW_AC_LOCAL_CONFIG:-}" ]; then
   RESOLVED_AC_LOCAL_CONFIG="$WORKFLOW_AC_LOCAL_CONFIG"
 elif [ -n "$CFG_AC_LOCAL_CONFIG" ]; then
   RESOLVED_AC_LOCAL_CONFIG="$CFG_AC_LOCAL_CONFIG"
+fi
+if [ -n "$RESOLVED_AC_LOCAL_CONFIG" ] && _wf_value_is_safe "$RESOLVED_AC_LOCAL_CONFIG"; then
+  case "$RESOLVED_AC_LOCAL_CONFIG" in
+    [A-Za-z]:/*|[A-Za-z]:\\*) RESOLVED_AC_LOCAL_CONFIG=$(wf_norm_path "$RESOLVED_AC_LOCAL_CONFIG") ;;
+  esac
 fi
 
 if ! _wf_validate_ac_bundle "$RESOLVED_AC_ROOT" "$RESOLVED_AC_PYTHON" "$RESOLVED_AC_CONFIG_DIR" "$RESOLVED_AC_LOCAL_CONFIG"; then

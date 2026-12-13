@@ -3,6 +3,7 @@
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -66,6 +67,13 @@ def _clean_env(overrides: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     return env
 
 
+def _bash_bin() -> str:
+    """Return /bin/bash on POSIX when present, otherwise resolve bash from PATH."""
+    if os.name != "nt" and os.path.exists("/bin/bash"):
+        return "/bin/bash"
+    return shutil.which("bash") or "/bin/bash"
+
+
 def _run_bash(
     args: List[str],
     cwd: Optional[Path] = None,
@@ -73,7 +81,7 @@ def _run_bash(
 ) -> subprocess.CompletedProcess:
     """Execute a command via /bin/bash with a clean environment."""
     return subprocess.run(
-        ["/bin/bash", *args],
+        [_bash_bin(), *args],
         cwd=str(cwd or REPO_ROOT),
         env=_clean_env(env_overrides),
         capture_output=True,
@@ -108,7 +116,7 @@ def _init_constraints_repo(repo_dir: Path) -> None:
     ):
         target = repo_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        target.write_bytes(content.encode("utf-8"))
 
     _run_git(repo_dir, "add", ".")
     _run_git(repo_dir, "commit", "-m", "initial commit")
@@ -188,7 +196,7 @@ def _create_mock_ac_runtime(base_dir: Path) -> Dict[str, str]:
     ac_root = base_dir / "ac-root"
     (ac_root / "src" / "agent_context").mkdir(parents=True, exist_ok=True)
     ac_python = base_dir / "mock-python3"
-    ac_python.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    ac_python.write_bytes("#!/usr/bin/env bash\nexit 0\n".encode("utf-8"))
     ac_python.chmod(ac_python.stat().st_mode | stat.S_IXUSR)
     return {
         "WORKFLOW_AC_ROOT": str(ac_root),
@@ -484,8 +492,8 @@ class TwCtxOptS2BddTests(unittest.TestCase):
             _write_s2_milestones(milestones)
 
             # Modify only src/auth.sh inside M1 allowed scope
-            (repo / "src" / "auth.sh").write_text(
-                "#!/usr/bin/env bash\necho auth-updated\n", encoding="utf-8"
+            (repo / "src" / "auth.sh").write_bytes(
+                "#!/usr/bin/env bash\necho auth-updated\n".encode("utf-8")
             )
 
             res = _run_bash(

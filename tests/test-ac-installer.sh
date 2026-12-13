@@ -67,8 +67,10 @@ wf_test_init_home
 # shellcheck source=../lib/workflow-common.sh
 source "$COMMON_LIB"
 
+PY_BIN=$(wf_test_python)
+
 _py_eval() {
-  python3 -B -I -c "$1" "${@:2}"
+  "$PY_BIN" -B -I -c "$1" "${@:2}"
 }
 
 _sha256_file() {

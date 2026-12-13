@@ -42,6 +42,78 @@ _wf_to_win_path() {
   esac
 }
 
+_wf_norm_win_drive_path() {
+  local p="${1:-}"
+  if [ -z "$p" ]; then
+    printf '\n'
+    return 0
+  fi
+  case "$p" in
+    [A-Za-z]:/*|[A-Za-z]:\\*|[A-Za-z]:)
+      if _wf_value_is_safe "$p"; then
+        case "$p" in
+          *\"*|*[[:cntrl:]]*)
+            printf '%s\n' "$p"
+            ;;
+          *)
+            wf_norm_path "$p"
+            ;;
+        esac
+      else
+        printf '%s\n' "$p"
+      fi
+      ;;
+    *)
+      printf '%s\n' "$p"
+      ;;
+  esac
+}
+
+_wf_to_py_path() {
+  local p="${1:-}"
+  local drive rest
+  if [ -z "$p" ]; then
+    printf '\n'
+    return 0
+  fi
+  if [ "${WF_TEST_FORCE_WINDOWS:-0}" != "1" ] && ! _wf_is_windows; then
+    printf '%s\n' "$p"
+    return 0
+  fi
+  case "$p" in
+    [A-Za-z]:/*|[A-Za-z]:\\*)
+      if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m "$p"
+        return $?
+      fi
+      printf '%s\n' "$p" | tr '\\' '/'
+      return 0
+      ;;
+    *\\*)
+      printf '%s\n' "$p"
+      return 0
+      ;;
+  esac
+  if command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$p"
+    return $?
+  fi
+  case "$p" in
+    /[A-Za-z]/*)
+      drive=$(printf '%s' "${p#/}" | cut -c1 | tr '[:lower:]' '[:upper:]')
+      rest="${p#/?/}"
+      printf '%s:/%s\n' "$drive" "$rest"
+      ;;
+    /[A-Za-z])
+      drive=$(printf '%s' "${p#/}" | tr '[:lower:]' '[:upper:]')
+      printf '%s:/\n' "$drive"
+      ;;
+    *)
+      printf '%s\n' "$p"
+      ;;
+  esac
+}
+
 wf_create_dir_link() {
   local source_dir="${1:-}"
   local target_path="${2:-}"
@@ -123,6 +195,7 @@ _wf_resolve_dir_phys() {
   local dir_path="$1"
   local norm cur tail="" base phys_anc
 
+  dir_path=$(_wf_norm_win_drive_path "$dir_path")
   case "$dir_path" in
     /*) ;;
     *) dir_path="${PWD%/}/${dir_path}" ;;
@@ -200,6 +273,9 @@ wf_path_within_dir() {
   if [ -z "$dir" ] || [ -z "$path" ]; then
     return 1
   fi
+
+  dir=$(_wf_norm_win_drive_path "$dir")
+  path=$(_wf_norm_win_drive_path "$path")
 
   case "$dir" in
     /*) ;;
@@ -549,6 +625,7 @@ wf_ac_doctor_status() {
   local ac_local_config="${4:-}"
   local timeout_sec="${WORKFLOW_AC_DOCTOR_TIMEOUT:-5}"
   local root_norm eff_cfg_dir py_bin
+  local py_root_norm py_ac_python py_eff_cfg_dir py_ac_local_config
 
   case "$timeout_sec" in
     ""|*[!0-9]*) timeout_sec=5 ;;
@@ -591,6 +668,11 @@ wf_ac_doctor_status() {
     printf 'unknown|runner_missing\n'
     return 0
   fi
+
+  py_root_norm=$(_wf_to_py_path "$root_norm") || py_root_norm="$root_norm"
+  py_ac_python=$(_wf_to_py_path "$ac_python") || py_ac_python="$ac_python"
+  py_eff_cfg_dir=$(_wf_to_py_path "$eff_cfg_dir") || py_eff_cfg_dir="$eff_cfg_dir"
+  py_ac_local_config=$(_wf_to_py_path "$ac_local_config") || py_ac_local_config="$ac_local_config"
 
   "$py_bin" -B -I -c '
 import json, os, subprocess, sys
@@ -666,6 +748,6 @@ if isinstance(data, dict) and isinstance(data.get("state"), str) and data["state
         print(f"{st}|{db_st}")
 else:
     print(f"unknown|rc={res.returncode}")
-' "$root_norm" "$ac_python" "$eff_cfg_dir" "$ac_local_config" "$timeout_sec" 2>/dev/null || printf 'unknown|runner_error\n'
+' "$py_root_norm" "$py_ac_python" "$py_eff_cfg_dir" "$py_ac_local_config" "$timeout_sec" 2>/dev/null || printf 'unknown|runner_error\n'
   return 0
 }

@@ -51,9 +51,51 @@ require_opt_val() {
   fi
 }
 
+_tw_resolve_script_dir() {
+  local target="$1"
+  local dir link
+  while [ -L "$target" ]; do
+    dir=$(cd -P "$(dirname "$target")" && pwd) || return 1
+    link=$(readlink "$target") || return 1
+    case "$link" in
+      /*) target="$link" ;;
+      *) target="${dir}/${link}" ;;
+    esac
+  done
+  cd -P "$(dirname "$target")" && pwd
+}
+
+_TW_SCRIPT_DIR=$(_tw_resolve_script_dir "${BASH_SOURCE[0]}")
+_TW_COMMON_LIB="${_TW_SCRIPT_DIR}/../../../lib/workflow-common.sh"
+if [ -f "$_TW_COMMON_LIB" ]; then
+  # shellcheck disable=SC1090
+  source "$_TW_COMMON_LIB"
+else
+  wf_norm_path() {
+    local p="${1:-}"
+    local drive rest
+    case "$p" in
+      [A-Za-z]:/*|[A-Za-z]:\\*)
+        drive=$(printf '%s' "${p%%:*}" | tr '[:upper:]' '[:lower:]')
+        rest="${p#?:}"
+        rest=$(printf '%s' "$rest" | tr '\\' '/')
+        printf '/%s%s\n' "$drive" "$rest"
+        ;;
+      [A-Za-z]:)
+        drive=$(printf '%s' "${p%%:*}" | tr '[:upper:]' '[:lower:]')
+        printf '/%s\n' "$drive"
+        ;;
+      *)
+        printf '%s\n' "$p"
+        ;;
+    esac
+  }
+fi
+
 abspath() {
-  local p="$1"
+  local p
   local dir base prefix=""
+  p=$(wf_norm_path "$1")
   if [ "$p" = "/" ]; then
     printf '/\n'
     return 0
@@ -398,6 +440,7 @@ case "$MAX_LOG_LINES" in
     ;;
 esac
 
+WORKDIR=$(wf_norm_path "$WORKDIR")
 if [ ! -d "$WORKDIR" ]; then
   printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
   exit 1
@@ -409,6 +452,7 @@ if ! git -C "$WORKDIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   exit 1
 fi
 
+MILESTONES=$(wf_norm_path "$MILESTONES")
 if [ ! -f "$MILESTONES" ] || [ ! -r "$MILESTONES" ]; then
   printf 'Error: milestones file not found: %s\n' "$MILESTONES" >&2
   exit 1
@@ -416,6 +460,7 @@ fi
 MILESTONES=$(abspath "$MILESTONES")
 
 if [ -n "$REQUEST" ]; then
+  REQUEST=$(wf_norm_path "$REQUEST")
   if [ ! -f "$REQUEST" ] || [ ! -r "$REQUEST" ]; then
     printf 'Error: request file not found: %s\n' "$REQUEST" >&2
     exit 1
@@ -424,6 +469,7 @@ if [ -n "$REQUEST" ]; then
 fi
 
 if [ -n "$CONSTRAINTS" ]; then
+  CONSTRAINTS=$(wf_norm_path "$CONSTRAINTS")
   if [ ! -f "$CONSTRAINTS" ] || [ ! -r "$CONSTRAINTS" ]; then
     printf 'Error: constraints file not found: %s\n' "$CONSTRAINTS" >&2
     exit 1

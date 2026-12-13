@@ -4,6 +4,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -58,6 +59,13 @@ def _clean_env(overrides: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     return env
 
 
+def _bash_bin() -> str:
+    """Return /bin/bash on POSIX when present, otherwise resolve bash from PATH."""
+    if os.name != "nt" and os.path.exists("/bin/bash"):
+        return "/bin/bash"
+    return shutil.which("bash") or "/bin/bash"
+
+
 def _run_bash(
     args: List[str],
     cwd: Optional[Path] = None,
@@ -65,7 +73,7 @@ def _run_bash(
 ) -> subprocess.CompletedProcess:
     """Execute a command via /bin/bash with a clean environment."""
     return subprocess.run(
-        ["/bin/bash", *args],
+        [_bash_bin(), *args],
         cwd=str(cwd or REPO_ROOT),
         env=_clean_env(env_overrides),
         capture_output=True,
@@ -386,7 +394,11 @@ class TwCtxOptS3BddTests(unittest.TestCase):
             "fake",
             "running doc-size-gate.sh, check-agent-neutrality.sh, bash -n, shellcheck, selftest.sh, test-entries.sh, and no-heredoc check",
         )
-        tool_path = f"/opt/homebrew/bin:/usr/local/bin:{os.environ.get('PATH', '')}"
+        tool_path = (
+            os.environ.get("PATH", "")
+            if os.name == "nt"
+            else f"/opt/homebrew/bin:/usr/local/bin:{os.environ.get('PATH', '')}"
+        )
         env_with_brew = {"PATH": tool_path}
 
         # AC-ASSERT: TWS3_S03_1 check-stale.sh contains no here-doc or here-string (<<)

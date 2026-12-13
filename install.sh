@@ -29,6 +29,12 @@ source "$COMMON_LIB"
 source "$INSTALLER_LIB"
 # shellcheck source=lib/i18n.sh
 source "$I18N_LIB"
+if [ -n "${WORKFLOW_HOME:-}" ]; then
+  WORKFLOW_HOME=$(_wf_norm_win_drive_path "$WORKFLOW_HOME")
+fi
+if [ -n "${WORKFLOW_CONFIG:-}" ]; then
+  WORKFLOW_CONFIG=$(_wf_norm_win_drive_path "$WORKFLOW_CONFIG")
+fi
 if [ -f "$RAG_MCP_LIB" ]; then
   # shellcheck source=lib/rag-mcp-config.sh
   source "$RAG_MCP_LIB"
@@ -236,7 +242,16 @@ _validate_rag_repo_url() {
     return 2
   fi
   case "$url" in
-    *\"*|*\\*|*[[:cntrl:]]*)
+    *\"*|*[[:cntrl:]]*)
+      printf 'Error: --rag-repo-url contains disallowed characters\n' >&2
+      return 2
+      ;;
+  esac
+  case "$url" in
+    [A-Za-z]:/*|[A-Za-z]:\\*)
+      url=$(wf_norm_path "$url")
+      ;;
+    *\\*)
       printf 'Error: --rag-repo-url contains disallowed characters\n' >&2
       return 2
       ;;
@@ -281,7 +296,16 @@ _normalize_and_validate_rag_path() {
     return 2
   fi
   case "$raw" in
-    *\"*|*\\*|*[[:cntrl:]]*)
+    *\"*|*[[:cntrl:]]*)
+      printf 'Error: %s contains disallowed characters (quote, backslash, or control char)\n' "$key" >&2
+      return 2
+      ;;
+  esac
+  case "$raw" in
+    [A-Za-z]:/*|[A-Za-z]:\\*)
+      raw=$(wf_norm_path "$raw")
+      ;;
+    *\\*)
       printf 'Error: %s contains disallowed characters (quote, backslash, or control char)\n' "$key" >&2
       return 2
       ;;
@@ -300,10 +324,27 @@ _normalize_and_validate_ac_path() {
   local key="$1"
   local raw="${2:-}"
   local norm
+  local sq="'"
 
   if [ -z "$raw" ]; then
     return 0
   fi
+
+  case "$raw" in
+    [A-Za-z]:/*|[A-Za-z]:\\*)
+      if ! _wf_value_is_safe "$raw"; then
+        wf_msgln install.ac.invalid_path "$key" "$raw" >&2
+        return 2
+      fi
+      case "$raw" in
+        *\"*|*"$sq"*|*[[:cntrl:]]*)
+          wf_msgln install.ac.invalid_path "$key" "$raw" >&2
+          return 2
+          ;;
+      esac
+      raw=$(wf_norm_path "$raw")
+      ;;
+  esac
 
   if ! _wf_ac_path_is_valid "$key" "$raw" 2>/dev/null; then
     wf_msgln install.ac.invalid_path "$key" "$raw" >&2
@@ -560,12 +601,12 @@ while [ "$#" -gt 0 ]; do
       ;;
     --home)
       [ "$#" -ge 2 ] || { printf 'Error: --home requires a value\n' >&2; exit 1; }
-      opt_home="$2"
+      opt_home=$(_wf_norm_win_drive_path "$2")
       shift 2
       ;;
     --config)
       [ "$#" -ge 2 ] || { printf 'Error: --config requires a value\n' >&2; exit 1; }
-      opt_config="$2"
+      opt_config=$(_wf_norm_win_drive_path "$2")
       shift 2
       ;;
     --with-rag)
@@ -819,7 +860,14 @@ if [ "$has_opt_with_rag" -eq 1 ]; then
   rag_harness_root="$opt_with_rag"
   rag_db_path="$opt_rag_db"
   if [ "$has_opt_rag_repo_url" -eq 1 ]; then
-    rag_repo_url="$opt_rag_repo_url"
+    case "$opt_rag_repo_url" in
+      [A-Za-z]:/*|[A-Za-z]:\\*)
+        rag_repo_url=$(_wf_norm_win_drive_path "$opt_rag_repo_url")
+        ;;
+      *)
+        rag_repo_url="$opt_rag_repo_url"
+        ;;
+    esac
   fi
 fi
 
@@ -906,6 +954,11 @@ else
         IFS= read -r ans_rag_root || true
         ans_rag_root=$(_trim_ws "$ans_rag_root")
         rag_harness_root="${ans_rag_root:-$d_rag_root}"
+        case "$rag_harness_root" in
+          [A-Za-z]:/*|[A-Za-z]:\\*)
+            rag_harness_root=$(_wf_norm_win_drive_path "$rag_harness_root")
+            ;;
+        esac
 
         cand_db="${rag_harness_root%/}/.scratch/generic-rag/index.sqlite"
         if [ -f "$cand_db" ]; then

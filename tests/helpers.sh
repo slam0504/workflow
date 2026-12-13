@@ -28,6 +28,63 @@ wf_test_init_home() {
   unset WORKFLOW_SKILLS_DIR_CODEX
 }
 
+wf_test_python() {
+  local name cand
+  for name in python3 python; do
+    cand=$(command -v "$name" 2>/dev/null || true)
+    if [ -n "$cand" ] && "$cand" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  printf 'Error: Python 3.9+ not found (tried python3, python)\n' >&2
+  return 1
+}
+
+wf_test_link_tool() {
+  local tool="$1"
+  local dest_dir="$2"
+  local is_win=0
+  local tool_path=""
+  local q_path=""
+  case "$(uname -s 2>/dev/null || true)" in
+    MINGW*|MSYS*|CYGWIN*) is_win=1 ;;
+  esac
+  tool_path=$(type -P "$tool" 2>/dev/null || true)
+  if [ -z "$tool_path" ] && [ "$is_win" -eq 0 ]; then
+    tool_path=$(command -v "$tool" 2>/dev/null || true)
+  fi
+  [ -n "$tool_path" ] || return 0
+  if [ "$is_win" -eq 1 ]; then
+    q_path=$(printf '%q' "$tool_path")
+    if [ "$tool" = "bash" ]; then
+      printf '#!/bin/sh\nexec %s "$@"\n' "$q_path" > "${dest_dir}/${tool}"
+    else
+      printf '#!/usr/bin/env bash\nexec %s "$@"\n' "$q_path" > "${dest_dir}/${tool}"
+    fi
+    chmod +x "${dest_dir}/${tool}"
+  else
+    ln -sf "$tool_path" "${dest_dir}/${tool}"
+  fi
+}
+
+wf_test_dir_link() {
+  local source_dir="$1"
+  local target_path="$2"
+  local is_win=0
+  local win_target="" win_source=""
+  case "$(uname -s 2>/dev/null || true)" in
+    MINGW*|MSYS*|CYGWIN*) is_win=1 ;;
+  esac
+  if [ "$is_win" -eq 1 ]; then
+    win_target=$(cygpath -w "$target_path") || return 1
+    win_source=$(cygpath -w "$source_dir") || return 1
+    MSYS2_ARG_CONV_EXCL="/J" cmd //c mklink /J "$win_target" "$win_source" >/dev/null
+  else
+    ln -s "$source_dir" "$target_path"
+  fi
+}
+
 wf_test_pass() {
   local label="$1"
   WF_PASS_COUNT=$((WF_PASS_COUNT + 1))

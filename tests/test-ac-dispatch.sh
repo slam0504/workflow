@@ -69,10 +69,7 @@ printf 'Analyze the target workspace strictly read-only.\nLine two of base promp
 printf 'Check docs mentioning rebuild, reconcile, index, and worker safely.\n' > "$PROMPT_MENTION_FILE"
 
 for tool in bash dirname basename readlink tr grep sed cat mkdir mktemp mv rm git env printf; do
-  tool_path=$(command -v "$tool" 2>/dev/null || true)
-  if [ -n "$tool_path" ]; then
-    ln -sf "$tool_path" "${CLEAN_BIN}/${tool}"
-  fi
+  wf_test_link_tool "$tool" "$CLEAN_BIN"
 done
 
 # Mock claude CLI (stdout mode)
@@ -461,12 +458,12 @@ out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
 wf_assert_rc "T6.10 preserves exit 2 for non-AC config error (missing version)" 2 "$rc" "$out"
 
 CFG_BAD_AC_CR="${WF_TEST_TMP}/roles-bad-ac-cr.conf"
-printf 'version=1\nrepo_root=%s\nagents=agy,claude,codex\nrole.host=agy\nrole.planner=claude\nrole.auditor=codex\nac_root=%s\r\n' \
+printf 'version=1\nrepo_root=%s\nagents=agy,claude,codex\nrole.host=agy\nrole.planner=claude\nrole.auditor=codex\nac_root=%s\r/sub\n' \
   "$REPO_ROOT" "$AC_ROOT_CFG" > "$CFG_BAD_AC_CR"
 rc=0
 out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
   --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t6-cfg-cr.md" --config "$CFG_BAD_AC_CR" --dry-run 2>&1) || rc=$?
-wf_assert_rc "T6.11 rejects trailing CR in roles.conf ac_root with exit 4" 4 "$rc" "$out"
+wf_assert_rc "T6.11 rejects embedded CR in roles.conf ac_root with exit 4" 4 "$rc" "$out"
 
 # ============================================================
 # T7: Negative test — prompt content mentioning rebuild/reconcile/index/worker is NOT rejected
@@ -810,4 +807,110 @@ wf_assert_rc "T12.6 D3 planner dry-run exits 0" 0 "$rc" "$d3_dry_plan"
 d3_ac_block=$(printf '%s\n' "$d3_dry_plan" | sed -n '/^\[DRY-RUN\] ac-guidance-begin$/,/^\[DRY-RUN\] ac-guidance-end$/p')
 wf_assert_not_contains "T12.7 D3 AC guidance forbids write subcommands" "$d3_ac_block" 'agent_context\.cli[[:space:]]+(rebuild|reconcile|index|worker)'
 
-wf_test_summary 192
+# ============================================================
+# T13: Windows CRLF roles.conf, C:/ drive path normalization, and .. traversal guardrails
+# ============================================================
+CFG_CRLF_OK="${WF_TEST_TMP}/roles-crlf-ok.conf"
+printf 'version=1\r\nrepo_root=%s\r\nagents=agy,claude,codex\r\nrole.host=agy\r\nrole.planner=claude\r\nrole.auditor=codex\r\nrole.reviewer=codex\r\nskills=teamwork-workflow\r\nac_root=%s\r\nac_python=%s\r\nac_config_dir=%s\r\nac_local_config=%s\r\n' \
+  "$REPO_ROOT" "$AC_ROOT_CFG" "$AC_PY_CFG" "$AC_CFG_DIR_CFG" "$AC_LOC_CFG_CFG" > "$CFG_CRLF_OK"
+rm -f "$CLAUDE_LOG" "${OUT_DIR}/t13-crlf-ok.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_LOG="$CLAUDE_LOG" \
+  "$DISPATCH" --role planner --workdir "$GIT_WORK" --prompt-file "$PROMPT_FILE" \
+  --output "${OUT_DIR}/t13-crlf-ok.md" --config "$CFG_CRLF_OK" 2>&1) || rc=$?
+wf_assert_rc "T13.1 valid CRLF roles.conf with ac_* exits 0" 0 "$rc" "$out"
+claude_crlf_log=$(cat "$CLAUDE_LOG")
+wf_assert_contains "T13.2 CRLF roles.conf exports WORKFLOW_AC_ROOT" "$claude_crlf_log" "^ENV_AC_ROOT=${AC_ROOT_CFG}$"
+wf_assert_contains "T13.3 CRLF roles.conf exports WORKFLOW_AC_PYTHON" "$claude_crlf_log" "^ENV_AC_PYTHON=${AC_PY_CFG}$"
+wf_assert_contains "T13.4 CRLF roles.conf exports WORKFLOW_AC_LOCAL_CONFIG" "$claude_crlf_log" "^ENV_AC_LOCAL_CONFIG=${AC_LOC_CFG_CFG}$"
+wf_assert_contains "T13.5 CRLF roles.conf injects AC guidance" "$claude_crlf_log" 'Read-Only Local Memory Context Guidance:'
+
+CFG_CRLF_DOLLAR="${WF_TEST_TMP}/roles-crlf-dollar.conf"
+printf 'version=1\r\nrepo_root=%s\r\nagents=agy,claude,codex\r\nrole.host=agy\r\nrole.planner=claude\r\nrole.auditor=codex\r\nac_root=/tmp/bad$(id)\r\nac_python=%s\r\n' \
+  "$REPO_ROOT" "$AC_PY_CFG" > "$CFG_CRLF_DOLLAR"
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t13-crlf-dollar.md" --config "$CFG_CRLF_DOLLAR" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T13.6 CRLF roles.conf with dollar injection in ac_root exits 4" 4 "$rc" "$out"
+
+CFG_CRLF_BT="${WF_TEST_TMP}/roles-crlf-bt.conf"
+printf 'version=1\r\nrepo_root=%s\r\nagents=agy,claude,codex\r\nrole.host=agy\r\nrole.planner=claude\r\nrole.auditor=codex\r\nac_root=/tmp/bad`id`\r\nac_python=%s\r\n' \
+  "$REPO_ROOT" "$AC_PY_CFG" > "$CFG_CRLF_BT"
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t13-crlf-bt.md" --config "$CFG_CRLF_BT" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T13.7 CRLF roles.conf with backtick injection in ac_root exits 4" 4 "$rc" "$out"
+
+CFG_CRLF_DOUBLE_CR="${WF_TEST_TMP}/roles-crlf-double-cr.conf"
+printf 'version=1\r\nrepo_root=%s\r\nagents=agy,claude,codex\r\nrole.host=agy\r\nrole.planner=claude\r\nrole.auditor=codex\r\nac_root=%s\r\r\nac_python=%s\r\n' \
+  "$REPO_ROOT" "$AC_ROOT_CFG" "$AC_PY_CFG" > "$CFG_CRLF_DOUBLE_CR"
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t13-crlf-dcr.md" --config "$CFG_CRLF_DOUBLE_CR" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T13.8 CRLF roles.conf with double CR in ac_root exits 4" 4 "$rc" "$out"
+
+CFG_WIN_DRIVE="${WF_TEST_TMP}/roles-win-drive.conf"
+printf 'version=1\r\nrepo_root=C:/Gas/win-repo\r\nagents=agy,claude,codex\r\nrole.host=agy\r\nrole.planner=claude\r\nrole.auditor=codex\r\nskills=teamwork-workflow\r\nac_root=C:/Gas/ac-repo\r\nac_python=C:/Gas/venv/python.exe\r\nac_config_dir=C:/Gas/ac-cfg\r\nac_local_config=C:/Gas/ac-local/config.toml\r\n' \
+  > "$CFG_WIN_DRIVE"
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t13-win-drive.md" --config "$CFG_WIN_DRIVE" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T13.9 roles.conf with C:/ ac_root passes guardrail validation (exit 0)" 0 "$rc" "$out"
+wf_assert_contains "T13.10 roles.conf C:/ ac_root normalized via wf_norm_path" "$out" 'root=/c/Gas/ac-repo'
+
+rc=0
+out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_ROOT="D:/Gas/ac-env" WORKFLOW_AC_PYTHON="D:/Gas/venv/python.exe" \
+  "$DISPATCH" --role planner --agent claude --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t13-env-drive.md" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T13.11 env WORKFLOW_AC_ROOT with D:/ passes guardrail validation (exit 0)" 0 "$rc" "$out"
+wf_assert_contains "T13.12 env WORKFLOW_AC_ROOT D:/ normalized via wf_norm_path" "$out" 'root=/d/Gas/ac-env'
+
+for bad_trav in "C:/Gas/../escape" 'C:\Gas\..\escape' 'C:\Gas\..' "C:/Gas/.." "/tmp/../etc"; do
+  rc=0
+  out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_ROOT="$bad_trav" WORKFLOW_AC_PYTHON="$AC_PY_ENV" \
+    "$DISPATCH" --role planner --agent claude --workdir "$GIT_WORK" \
+    --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t13-trav.md" --dry-run 2>&1) || rc=$?
+  wf_assert_rc "T13.13 rejects .. traversal (${bad_trav}) with exit 4" 4 "$rc" "$out"
+done
+
+rc=0
+out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_ROOT='C:\Gas\ac' WORKFLOW_AC_PYTHON='C:\Gas\venv\Scripts\python.exe' \
+  "$DISPATCH" --role planner --agent claude --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t13-env-win-bs.md" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T13.14 env WORKFLOW_AC_ROOT with C:\\ passes guardrail validation (exit 0)" 0 "$rc" "$out"
+wf_assert_contains "T13.15 env WORKFLOW_AC_ROOT C:\\ normalized via wf_norm_path" "$out" 'root=/c/Gas/ac'
+
+CFG_WIN_DRIVE_BS="${WF_TEST_TMP}/roles-win-drive-bs.conf"
+printf 'version=1\r\nrepo_root=C:\\Gas\\workflow\r\nagents=agy,claude,codex\r\nrole.host=agy\r\nrole.planner=claude\r\nrole.auditor=codex\r\nskills=teamwork-workflow\r\nac_root=C:\\Gas\\ac\r\nac_python=C:\\Gas\\venv\\Scripts\\python.exe\r\nac_config_dir=C:\\Gas\\cfg\r\nac_local_config=C:\\Gas\\local\\config.toml\r\n' \
+  > "$CFG_WIN_DRIVE_BS"
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t13-cfg-win-bs.md" --config "$CFG_WIN_DRIVE_BS" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T13.16 roles.conf with C:\\ ac_root passes guardrail validation (exit 0)" 0 "$rc" "$out"
+wf_assert_contains "T13.17 roles.conf C:\\ ac_root normalized via wf_norm_path" "$out" 'root=/c/Gas/ac'
+
+for bad_bs in '/tmp/bad\ac' 'foo\bar'; do
+  rc=0
+  out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_ROOT="$bad_bs" WORKFLOW_AC_PYTHON="$AC_PY_ENV" \
+    "$DISPATCH" --role planner --agent claude --workdir "$GIT_WORK" \
+    --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t13-bad-bs.md" --dry-run 2>&1) || rc=$?
+  wf_assert_rc "T13.18 rejects non-drive backslash (${bad_bs}) in WORKFLOW_AC_ROOT with exit 4" 4 "$rc" "$out"
+done
+
+for bad_cfg_win in '/tmp/bad\ac' 'foo\bar' 'C:\Gas\..\escape'; do
+  CFG_BAD_WIN="${WF_TEST_TMP}/roles-bad-win.conf"
+  printf 'version=1\r\nrepo_root=C:\\Gas\\workflow\r\nagents=agy,claude,codex\r\nrole.host=agy\r\nrole.planner=claude\r\nrole.auditor=codex\r\nac_root=%s\r\nac_python=%s\r\n' \
+    "$bad_cfg_win" "$AC_PY_CFG" > "$CFG_BAD_WIN"
+  rc=0
+  out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role planner --workdir "$GIT_WORK" \
+    --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t13-cfg-bad-win.md" --config "$CFG_BAD_WIN" --dry-run 2>&1) || rc=$?
+  wf_assert_rc "T13.19 rejects invalid roles.conf ac_root (${bad_cfg_win}) with exit 4" 4 "$rc" "$out"
+done
+
+rc=0
+out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_ROOT="C:\\Gas'sq\\ac" WORKFLOW_AC_PYTHON="$AC_PY_ENV" \
+  "$DISPATCH" --role planner --agent claude --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t13-win-sq.md" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T13.20 rejects single quote inside Windows drive WORKFLOW_AC_ROOT with exit 4" 4 "$rc" "$out"
+
+wf_test_summary 219

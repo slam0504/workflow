@@ -54,11 +54,8 @@ mkdir -p "$MOCK_BIN" "$CLEAN_BIN" "$WORK_DIR" "$OUT_DIR"
 git -C "$WORK_DIR" init -q
 printf '# Handoff p1\n目前狀態：完成實作\n' > "$HANDOFF_FILE"
 
-for tool in bash dirname basename readlink tr grep sed awk cat mkdir mktemp mv rm git env printf tail wc; do
-  tool_path=$(command -v "$tool" 2>/dev/null || true)
-  if [ -n "$tool_path" ]; then
-    ln -sf "$tool_path" "${CLEAN_BIN}/${tool}"
-  fi
+for tool in bash dirname basename readlink tr grep sed awk cat mkdir mktemp mv rm git env printf tail wc uname; do
+  wf_test_link_tool "$tool" "$CLEAN_BIN"
 done
 
 # Mock claude CLI (stdout mode)
@@ -153,7 +150,24 @@ write_default_cfg() {
 assert_no_continuation_flags() {
   local label="$1"
   local text="$2"
-  wf_assert_not_contains "${label} (no continuation flags)" "$text" '(^|=| )(-r|--resume|--resume-session|-c|--continue|--config|--session|--session-id|--fork-session|--from-pr|--teleport|--cloud|--remote|--remote-control|resume|fork|attach|respawn)( |=|$)'
+  local filtered
+  filtered=$(printf '%s\n' "$text" | awk '
+    { lines[NR] = $0 }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (lines[i] == "ARG=--config" && i + 1 <= NR && lines[i + 1] == "ARG=windows.sandbox=\"unelevated\"") {
+          i += 1
+          continue
+        }
+        if (lines[i] == "ARG=--config" && i + 3 <= NR && lines[i + 1] == "OPT=--config" && lines[i + 2] == "ARG=windows.sandbox=\"unelevated\"" && lines[i + 3] == "OPT=windows.sandbox=\"unelevated\"") {
+          i += 3
+          continue
+        }
+        print lines[i]
+      }
+    }
+  ')
+  wf_assert_not_contains "${label} (no continuation flags)" "$filtered" '(^|=| )(-r|--resume|--resume-session|-c|--continue|--config|--session|--session-id|--fork-session|--from-pr|--teleport|--cloud|--remote|--remote-control|resume|fork|attach|respawn)( |=|$)'
 }
 
 assert_prompt_neutral() {
@@ -395,7 +409,7 @@ wf_assert_contains "T3.9 WORKFLOW_CONFIG resolves codex" "$out" '\[DRY-RUN\] age
 # Symlink invocation (directory symlink simulating install.sh + direct script symlink)
 SYM_SKILLS="${WF_TEST_TMP}/sym-home/.claude/skills"
 mkdir -p "$SYM_SKILLS" "${WF_TEST_TMP}/sym-bin"
-ln -s "${REPO_ROOT}/git-branch-workflow/skill" "${SYM_SKILLS}/git-branch-workflow"
+wf_test_dir_link "${REPO_ROOT}/git-branch-workflow/skill" "${SYM_SKILLS}/git-branch-workflow"
 ln -s "$INVOKE" "${WF_TEST_TMP}/sym-bin/invoke-reviewer"
 
 rc=0

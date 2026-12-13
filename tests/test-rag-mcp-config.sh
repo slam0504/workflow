@@ -45,9 +45,11 @@ fi
 # shellcheck source=../lib/rag-mcp-config.sh
 source "$MCP_SH"
 
-# Helper using python3 -B -I to write exact bytes or inspect files without heredocs
+PY_BIN=$(wf_test_python)
+
+# Helper using PY_BIN -B -I to write exact bytes or inspect files without heredocs
 _py_eval() {
-  python3 -B -I -c "$1" "${@:2}"
+  "$PY_BIN" -B -I -c "$1" "${@:2}"
 }
 
 _file_cksum() {
@@ -65,13 +67,13 @@ printf '# dummy mcp\n' > "$VALID_MCP_PY"
 # =============================================================================
 json_missing="${WF_TEST_TMP}/json_cases/nested/mcp_config.json"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$json_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$json_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "J1a json missing check exit 0" 0 "$rc" "$out"
 wf_assert_eq "J1b json missing check outputs missing" "missing" "$out"
 wf_assert_eq "J1c json missing check does not create file" "0" "$([ -e "$json_missing" ] && echo 1 || echo 0)"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$json_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$json_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "J1d json missing apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "J1e json missing apply outputs created" "created" "$out"
 wf_assert_eq "J1f json missing apply creates file" "1" "$([ -f "$json_missing" ] && echo 1 || echo 0)"
@@ -83,12 +85,12 @@ wf_assert_rc "J1g created json structure valid" 0 "$rc" "$out"
 # Second check & apply -> unchanged, file bytes untouched
 before_sum=$(_file_cksum "$json_missing")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$json_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$json_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "J2a json idempotent check exit 0" 0 "$rc" "$out"
 wf_assert_eq "J2b json idempotent check outputs unchanged" "unchanged" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$json_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$json_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "J2c json idempotent apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "J2d json idempotent apply outputs unchanged" "unchanged" "$out"
 after_sum=$(_file_cksum "$json_missing")
@@ -98,11 +100,11 @@ wf_assert_eq "J2e json unchanged apply preserves exact bytes" "$before_sum" "$af
 json_empty="${WF_TEST_TMP}/json_cases/empty.json"
 printf '   \n\t\n' > "$json_empty"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$json_empty" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$json_empty" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "J3a json empty check exit 0" 0 "$rc" "$out"
 wf_assert_eq "J3b json empty check outputs missing" "missing" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$json_empty" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$json_empty" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "J3c json empty apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "J3d json empty apply outputs created" "created" "$out"
 
@@ -111,12 +113,12 @@ json_existing="${WF_TEST_TMP}/json_cases/claude.json"
 printf '{\n  "numStartups": 42,\n  "projects": {\n    "/repo/a": {\n      "mcpServers": {\n        "local-only": {"command": "node", "args": ["a.js"]}\n      }\n    }\n  },\n  "mcpServers": {\n    "other-mcp": {"command": "npx", "args": ["-y", "other"]},\n    "ai-harness-rag": {"command": "python3", "args": ["/old/rag_mcp.py", "--db", "/old/db"]}\n  }\n}\n' > "$json_existing"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$json_existing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$json_existing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "J4a json mismatch check exit 0" 0 "$rc" "$out"
 wf_assert_eq "J4b json mismatch check outputs mismatch" "mismatch" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$json_existing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$json_existing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "J4c json update apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "J4d json update apply outputs updated" "updated" "$out"
 
@@ -135,7 +137,7 @@ json_bad="${WF_TEST_TMP}/json_cases/bad.json"
 printf '{invalid json\n' > "$json_bad"
 bad_sum_before=$(_file_cksum "$json_bad")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$json_bad" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$json_bad" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "J5a invalid json apply returns exit 2" 2 "$rc" "$out"
 bad_sum_after=$(_file_cksum "$json_bad")
 wf_assert_eq "J5b invalid json file bytes untouched" "$bad_sum_before" "$bad_sum_after"
@@ -143,14 +145,14 @@ wf_assert_eq "J5b invalid json file bytes untouched" "$bad_sum_before" "$bad_sum
 json_nondict="${WF_TEST_TMP}/json_cases/nondict.json"
 printf '["not", "an", "object"]\n' > "$json_nondict"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$json_nondict" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$json_nondict" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "J5c json non-object root returns exit 2" 2 "$rc" "$out"
 
 json_bad_servers="${WF_TEST_TMP}/json_cases/bad_servers.json"
 printf '{"mcpServers": ["bad"]}\n' > "$json_bad_servers"
 bad_srv_before=$(_file_cksum "$json_bad_servers")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$json_bad_servers" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$json_bad_servers" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "J5d json non-dict mcpServers returns exit 2" 2 "$rc" "$out"
 bad_srv_after=$(_file_cksum "$json_bad_servers")
 wf_assert_eq "J5e json non-dict mcpServers bytes untouched" "$bad_srv_before" "$bad_srv_after"
@@ -162,7 +164,7 @@ mkdir -p "$(dirname "$json_real")"
 printf '{"keep": true}\n' > "$json_real"
 ln -s "$json_real" "$json_link"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$json_link" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$json_link" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "J6a json symlink apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "J6b json symlink remains a symlink" "1" "$([ -L "$json_link" ] && echo 1 || echo 0)"
 rc=0
@@ -174,13 +176,13 @@ wf_assert_rc "J6c json symlink writes to real target" 0 "$rc" "$out"
 # =============================================================================
 toml_missing="${WF_TEST_TMP}/toml_cases/nested/config.toml"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "T1a toml missing check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T1b toml missing check outputs missing" "missing" "$out"
 wf_assert_eq "T1c toml missing check does not create file" "0" "$([ -e "$toml_missing" ] && echo 1 || echo 0)"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T1d toml missing apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T1e toml missing apply outputs created" "created" "$out"
 wf_assert_contains "T1f toml created contains header" "$(cat "$toml_missing")" '^\[mcp_servers\.ai-harness-rag\]$'
@@ -188,11 +190,11 @@ wf_assert_contains "T1f toml created contains header" "$(cat "$toml_missing")" '
 # Second apply -> unchanged & exact bytes preserved
 toml_sum_before=$(_file_cksum "$toml_missing")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "T2a toml idempotent check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T2b toml idempotent check outputs unchanged" "unchanged" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_missing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T2c toml idempotent apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T2d toml idempotent apply outputs unchanged" "unchanged" "$out"
 toml_sum_after=$(_file_cksum "$toml_missing")
@@ -202,11 +204,11 @@ wf_assert_eq "T2e toml unchanged apply preserves exact bytes" "$toml_sum_before"
 toml_empty="${WF_TEST_TMP}/toml_cases/empty.toml"
 printf '  \n\t\n' > "$toml_empty"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_empty" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_empty" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "T2f toml empty check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T2g toml empty check outputs missing" "missing" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_empty" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_empty" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T2h toml empty apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T2i toml empty apply outputs created" "created" "$out"
 
@@ -215,12 +217,12 @@ toml_existing="${WF_TEST_TMP}/toml_cases/existing.toml"
 printf '# Top comment\nmodel = "gpt-5"\n\n[mcp_servers.other]\n# keep other comment\ncommand = "node"\nargs = ["other.js"]\n\n# Before rag comment\n[mcp_servers.ai-harness-rag]\ncommand = "python3"\nargs = ["/old/rag_mcp.py", "--db", "/old/db"]\n\n[mcp_servers.ai-harness-rag.env]\nFOO = "bar"\n\n[tui]\ncolor = true\n' > "$toml_existing"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_existing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_existing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "T3a toml mismatch check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T3b toml mismatch check outputs mismatch" "mismatch" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_existing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_existing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T3c toml update apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T3d toml update apply outputs updated" "updated" "$out"
 
@@ -233,7 +235,7 @@ wf_assert_not_contains "T3i toml removes old subtable" "$toml_content" '\[mcp_se
 wf_assert_contains "T3j toml writes new rag_mcp_py" "$toml_content" "$VALID_MCP_PY"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_existing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_existing" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_eq "T3k toml post-update check outputs unchanged" "unchanged" "$out"
 
 # Optional tomllib verification if available on current Python
@@ -243,7 +245,7 @@ if [ "$has_tomllib" = "1" ]; then
   out=$(_py_eval 'import tomllib, sys; d = tomllib.load(open(sys.argv[1], "rb")); assert d["mcp_servers"]["ai-harness-rag"] == {"command": "python3", "args": [sys.argv[2], "--db", sys.argv[3]]}; assert "env" not in d["mcp_servers"]["ai-harness-rag"]; print("ok")' "$toml_existing" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
   wf_assert_rc "T3l tomllib verified updated toml" 0 "$rc" "$out"
 else
-  printf '[INFO] tomllib unavailable on Python %s; skipped tomllib verification (text parser verified)\n' "$(python3 -B -I -c 'import sys; print(sys.version.split()[0])')"
+  printf '[INFO] tomllib unavailable on Python %s; skipped tomllib verification (text parser verified)\n' "$("$PY_BIN" -B -I -c 'import sys; print(sys.version.split()[0])')"
   wf_test_pass "T3l tomllib unavailable on Python 3.9 (explicitly noted)"
 fi
 
@@ -251,7 +253,7 @@ fi
 toml_crlf="${WF_TEST_TMP}/toml_cases/crlf.toml"
 _py_eval 'import sys; open(sys.argv[1], "wb").write(b"# crlf header\r\n[other]\r\nk = \"v\"\r\n")' "$toml_crlf"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_crlf" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_crlf" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T4a toml crlf apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T4b toml crlf apply outputs updated" "updated" "$out"
 rc=0
@@ -261,11 +263,11 @@ wf_assert_rc "T4c toml crlf preserves CRLF on every line" 0 "$rc" "$out"
 # Dotted server name in TOML -> quoted key [mcp_servers."my.rag"]
 toml_dotted="${WF_TEST_TMP}/toml_cases/dotted.toml"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_dotted" "my.rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_dotted" "my.rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T4d toml dotted server apply exit 0" 0 "$rc" "$out"
 wf_assert_contains "T4e toml dotted server quotes key" "$(cat "$toml_dotted")" '^\[mcp_servers\."my\.rag"\]$'
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_dotted" "my.rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_dotted" "my.rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_eq "T4f toml dotted server second check unchanged" "unchanged" "$out"
 
 # Corrupt TOML -> exit 2 and original bytes untouched
@@ -273,7 +275,7 @@ toml_bad1="${WF_TEST_TMP}/toml_cases/unclosed.toml"
 printf '[mcp_servers.broken\ncommand = "python3"\n' > "$toml_bad1"
 bad_toml_before=$(_file_cksum "$toml_bad1")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_bad1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_bad1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T5a corrupt toml unclosed header returns exit 2" 2 "$rc" "$out"
 bad_toml_after=$(_file_cksum "$toml_bad1")
 wf_assert_eq "T5b corrupt toml bytes untouched" "$bad_toml_before" "$bad_toml_after"
@@ -281,36 +283,36 @@ wf_assert_eq "T5b corrupt toml bytes untouched" "$bad_toml_before" "$bad_toml_af
 toml_bad2="${WF_TEST_TMP}/toml_cases/unquoted.toml"
 printf 'key = unquoted_bad_value\n' > "$toml_bad2"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_bad2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_bad2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "T5c corrupt toml unquoted scalar returns exit 2" 2 "$rc" "$out"
 
 toml_bad3="${WF_TEST_TMP}/toml_cases/dup_sec.toml"
 printf '[mcp_servers.ai-harness-rag]\ncommand = "python3"\n[mcp_servers.ai-harness-rag]\ncommand = "python3"\n' > "$toml_bad3"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_bad3" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_bad3" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T5d corrupt toml duplicate table returns exit 2" 2 "$rc" "$out"
 
 # Multiline string/array containing bracketed text does not confuse section boundaries
 toml_multi="${WF_TEST_TMP}/toml_cases/multiline.toml"
 printf 'note = """\n[mcp_servers.ai-harness-rag]\n"""\narr = [\n  "[not_a_section]"\n]\n' > "$toml_multi"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_multi" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_multi" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T5e toml multiline string with brackets apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T5f toml multiline string with brackets outputs updated" "updated" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_multi" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_multi" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_eq "T5g toml multiline string second check unchanged" "unchanged" "$out"
 
 # Top-level inline parent table without target server
 toml_inline1="${WF_TEST_TMP}/toml_cases/inline_add.toml"
 printf '# Top inline comment\nmcp_servers = { other = { command = "node" } } # inline end\n\n[tui]\ncolor = true\n' > "$toml_inline1"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_inline1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "T6a toml inline-parent missing target check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T6b toml inline-parent missing target check outputs mismatch" "mismatch" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_inline1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T6c toml inline-parent apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T6d toml inline-parent apply outputs updated" "updated" "$out"
 
@@ -331,11 +333,11 @@ fi
 
 inline1_sum=$(_file_cksum "$toml_inline1")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_inline1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "T6i toml inline-parent post-update check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T6j toml inline-parent post-update check outputs unchanged" "unchanged" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_inline1" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T6k toml inline-parent second apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T6l toml inline-parent second apply outputs unchanged" "unchanged" "$out"
 wf_assert_eq "T6m toml inline-parent second apply preserves exact bytes" "$inline1_sum" "$(_file_cksum "$toml_inline1")"
@@ -344,12 +346,12 @@ wf_assert_eq "T6m toml inline-parent second apply preserves exact bytes" "$inlin
 toml_inline2="${WF_TEST_TMP}/toml_cases/inline_update.toml"
 printf 'mcp_servers = { other = { command = "node" }, "ai-harness-rag" = { command = "python3", args = ["/old/rag_mcp.py", "--db", "/old.db"] } }\n' > "$toml_inline2"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_inline2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "T7a toml inline-parent mismatch check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T7b toml inline-parent mismatch check outputs mismatch" "mismatch" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_inline2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T7c toml inline-parent update apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T7d toml inline-parent update apply outputs updated" "updated" "$out"
 
@@ -370,10 +372,10 @@ fi
 
 inline2_sum=$(_file_cksum "$toml_inline2")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_inline2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_eq "T7i toml inline-parent update post-check unchanged" "unchanged" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_inline2" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_eq "T7j toml inline-parent update second apply unchanged" "unchanged" "$out"
 wf_assert_eq "T7k toml inline-parent update second apply preserves exact bytes" "$inline2_sum" "$(_file_cksum "$toml_inline2")"
 
@@ -381,11 +383,11 @@ wf_assert_eq "T7k toml inline-parent update second apply preserves exact bytes" 
 toml_inline_multi="${WF_TEST_TMP}/toml_cases/inline_multiline.toml"
 printf 'mcp_servers = { other = { command = "node", args = [\n  "other.js"\n] } }\n' > "$toml_inline_multi"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline_multi" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_inline_multi" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T8a toml multiline-array inline-parent apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T8b toml multiline-array inline-parent outputs updated" "updated" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline_multi" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_inline_multi" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_eq "T8c toml multiline-array inline-parent post-check unchanged" "unchanged" "$out"
 wf_assert_contains "T8d toml multiline-array inline-parent preserves other" "$(cat "$toml_inline_multi")" '"other\.js"'
 
@@ -393,11 +395,11 @@ wf_assert_contains "T8d toml multiline-array inline-parent preserves other" "$(c
 toml_inline_decoy="${WF_TEST_TMP}/toml_cases/inline_decoy.toml"
 printf '# mcp_servers = { fake = 1 }\nnote = """\nmcp_servers = { fake = 2 }\n"""\n[nested]\nmcp_servers = { other = { command = "node" } }\n' > "$toml_inline_decoy"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline_decoy" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_inline_decoy" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T8e toml decoy inline mcp_servers apply exit 0" 0 "$rc" "$out"
 wf_assert_contains "T8f toml decoy inline appends top-level section" "$(cat "$toml_inline_decoy")" '^\[mcp_servers\.ai-harness-rag\]$'
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_inline_decoy" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_inline_decoy" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_eq "T8g toml decoy inline post-check unchanged" "unchanged" "$out"
 
 # Pre-flight consistency: if output validation fails, check mode must exit 2 (same as apply)
@@ -433,12 +435,12 @@ toml_aot="${WF_TEST_TMP}/toml_cases/aot_subtables.toml"
 printf '[[other]]\nname = "a"\n[other.env]\nK = "one"\n\n[[other]]\nname = "b"\n[other.env]\nK = "two"\n' > "$toml_aot"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_aot" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "T9a toml array-of-tables subtable check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T9b toml array-of-tables subtable check outputs mismatch" "mismatch" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_aot" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T9c toml array-of-tables subtable apply exit 0" 0 "$rc" "$out"
 wf_assert_eq "T9d toml array-of-tables subtable apply outputs updated" "updated" "$out"
 
@@ -461,7 +463,7 @@ print("ok")' "$PY_TOOL" "$toml_aot" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
 wf_assert_rc "T9e toml array-of-tables preserves both elements and subtables" 0 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_aot" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "T9f toml array-of-tables post-apply check exit 0" 0 "$rc" "$out"
 wf_assert_eq "T9g toml array-of-tables post-apply check outputs unchanged" "unchanged" "$out"
 
@@ -470,10 +472,10 @@ toml_aot_dup="${WF_TEST_TMP}/toml_cases/aot_dup_subtable.toml"
 printf '[[other]]\nname = "a"\n[other.env]\nK = "one"\n[other.env]\nK2 = "two"\n' > "$toml_aot_dup"
 aot_dup_before=$(_file_cksum "$toml_aot_dup")
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot_dup" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_aot_dup" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "T9h toml duplicate subtable in same array element check returns exit 2" 2 "$rc" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot_dup" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_aot_dup" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T9i toml duplicate subtable in same array element apply returns exit 2" 2 "$rc" "$out"
 wf_assert_eq "T9j toml duplicate subtable in same array element bytes untouched" "$aot_dup_before" "$(_file_cksum "$toml_aot_dup")"
 
@@ -481,10 +483,10 @@ wf_assert_eq "T9j toml duplicate subtable in same array element bytes untouched"
 toml_aot_nested="${WF_TEST_TMP}/toml_cases/aot_nested.toml"
 printf '[[a]]\n[[a.b]]\n[a.b.c]\nx = 1\n[[a]]\n[[a.b]]\n[a.b.c]\nx = 2\n' > "$toml_aot_nested"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot_nested" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_aot_nested" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "T9k toml nested array-of-tables apply exit 0" 0 "$rc" "$out"
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$toml_aot_nested" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$toml_aot_nested" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_eq "T9l toml nested array-of-tables post-apply check unchanged" "unchanged" "$out"
 
 # B2 regression: invalid date/time values rejected even when tomllib is unavailable
@@ -611,36 +613,36 @@ wf_assert_eq "T10m valid date/time post-apply check outputs unchanged" "unchange
 guard_cfg="${WF_TEST_TMP}/guard/cfg.json"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" "${TEST_ROOT}/setup/rag-lib/rag_draft.py" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" "${TEST_ROOT}/setup/rag-lib/rag_draft.py" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_rc "S1a reject rag_draft.py (exit 3)" 3 "$rc" "$out"
 wf_assert_eq "S1b reject rag_draft.py does not create file" "0" "$([ -e "$guard_cfg" ] && echo 1 || echo 0)"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" "${TEST_ROOT}/setup/rag-lib/rag_mcp.py/" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" "${TEST_ROOT}/setup/rag-lib/rag_mcp.py/" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "S1c reject trailing slash on rag_mcp.py (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" "relative/rag_mcp.py" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" "relative/rag_mcp.py" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "S1d reject relative rag_mcp_py (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" "$VALID_MCP_PY" "relative/db.sqlite" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" "$VALID_MCP_PY" "relative/db.sqlite" check 2>&1) || rc=$?
 wf_assert_rc "S1e reject relative db_path (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" "$VALID_MCP_PY" '/tmp/bad"db.sqlite' check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" "$VALID_MCP_PY" '/tmp/bad"db.sqlite' check 2>&1) || rc=$?
 wf_assert_rc "S1f reject double-quote in db_path (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" '/tmp/bad\dir/rag_mcp.py' "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" '/tmp/bad\dir/rag_mcp.py' "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "S1g reject backslash in rag_mcp_py (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" "$VALID_MCP_PY" "/tmp/bad"$'\t'"db.sqlite" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$guard_cfg" "ai-harness-rag" "$VALID_MCP_PY" "/tmp/bad"$'\t'"db.sqlite" check 2>&1) || rc=$?
 wf_assert_rc "S1h reject control char in db_path (exit 3)" 3 "$rc" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" json "$guard_cfg" "bad/server" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$guard_cfg" "bad/server" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_rc "S1i reject invalid server_name (exit 3)" 3 "$rc" "$out"
 
 # =============================================================================
@@ -784,7 +786,7 @@ printf 'a.b = 1\n[a]\nc = 2\n' > "$DOTTED_DUP_TOML"
 DOTTED_DUP_HASH_BEFORE=$(cksum "$DOTTED_DUP_TOML")
 
 rc=0
-out=$(python3 -B -I -c '
+out=$("$PY_BIN" -B -I -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 import rag_mcp_config
@@ -795,7 +797,7 @@ sys.exit(rag_mcp_config.main(["rag_mcp_config.py", "toml", sys.argv[2], "ai-harn
 wf_assert_eq "T11a dotted-key duplicate table check (no tomllib) exits 2" "2" "$rc"
 
 rc=0
-out=$(python3 -B -I -c '
+out=$("$PY_BIN" -B -I -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 import rag_mcp_config
@@ -809,7 +811,7 @@ wf_assert_eq "T11c dotted-key duplicate table bytes untouched" "$DOTTED_DUP_HASH
 
 # --- T12: Legal TOML string containing U+2028 preserves line indices (R3-B2) ---
 U2028_TOML="${TEST_HOME}/u2028.toml"
-python3 -B -I -c '
+"$PY_BIN" -B -I -c '
 import sys
 content = "banner = \"a\u2028b\"\n[mcp_servers.ai-harness-rag]\ncommand = \"old\"\nargs = []\n[other]\nkeep = true\n"
 with open(sys.argv[1], "w", encoding="utf-8") as f:
@@ -817,22 +819,105 @@ with open(sys.argv[1], "w", encoding="utf-8") as f:
 ' "$U2028_TOML"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$U2028_TOML" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$U2028_TOML" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_eq "T12a U+2028 toml check exits 0" "0" "$rc"
 wf_assert_eq "T12b U+2028 toml check outputs mismatch" "mismatch" "$out"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$U2028_TOML" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$U2028_TOML" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
 wf_assert_eq "T12c U+2028 toml apply exits 0" "0" "$rc"
 wf_assert_eq "T12d U+2028 toml apply outputs updated" "updated" "$out"
 wf_assert_contains "T12e U+2028 toml preserves [other]" "$(cat "$U2028_TOML")" "keep = true"
 wf_assert_contains "T12f U+2028 toml writes new rag_mcp_py" "$(cat "$U2028_TOML")" "$VALID_MCP_PY"
 
 rc=0
-out=$(python3 -B -I "$PY_TOOL" toml "$U2028_TOML" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+out=$("$PY_BIN" -B -I "$PY_TOOL" toml "$U2028_TOML" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
 wf_assert_eq "T12g U+2028 toml post-update check outputs unchanged" "unchanged" "$out"
+
+# --- T13: --python-bin option, Windows drive path validation, and WF_TEST_FORCE_WINDOWS ---
+pybin_dir="${TEST_HOME}/pybin-cases"
+mkdir -p "$pybin_dir"
+pybin_json="${pybin_dir}/claude.json"
+custom_py_cmd="C:/Python312/python.exe"
+
+rc=0
+out=$("$PY_BIN" -B -I "$PY_TOOL" --python-bin "$custom_py_cmd" json "$pybin_json" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T13a json apply with --python-bin exits 0" 0 "$rc" "$out"
+wf_assert_eq "T13b json apply with --python-bin outputs created" "created" "$out"
+rc=0
+out=$(_py_eval 'import json, sys; d = json.load(open(sys.argv[1])); assert d["mcpServers"]["ai-harness-rag"] == {"command": sys.argv[2], "args": [sys.argv[3], "--db", sys.argv[4]]}; print("ok")' "$pybin_json" "$custom_py_cmd" "$VALID_MCP_PY" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_rc "T13c json stores custom command from --python-bin" 0 "$rc" "$out"
+
+rc=0
+out=$("$PY_BIN" -B -I "$PY_TOOL" --python-bin "$custom_py_cmd" json "$pybin_json" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T13d json check with matching --python-bin is unchanged" "unchanged" "$out"
+rc=0
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$pybin_json" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T13e json check with default python3 detects mismatch" "mismatch" "$out"
+
+pybin_toml="${pybin_dir}/config.toml"
+rc=0
+out=$("$PY_BIN" -B -I "$PY_TOOL" --python-bin "C:/Python312/python" toml "$pybin_toml" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T13f toml apply with --python-bin exits 0" 0 "$rc" "$out"
+wf_assert_contains "T13g toml writes custom command" "$(cat "$pybin_toml")" '^command = "C:/Python312/python"$'
+rc=0
+out=$("$PY_BIN" -B -I "$PY_TOOL" --python-bin "C:/Python312/python" toml "$pybin_toml" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T13h toml check with matching --python-bin is unchanged" "unchanged" "$out"
+
+pybin_inline="${pybin_dir}/inline.toml"
+printf 'mcp_servers = { other = { command = "node" } }\n' > "$pybin_inline"
+rc=0
+out=$("$PY_BIN" -B -I "$PY_TOOL" --python-bin "C:/Python312/python" toml "$pybin_inline" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" apply 2>&1) || rc=$?
+wf_assert_rc "T13i inline toml apply with --python-bin exits 0" 0 "$rc" "$out"
+wf_assert_contains "T13j inline toml writes custom command" "$(cat "$pybin_inline")" 'command = "C:/Python312/python"'
+rc=0
+out=$("$PY_BIN" -B -I "$PY_TOOL" --python-bin "C:/Python312/python" toml "$pybin_inline" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+wf_assert_eq "T13k inline toml check with matching --python-bin is unchanged" "unchanged" "$out"
+
+# Windows drive paths C:/... accepted by rag_mcp_config.py even on POSIX Python
+win_check_json="${pybin_dir}/win_paths.json"
+rc=0
+out=$("$PY_BIN" -B -I "$PY_TOOL" --python-bin "C:/Python312/python" json "$win_check_json" "ai-harness-rag" "C:/Gas/ai-harness/setup/rag-lib/rag_mcp.py" "C:/Gas/rag.sqlite" apply 2>&1) || rc=$?
+wf_assert_rc "T13l Windows drive paths accepted in rag_mcp_config.py" 0 "$rc" "$out"
+rc=0
+out=$("$PY_BIN" -B -I "$PY_TOOL" --python-bin "C:/Python312/python" json "$win_check_json" "ai-harness-rag" "C:/Gas/ai-harness/setup/rag-lib/rag_mcp.py" "C:/Gas/rag.sqlite" check 2>&1) || rc=$?
+wf_assert_eq "T13m Windows drive paths idempotent unchanged" "unchanged" "$out"
+
+# Reject unsafe --python-bin values (empty, leading -, quote, backslash, control char, $)
+for bad_pybin in "" "   " "-bad" 'C:/bad"py' "C:/bad'py" 'C:/bad\py' 'C:/bad$py' 'C:/bad`py' $'C:/bad\tpy'; do
+  rc=0
+  out=$("$PY_BIN" -B -I "$PY_TOOL" --python-bin "$bad_pybin" json "$pybin_json" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check 2>&1) || rc=$?
+  wf_assert_rc "T13n reject unsafe --python-bin (${bad_pybin}) exit 3" 3 "$rc" "$out"
+done
+
+rc=0
+out=$("$PY_BIN" -B -I "$PY_TOOL" json "$pybin_json" "ai-harness-rag" "$VALID_MCP_PY" "$TEST_DB" check --python-bin 2>&1) || rc=$?
+wf_assert_rc "T13o missing --python-bin arg exits 1" 1 "$rc" "$out"
+
+# WF_TEST_FORCE_WINDOWS=1 in rag-mcp-config.sh with mock cygpath
+win_mock_bin="${pybin_dir}/mock-bin"
+win_home="${pybin_dir}/win-home"
+mkdir -p "$win_mock_bin" "$win_home"
+printf '%s\n' \
+  '#!/bin/sh' \
+  'if [ "${1:-}" = "-m" ]; then shift; fi' \
+  'case "${1:-}" in' \
+  '  */python3|*/python) printf "C:/Python312/python\n" ;;' \
+  '  *) printf "%s\n" "${1:-}" ;;' \
+  'esac' > "${win_mock_bin}/cygpath"
+chmod +x "${win_mock_bin}/cygpath"
+
+rc=0
+out=$(PATH="${win_mock_bin}:${PATH}" WF_TEST_FORCE_WINDOWS=1 wf_rag_mcp_apply "claude" "$win_home" "$TEST_ROOT" "$TEST_DB" 0 0 2>&1) || rc=$?
+wf_assert_rc "T13p WF_TEST_FORCE_WINDOWS=1 wf_rag_mcp_apply exits 0" 0 "$rc" "$out"
+rc=0
+out=$(_py_eval 'import json, sys; d = json.load(open(sys.argv[1])); assert d["mcpServers"]["ai-harness-rag"]["command"] == "C:/Python312/python"; print("ok")' "${win_home}/.claude.json" 2>&1) || rc=$?
+wf_assert_rc "T13q WF_TEST_FORCE_WINDOWS=1 writes non-python3 Windows command" 0 "$rc" "$out"
+rc=0
+out=$(PATH="${win_mock_bin}:${PATH}" WF_TEST_FORCE_WINDOWS=1 wf_rag_mcp_state "claude" "$win_home" "$TEST_ROOT" "$TEST_DB" 2>&1) || rc=$?
+wf_assert_eq "T13r WF_TEST_FORCE_WINDOWS=1 wf_rag_mcp_state returns unchanged" "unchanged" "$out"
 
 REAL_HOME_AFTER=$(_real_home_snapshot "$REAL_HOME_ORIG")
 wf_assert_eq "B8b real HOME completely untouched" "$REAL_HOME_BEFORE" "$REAL_HOME_AFTER"
 
-wf_test_summary 186
+wf_test_summary 212

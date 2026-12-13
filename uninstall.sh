@@ -28,6 +28,12 @@ source "$COMMON_LIB"
 source "$INSTALLER_LIB"
 # shellcheck source=lib/i18n.sh
 source "$I18N_LIB"
+if [ -n "${WORKFLOW_HOME:-}" ]; then
+  WORKFLOW_HOME=$(_wf_norm_win_drive_path "$WORKFLOW_HOME")
+fi
+if [ -n "${WORKFLOW_CONFIG:-}" ]; then
+  WORKFLOW_CONFIG=$(_wf_norm_win_drive_path "$WORKFLOW_CONFIG")
+fi
 
 usage() {
   wf_msgln uninstall.usage.header "$0"
@@ -122,6 +128,7 @@ _path_has_symlink_component() {
     return 0
   fi
 
+  raw_dir=$(_wf_norm_win_drive_path "$raw_dir")
   raw_dir=$(_wf_strip_trailing_slash "$raw_dir")
 
   case "/${raw_dir}/" in
@@ -180,12 +187,12 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --home)
       [ "$#" -ge 2 ] || { printf 'Error: --home requires a value\n' >&2; exit 1; }
-      opt_home="$2"
+      opt_home=$(_wf_norm_win_drive_path "$2")
       shift 2
       ;;
     --config)
       [ "$#" -ge 2 ] || { printf 'Error: --config requires a value\n' >&2; exit 1; }
-      opt_config="$2"
+      opt_config=$(_wf_norm_win_drive_path "$2")
       shift 2
       ;;
     --yes)
