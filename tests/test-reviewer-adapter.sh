@@ -54,7 +54,7 @@ mkdir -p "$MOCK_BIN" "$CLEAN_BIN" "$WORK_DIR" "$OUT_DIR"
 git -C "$WORK_DIR" init -q
 printf '# Handoff p1\n目前狀態：完成實作\n' > "$HANDOFF_FILE"
 
-for tool in bash dirname basename readlink tr grep sed awk cat mkdir mktemp mv rm git env printf tail wc; do
+for tool in bash dirname basename readlink tr grep sed awk cat mkdir mktemp mv rm git env printf tail wc uname; do
   wf_test_link_tool "$tool" "$CLEAN_BIN"
 done
 
@@ -150,7 +150,24 @@ write_default_cfg() {
 assert_no_continuation_flags() {
   local label="$1"
   local text="$2"
-  wf_assert_not_contains "${label} (no continuation flags)" "$text" '(^|=| )(-r|--resume|--resume-session|-c|--continue|--config|--session|--session-id|--fork-session|--from-pr|--teleport|--cloud|--remote|--remote-control|resume|fork|attach|respawn)( |=|$)'
+  local filtered
+  filtered=$(printf '%s\n' "$text" | awk '
+    { lines[NR] = $0 }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (lines[i] == "ARG=--config" && i + 1 <= NR && lines[i + 1] == "ARG=windows.sandbox=\"unelevated\"") {
+          i += 1
+          continue
+        }
+        if (lines[i] == "ARG=--config" && i + 3 <= NR && lines[i + 1] == "OPT=--config" && lines[i + 2] == "ARG=windows.sandbox=\"unelevated\"" && lines[i + 3] == "OPT=windows.sandbox=\"unelevated\"") {
+          i += 3
+          continue
+        }
+        print lines[i]
+      }
+    }
+  ')
+  wf_assert_not_contains "${label} (no continuation flags)" "$filtered" '(^|=| )(-r|--resume|--resume-session|-c|--continue|--config|--session|--session-id|--fork-session|--from-pr|--teleport|--cloud|--remote|--remote-control|resume|fork|attach|respawn)( |=|$)'
 }
 
 assert_prompt_neutral() {

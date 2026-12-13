@@ -43,7 +43,7 @@ git -C "$GIT_WORK" init -q
 printf 'Review the target workspace strictly read-only.\n' > "$PROMPT_FILE"
 
 # Build deterministic clean PATH without claude/codex
-for tool in bash dirname basename readlink tr grep sed cat mkdir mktemp mv rm git env; do
+for tool in bash dirname basename readlink tr grep sed cat mkdir mktemp mv rm git env uname; do
   wf_test_link_tool "$tool" "$CLEAN_BIN"
 done
 
@@ -145,7 +145,24 @@ write_default_cfg() {
 assert_no_continuation_flags() {
   local label="$1"
   local text="$2"
-  wf_assert_not_contains "${label} (no continuation flags)" "$text" '(^|=| )(-r|--resume|--resume-session|-c|--continue|--config|--session|--session-id|--fork-session|--from-pr|--teleport|--cloud|--remote|--remote-control|resume|fork|attach|respawn)( |=|$)'
+  local filtered
+  filtered=$(printf '%s\n' "$text" | awk '
+    { lines[NR] = $0 }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (lines[i] == "ARG=--config" && i + 1 <= NR && lines[i + 1] == "ARG=windows.sandbox=\"unelevated\"") {
+          i += 1
+          continue
+        }
+        if (lines[i] == "ARG=--config" && i + 3 <= NR && lines[i + 1] == "OPT=--config" && lines[i + 2] == "ARG=windows.sandbox=\"unelevated\"" && lines[i + 3] == "OPT=windows.sandbox=\"unelevated\"") {
+          i += 3
+          continue
+        }
+        print lines[i]
+      }
+    }
+  ')
+  wf_assert_not_contains "${label} (no continuation flags)" "$filtered" '(^|=| )(-r|--resume|--resume-session|-c|--continue|--config|--session|--session-id|--fork-session|--from-pr|--teleport|--cloud|--remote|--remote-control|resume|fork|attach|respawn)( |=|$)'
 }
 
 # ============================================================
@@ -906,4 +923,80 @@ wf_assert_not_contains "T10.24 codex --help prompt does not pass -- in argv" "$c
 wf_assert_not_contains "T10.25 codex --help prompt has no --help in argv" "$codex_args" '^OPT=--help$'
 wf_assert_contains "T10.26 codex --help prompt passes --help via stdin" "$codex_args" '^DATA=--help$'
 
-wf_test_summary 218
+# ============================================================
+# Section 11: Windows Codex sandbox --config allowlist (M8.5)
+# ============================================================
+is_win_host=0
+case "$(uname -s 2>/dev/null || true)" in
+  MINGW*|MSYS*|CYGWIN*) is_win_host=1 ;;
+esac
+
+rc=0
+out=$(PATH="$CLEAN_BIN" WF_TEST_FORCE_WINDOWS=0 GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" \
+  "$DISPATCH" --role auditor --agent codex --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t11-posix.md" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T11.1 codex dry-run exits 0" 0 "$rc" "$out"
+if [ "$is_win_host" -eq 0 ]; then
+  wf_assert_not_contains "T11.2 non-Windows codex dry-run omits --config" "$out" '[[:space:]]--config([[:space:]]|$)'
+else
+  wf_assert_contains "T11.2 Windows codex dry-run includes --config windows.sandbox=unelevated" "$out" '[[:space:]]--config[[:space:]]+.*windows\.sandbox=.*unelevated'
+fi
+
+rc=0
+out=$(PATH="$CLEAN_BIN" WF_TEST_FORCE_WINDOWS=1 GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" \
+  "$DISPATCH" --role auditor --agent codex --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t11-win-dry.md" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T11.3 WF_TEST_FORCE_WINDOWS=1 codex dry-run exits 0" 0 "$rc" "$out"
+wf_assert_contains "T11.4 WF_TEST_FORCE_WINDOWS=1 codex dry-run includes --config" "$out" '[[:space:]]--config[[:space:]]'
+wf_assert_contains "T11.5 WF_TEST_FORCE_WINDOWS=1 codex dry-run includes windows.sandbox=unelevated" "$out" '[[:space:]]--config[[:space:]]+.*windows\.sandbox=.*unelevated'
+
+rm -f "$CODEX_LOG" "${OUT_DIR}/t11-win-exec.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CODEX_LOG="$CODEX_LOG" WF_TEST_FORCE_WINDOWS=1 GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" \
+  "$DISPATCH" --role auditor --agent codex --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t11-win-exec.md" 2>&1) || rc=$?
+wf_assert_rc "T11.6 WF_TEST_FORCE_WINDOWS=1 codex execution exits 0" 0 "$rc" "$out"
+codex_args=$(cat "$CODEX_LOG")
+wf_assert_contains "T11.7 WF_TEST_FORCE_WINDOWS=1 codex argv passes --config" "$codex_args" '^ARG=--config$'
+wf_assert_contains "T11.8 WF_TEST_FORCE_WINDOWS=1 codex argv passes windows.sandbox=\"unelevated\"" "$codex_args" '^ARG=windows\.sandbox="unelevated"$'
+
+# Guardrail still rejects non-allowlisted --config values, --config=..., -c ..., missing arg, and missing -s read-only
+make_tampered_adapter "bad_config_win_off" "yes" 'printf "%s\n" "codex" "exec" "-s" "read-only" "--config" "windows.sandbox=\"off\""' "codex"
+make_tampered_adapter "bad_config_approval" "yes" 'printf "%s\n" "codex" "exec" "-s" "read-only" "--config" "approval_policy=\"never\""' "codex"
+make_tampered_adapter "bad_config_win_eq" "yes" 'printf "%s\n" "codex" "exec" "-s" "read-only" "--config=windows.sandbox=\"unelevated\""' "codex"
+make_tampered_adapter "bad_codex_shortc_win" "yes" 'printf "%s\n" "codex" "exec" "-s" "read-only" "-c" "windows.sandbox=\"unelevated\""' "codex"
+make_tampered_adapter "bad_config_missing_val" "yes" 'printf "%s\n" "codex" "exec" "-s" "read-only" "--config"' "codex"
+make_tampered_adapter "bad_config_win_noro" "yes" 'printf "%s\n" "codex" "exec" "--config" "windows.sandbox=\"unelevated\""' "codex"
+
+for bad_win_id in \
+  bad_config_win_off bad_config_approval bad_config_win_eq \
+  bad_codex_shortc_win bad_config_missing_val bad_config_win_noro; do
+  rc=0
+  out=$(WORKFLOW_AGENTS_DIR="$BAD_AGENTS_DIR" PATH="$MOCK_PATH" \
+    "$DISPATCH" --role auditor --agent "$bad_win_id" --workdir "$GIT_WORK" \
+    --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t11-${bad_win_id}.md" 2>&1) || rc=$?
+  wf_assert_rc "T11.9 guardrail rejects ${bad_win_id} with exit 4" 4 "$rc" "$out"
+done
+
+win_allowed_log=$(printf '%s\n' 'ARG=exec' 'ARG=-s' 'ARG=read-only' 'ARG=--config' 'ARG=windows.sandbox="unelevated"')
+assert_no_continuation_flags "T11.10 assert_no_continuation_flags allows Windows sandbox pair" "$win_allowed_log"
+assert_no_continuation_flags "T11.10b assert_no_continuation_flags allows WF_TEST_FORCE_WINDOWS=1 mock codex log" "$codex_args"
+
+rc=0
+neg_out=$(
+  win_bad_log=$(printf '%s\n' 'ARG=exec' 'ARG=-s' 'ARG=read-only' 'ARG=--config' 'ARG=approval_policy="never"')
+  assert_no_continuation_flags "neg-approval" "$win_bad_log" 2>&1
+  wf_test_summary >/dev/null
+) || rc=$?
+wf_assert_rc_nonzero "T11.11 assert_no_continuation_flags rejects ARG=--config + ARG=approval_policy=\"never\"" "$rc" "$neg_out"
+wf_assert_contains "T11.12 assert_no_continuation_flags reports failure on non-allowlisted --config" "$neg_out" '^\[FAIL\] neg-approval'
+
+rc=0
+neg_eof_out=$(
+  win_eof_log=$(printf '%s\n' 'ARG=exec' 'ARG=-s' 'ARG=read-only' 'ARG=--config')
+  assert_no_continuation_flags "neg-eof" "$win_eof_log" 2>&1
+  wf_test_summary >/dev/null
+) || rc=$?
+wf_assert_rc_nonzero "T11.13 assert_no_continuation_flags rejects trailing ARG=--config at EOF" "$rc" "$neg_eof_out"
+
+wf_test_summary 237

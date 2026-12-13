@@ -127,7 +127,16 @@ wf_validate_readonly_cmd() {
         printf 'Error: guardrail violation: option terminator "--" is reserved for dispatcher and forbidden in readonly command\n' >&2
         return 4
         ;;
-      -r|-r=*|-r?*|--resume|--resume=*|--resume-session|--resume-session=*|-c|-c=*|-c?*|--continue|--continue=*|--config|--config=*|--session|--session=*|--session-id|--session-id=*|--fork-session|--fork-session=*|--from-pr|--from-pr=*|--teleport|--teleport=*|--cloud|--cloud=*|--remote|--remote=*|--remote-control|--remote-control=*)
+      -r|-r=*|-r?*|--resume|--resume=*|--resume-session|--resume-session=*|-c|-c=*|-c?*|--continue|--continue=*|--config=*|--session|--session=*|--session-id|--session-id=*|--fork-session|--fork-session=*|--from-pr|--from-pr=*|--teleport|--teleport=*|--cloud|--cloud=*|--remote|--remote=*|--remote-control|--remote-control=*)
+        printf 'Error: guardrail violation: forbidden continuation/session flag "%s" in readonly command\n' "$arg" >&2
+        return 4
+        ;;
+      --config)
+        if [ "$#" -ge 2 ] && [ "$next_arg" = 'windows.sandbox="unelevated"' ]; then
+          prev_arg="$next_arg"
+          shift 2
+          continue
+        fi
         printf 'Error: guardrail violation: forbidden continuation/session flag "%s" in readonly command\n' "$arg" >&2
         return 4
         ;;
