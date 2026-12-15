@@ -130,7 +130,7 @@ wf_locale_lookup_en() {
     planner.usage.opt_output) printf '%s' '  --output <milestones.md>            Output milestones file (required)' ;;
     planner.usage.opt_context) printf '%s' '  --context <context-map.md>          Optional codebase context map file' ;;
     planner.usage.opt_research) printf '%s' '  --research <research-synthesis.md> Optional pre-planning research synthesis file' ;;
-    planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             Max inline prompt budget in bytes (default: 8192, 0 disables)' ;;
+    planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             Max inline prompt budget in bytes (default: 16384, 0 disables)' ;;
     planner.usage.opt_model) printf '%s' '  --model <model>                     Explicit model override' ;;
     planner.usage.opt_agent) printf '%s' '  --agent <id>                        Override configured planner agent ID' ;;
     planner.usage.opt_tier) printf '%s' '  --tier <tier>                       Relative reasoning tier' ;;
@@ -139,6 +139,8 @@ wf_locale_lookup_en() {
     planner.usage.opt_rag_harness_root) printf '%s' '  --rag-harness-root <dir>            Override ai-harness root directory' ;;
     planner.usage.opt_dry_run) printf '%s' '  --dry-run                           Preview dispatch without invoking planner' ;;
     planner.usage.opt_help) printf '%s' '  -h, --help                          Show this help message' ;;
+    planner.usage.exit_codes_title) printf '%s' 'Exit codes:' ;;
+    planner.usage.exit_6) printf '%s' '  6                                   Planner returned Need-Clarification (skipped milestones check)' ;;
 
     auditor.usage.header) printf '%s' 'Usage: invoke-auditor.sh [OPTIONS]' ;;
     auditor.usage.desc) printf '%s' 'Invoke the independent read-only auditor for teamwork-workflow.' ;;
