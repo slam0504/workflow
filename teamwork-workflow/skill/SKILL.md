@@ -36,7 +36,7 @@ description: >-
 | **Utility**（可選） | 宿主 subagent | `lite` | 機械搬運／摘要 |
 | **Auditor** | 依 `roles.conf`（`role.auditor`）解析 | 獨立唯讀程序或 `host-subtask` | Milestone Audit 與 Final Success Audit |
 
-詳細 Prompt 模板、讀檔／精簡回報與舉證／對抗查證規範見 [references/roles.md](./references/roles.md)；記憶層與知識庫單點約束快取規範見 [references/memory-rag.md](./references/memory-rag.md)。
+詳細 Prompt 模板、讀檔／精簡回報與舉證／對抗查證規範見 [references/roles.md](./references/roles.md)；記憶層與知識庫單點約束快取規範見 [references/memory-rag.md](./references/memory-rag.md)；主動領域盲點檢查與分級觸發契約見 [references/proactive-review.md](./references/proactive-review.md)。
 
 ---
 
@@ -47,6 +47,7 @@ description: >-
    bash ./scripts/init-run.sh <run-dir> <topic-slug> <target-repo-dir>
    ```
 2. **結構化訪談**：向使用者提問釐清目標、非目標、邊界限制、**可執行的驗收標準**（聚焦 *What* 而非 *How*）與驗證指令。
+2b. **領域盲點閘門（Domain Blind-Spot Gate）**：依 [references/proactive-review.md](./references/proactive-review.md) 於 `request.md` 宣告 `任務類型` 與 `任務級別`；若級別為 `中等`／`複雜` 或類型含 `評估`／`架構`／`採購`（**簡單任務免問**），先反問 **3–5 條**領域隱性前提（每條附「納入／列為非目標／略過」），將決策結果寫入 `## 領域隱性前提與盲點確認`。
 3. **寫入 `request.md`**：依 [references/artifacts.md](./references/artifacts.md) 格式產出，執行 `bash ./scripts/check-artifacts.sh request <run-dir>/request.md`，並請使用者確認。
 4. **盤點現況與單點約束快取（既有專案）**：以 `fast` 等級執行唯讀 `Explorer` 產出 `<run-dir>/context-map.md`；若啟用知識庫或本機記憶，依 [references/memory-rag.md](./references/memory-rag.md) 透過 `bash ./scripts/scaffold-artifact.sh --type constraints --topic <slug> --output <run-dir>/constraints.md` 建立單點約束快取（全新專案無既定約束可略過）。
 4b. **前置平行探勘（Swarm Research，可選）**：需求涉多子系統比較、技術選型或大規模唯讀查證時，先以純文字／JSON 任務清單發散探勘：
@@ -65,6 +66,7 @@ description: >-
      --output <run-dir>/milestones.md
    ```
    - 若 `invoke-planner.sh` 回傳 **exit 5**（`host-subtask` 隔離模式），由 Host 依印出的提示檔開**全新獨立唯讀子任務**（禁止沿用現有對話或續接參數）寫出 `<run-dir>/milestones.md`，再補跑 `bash ./scripts/check-artifacts.sh milestones <run-dir>/milestones.md`。
+   - 若回傳 **exit 6**（`Need-Clarification: yes` 需求缺漏退回），依缺漏項與建議問題補問使用者、更新 `request.md` 後重跑一次（上限 **1 輪**，跳過該次 `check-artifacts.sh milestones`）。
    - 其他非 0 失敗（未設定 `roles.conf`、缺 CLI 或護欄違反）時**停止並回報錯誤**，不得自行替代或繞過規劃。
    - 若需半號插隊（如 `M2.5`），必先補齊子任務條目並通過 `check-artifacts.sh milestones`。
 6. **規劃預審與確認（含「不審直接交」例外）**：
@@ -117,7 +119,8 @@ description: >-
    - 僅修正輪次（`R >= 2`）且已有前輪審計報告時，才帶入 `--prev-audit <run-dir>/audit-m<N>-r<R-1>.md`（首輪 `R = 1` 不得傳入不存在的 `r0`）。
    - 若回傳 **exit 5**（`host-subtask` 隔離模式），由 Host 依印出的提示檔開**全新獨立唯讀子任務**寫出審計報告後，補跑 `bash ./scripts/check-artifacts.sh audit <run-dir>/audit-m<N>-r<R>.md`。
 6. **依雙層阻塞與審計結論決策**（細節見 [references/audit-checklist.md](./references/audit-checklist.md)）：
-   - 第一層硬阻塞（測試／AC 失敗、假測試、越界修改、stub、安全／權限／資料損毀）必判 `需修正`；第二層發現僅同時滿足重大三條件才列 `[阻塞]`。
+   - 第一層硬阻塞（測試／AC 失敗、假測試、越界修改、stub、安全／權限／資料損毀）必判 `需修正`；第二層發現僅同時滿足重大三條件列 `[阻塞]`。
+   - **領域盲點攔截**（詳見 [references/proactive-review.md](./references/proactive-review.md)）：已標 `[非目標]`／`[略過]`／`豁免：` 者不得列 `[阻塞]`；未決策且符重大三條件之高風險盲點可列 `[阻塞]`（附證據），其餘標 `[領域提醒]` 上報使用者。
    - `審計結論：通過` → 更新 `progress.md`（含最新 `Updated-At`），進入下一里程碑。
    - `審計結論：需修正` → 先對抗查證（預設批評可能是錯的、不表決），確認後以乾淨上下文派新 Builder 修正；連續 **2 輪**未過升級模型等級（`fast -> default -> high`）；連續 **3 輪**仍未過且**已無第一層硬阻塞**時，由使用者決定是否加上 `--confirm-round --confirm-scope <diff-range-or-file>`（明確綁定受審範圍）進入單次確認輪 `3C`（僅審修正 diff）。
    - 其他非 0 結束（且非 exit 5 已完成子任務補驗）或無合法結論行 → 停止並上報，禁止自行判定通過。
