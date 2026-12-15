@@ -40,7 +40,7 @@ TIER=""
 CONFIG=""
 RAG_DB=""
 RAG_HARNESS_ROOT=""
-INLINE_BUDGET="8192"
+INLINE_BUDGET="16384"
 DRY_RUN=0
 
 usage() {
@@ -63,6 +63,9 @@ usage() {
   wf_msgln planner.usage.opt_rag_harness_root
   wf_msgln planner.usage.opt_dry_run
   wf_msgln planner.usage.opt_help
+  printf '\n'
+  wf_msgln planner.usage.exit_codes_title
+  wf_msgln planner.usage.exit_6
 }
 
 require_opt_val() {
@@ -418,7 +421,9 @@ write_planner_prompt() {
       "- 只讀不寫，不得修改任何檔案或執行具副作用的指令。" \
       "- 驗收方式必須是自動化測試或檢查腳本，禁止人工目視確認。" \
       "- **高風險獨立切片**：涉及金流、權限控管、批次刪除／不可逆資料異動等高風險操作，必須獨立切分為專屬里程碑，不得夾帶於一般功能里程碑中。" \
-      '- **半號插隊必補子任務**：任何半號插隊里程碑（如 `M2.5`）必先補齊子任務條目、檔案邊界與自動化驗收指令，不得未補齊即標記為進行中。'
+      '- **半號插隊必補子任務**：任何半號插隊里程碑（如 `M2.5`）必先補齊子任務條目、檔案邊界與自動化驗收指令，不得未補齊即標記為進行中。' \
+      "- **唯讀讀檔節制**：唯讀查閱目標目錄程式碼時，超過 300 行的檔案必須先 Grep 定位再局部讀取，單次讀取 ≤ 150 行，避免整檔傾倒消耗上下文。" \
+      "- **需求常識缺漏回報（Need-Clarification，上限 1 輪）**：若規劃前或規劃中發現 request.md 缺少關鍵領域落地前提，請勿強拆里程碑，改輸出退回補問格式（與上述四標題里程碑規劃書擇一輸出）：首個非空行必須嚴格為 \`Need-Clarification: yes\`，後接 \`## 缺漏項\` 與 \`## 建議問題\`（依實際缺漏列 1–5 條，每條附「納入／列為非目標／略過」快速決策選項）；退回補問上限 1 輪。"
 
     append_inline_if_fits "REQUEST" "$req_p" "$req_lines"
     if [ -n "$CONTEXT" ]; then
@@ -441,11 +446,46 @@ if ! write_planner_prompt "$PROMPT_FILE"; then
   exit 1
 fi
 
+first_nonempty_line() {
+  LC_ALL=C awk '
+    {
+      sub(/\r$/, "")
+      if ($0 ~ /[^[:space:]]/) {
+        sub(/^[[:space:]]+/, "")
+        sub(/[[:space:]]+$/, "")
+        print $0
+        exit 0
+      }
+    }
+  ' "$1"
+}
+
+has_heading() {
+  local heading="$1"
+  local file="$2"
+  LC_ALL=C awk -v h="$heading" '
+    {
+      sub(/\r$/, "")
+      sub(/[[:space:]]+$/, "")
+      if ($0 == h) { found = 1; exit 0 }
+    }
+    END { exit (found ? 0 : 1) }
+  ' "$file"
+}
+
 rc=0
 "$DISPATCH" "${DISPATCH_ARGS[@]}" --prompt-file "$PROMPT_FILE" || rc=$?
 
 if [ "$rc" -eq 0 ]; then
   rm -f "$PROMPT_FILE"
+  if [ -f "$OUTPUT" ] && [ "$(first_nonempty_line "$OUTPUT")" = "Need-Clarification: yes" ]; then
+    if ! has_heading "## 缺漏項" "$OUTPUT" || ! has_heading "## 建議問題" "$OUTPUT"; then
+      printf 'Error: Need-Clarification output missing required headings (## 缺漏項 / ## 建議問題): %s\n' "$OUTPUT" >&2
+      exit 1
+    fi
+    printf 'Planner requested clarification (Need-Clarification: yes): %s\n' "$OUTPUT"
+    exit 6
+  fi
   bash "$CHECK_ARTIFACTS" milestones "$OUTPUT"
   printf 'Milestones plan generated and verified: %s\n' "$OUTPUT"
   exit 0
