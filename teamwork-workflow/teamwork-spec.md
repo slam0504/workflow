@@ -43,19 +43,27 @@
    - **`host-subtask`（`readonly_cli=unverified`）**：當目標 Agent 尚無已驗證的無頭唯讀 CLI 時，`wf-dispatch.sh` 不得降級放行非唯讀命令，而是保留提示檔路徑並回傳 **exit 5**；Host 必須開啟**全新獨立唯讀子任務**執行審計或規劃並寫出目標檔，完成後再補跑 `check-artifacts.sh milestones|audit` 檢核。
 3. **禁止未經授權略過**：若未設置 `roles.conf`（exit 2）、CLI 不存在（exit 3）或護欄失敗（exit 4），一律停止並上報，嚴禁私自降級為同對話自審。
 
+### 主動提醒與領域盲點檢查（四段協同契約）
+
+完整契約與格式規範以 [skill/references/proactive-review.md](./skill/references/proactive-review.md) 為唯一權威來源，由以下四機制協同：
+1. **任務分級觸發**：於 `request.md` 的 `## 執行環境與流程備註` 宣告 `任務類型` 與 `任務級別`；**簡單任務免問**，僅 `中等`／`複雜`、類型含 `評估`／`架構`／`採購` 或已含 `## 領域隱性前提與盲點確認` 者觸發嚴格驗證。
+2. **Sentinel 領域盲點閘門**：鎖定 `request.md` 前反問 **3–5 條**高風險隱性前提（附「納入／列為非目標／略過」），將決策寫入 `## 領域隱性前提與盲點確認`（`[納入]`／`[非目標]`／`[略過]` 或 `豁免：<理由>`）。
+3. **Planner 缺漏退回與讀檔節制**：Planner 遇關鍵領域前提缺漏時輸出 `Need-Clarification: yes`（後接 `## 缺漏項`、`## 建議問題`），`invoke-planner.sh` 以專屬 **exit 6** 回傳並跳過該次 `milestones` 檢核，由 Sentinel 補問後重跑（上限 **1 輪**）；讀檔遵守 >300 行先 Grep 再局部讀 ≤ 150 行（`--inline-budget` 預設 `16384`）。
+4. **Auditor 領域盲點攔截**：尊重已標 `[非目標]`／`[略過]`／`豁免：` 項目（不得列 `[阻塞]`）；未決策且符重大三條件者可列 `[阻塞]`（附證據），其餘標 `[領域提醒]` 上報使用者。
+
 ---
 
 ## 2. 兩大階段工作流與有條件護欄
 
 ### Phase 1：Prompt Crafting & Planning（訪談與規劃）
 1. **初始化 Run 目錄**：執行 `init-run.sh <run-dir> <topic>` 建立交接目錄（放在目標專案外或暫存目錄，避免污染工作樹）。
-2. **需求訪談（Sentinel）**：向使用者提問釐清目標、非目標、邊界條件與**可執行的驗收標準**（聚焦 *What* 而非 *How*）。
+2. **需求訪談與領域盲點閘門（Sentinel）**：釐清目標、非目標、邊界條件與可執行驗收標準（*What* 而非 *How*）；對中等／複雜或評估／架構／採購任務依 `proactive-review.md` 反問 3–5 條領域隱性前提並定案決策標記（簡單任務免問）。
 3. **產出 `request.md`** 並取得使用者確認。
 4. **盤點現況（Explorer, `fast`）**：既有專案產出 `context-map.md`；全新專案可略過。
 4b. **前置平行探勘（Swarm Research，可選；發散調研 → 收斂規劃）**：
    - 當任務需跨多模組同時查證客觀現況與比較可行技術選項時，透過 `invoke-swarm.sh` 讀取純文字（1–3 欄）或 JSON（陣列或 `{"tasks":[...]}`）任務清單，在受控並行上限（`--max-parallel`，預設 `3`）與嚴格唯讀模式下派發子任務（預設 `--tier fast`，支援 `--tier lite` 覆寫），產出獨立 `task-<id>.md` 並彙整為 `research-synthesis.md`（經 `check-artifacts.sh research-synthesis` 驗證）。
    - **絕對唯讀與防自我審查邊界**：入口層與 `lib/wf-dispatch.sh` 統一封鎖可寫／續接旗標（exit 4）；遇 `readonly_cli=unverified`（exit 5）時保留各子任務獨立唯一 prompt 並由 Host 開全新唯讀子任務產出子報告，再以 `--synthesize-only` 彙整。產出僅提供客觀事實與方案選項，最終架構決策與里程碑切分仍須交由獨立 Planner 透過 `invoke-planner.sh --research <research-synthesis.md>` 裁定。
-5. **技術規劃（Planner）**：執行 `invoke-planner.sh`（依 `roles.conf` 解析 `role.planner`；若有前置調研彙整報告則附加 `--research <run-dir>/research-synthesis.md`）產出 `milestones.md`（自動跑 `check-artifacts.sh milestones`；高風險操作獨立成里程碑；半號插隊如 `M2.5` 必先補齊子任務條目）。遇 `host-subtask`（exit 5）時，由 Host 開全新獨立唯讀子任務產出並補跑 `check-artifacts.sh milestones`。
+5. **技術規劃（Planner）**：執行 `invoke-planner.sh`（依 `roles.conf` 解析 `role.planner`；若有前置調研彙整報告則附加 `--research <run-dir>/research-synthesis.md`）產出 `milestones.md`（自動跑 `check-artifacts.sh milestones`；高風險操作獨立成里程碑；半號插隊如 `M2.5` 必先補齊子任務條目）。遇 `host-subtask`（exit 5）時，由 Host 開全新獨立唯讀子任務產出並補跑 `check-artifacts.sh milestones`；遇 `Need-Clarification`（exit 6）時，由 Sentinel 補問更新 `request.md` 後重跑（上限 1 輪）。
    - **Planner 失敗仍必停止上報**，禁止自行替代或繞過規劃。
 6. **規劃預審與核准（含「不審直接交」例外）**：
    - 依 `review-pack.md`（結尾含哨兵 `<<<審查包結束>>>`）檢視規劃風險，規劃預審僅於同時滿足「重大三條件」（常走的路或高風險／照做必壞或跳過使用者決定／錯了不報錯且後續關卡抓不到）時阻塞退回。
@@ -78,7 +86,7 @@
      - 若全程僅 **1 個非 skip 里程碑**，免跑重複的 Milestone Audit，於 `pre-audit.sh` 通過後直接執行 `invoke-auditor.sh --mode final`（附 `--slice` 與 `--review-pack`）。
      - 多里程碑時，每個非 skip 里程碑完成後執行 `invoke-auditor.sh --mode milestone`（附 `--slice`、`--review-pack`，僅修正輪次 `R >= 2` 且已有前輪報告時帶入 `--prev-audit`；遇 `host-subtask` exit 5 時由 Host 開全新獨立唯讀子任務並補跑 `check-artifacts.sh audit`），審查者強制讀檔舉證，接獲批評採對抗查證（預設批評可能是錯的、不表決）。
      - **第一層硬阻塞**（測試／驗證失敗、AC 未達、假測試／mock 承重支／刪改既有測試、越界修改、未實作 stub、安全／權限／資料損毀）一律 `審計結論：需修正`。
-     - **第二層發現**僅同時滿足重大三條件列 `[阻塞]`，其餘歸 `[建議]`。
+     - **第二層發現**僅同時滿足重大三條件列 `[阻塞]`，其餘歸 `[建議]`；領域盲點依 `proactive-review.md` 區分 `[阻塞]` 與 `[領域提醒]`（已標 `[非目標]`／`[略過]`／`豁免：` 者不得列 `[阻塞]`）。
      - 連續第 3 輪修正仍未過且**已無第一層硬阻塞**時，使用者可選進入單次確認輪 `--confirm-round`（`3C`，僅審第 3 輪修正 diff；若引入第一層硬阻塞仍必 `需修正`）。
      - `審計結論：通過` → 更新 `progress.md`，進入下一里程碑；指令非 0 或無合法結論行 → 停止並回報，不得自行判定通過。
 3. **Self-Succession（自我接班）**：

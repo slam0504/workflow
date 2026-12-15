@@ -96,6 +96,175 @@ assert_ok "init-run.sh creates run dir" bash "$SCRIPTS_DIR/init-run.sh" "$RUN_DI
 assert_ok "request.md passes check-artifacts" bash "$SCRIPTS_DIR/check-artifacts.sh" request "$RUN_DIR/request.md"
 assert_ok "progress.md created" test -s "$RUN_DIR/progress.md"
 
+# 3b. request.md domain blind-spot review & init-run.sh --with-domain-review tests
+assert_ok "init-run.sh default template includes 任務類型 TODO" grep -Fq -- "- 任務類型：TODO" "$RUN_DIR/request.md"
+assert_ok "init-run.sh default template includes 任務級別 TODO" grep -Fq -- "- 任務級別：TODO" "$RUN_DIR/request.md"
+assert_fail "init-run.sh default template omits domain review heading" grep -Fq "## 領域隱性前提與盲點確認" "$RUN_DIR/request.md"
+
+REQ_LEGACY="$TMP_DIR/req-legacy-4h.md"
+printf '%s\n' \
+  '# Request: legacy' \
+  '' \
+  '## 目標' \
+  '- Legacy goal' \
+  '' \
+  '## 非目標（Out of Scope）' \
+  '- None' \
+  '' \
+  '## 邊界條件與限制' \
+  '- None' \
+  '' \
+  '## 可驗證驗收標準' \
+  '- [ ] AC-1: ok' > "$REQ_LEGACY"
+assert_ok "legacy 4-heading request.md passes check-artifacts" bash "$SCRIPTS_DIR/check-artifacts.sh" request "$REQ_LEGACY"
+
+REQ_SIMPLE="$TMP_DIR/req-simple.md"
+printf '%s\n' \
+  '# Request: simple' \
+  '' \
+  '## 目標' \
+  '- Fix typo' \
+  '' \
+  '## 非目標（Out of Scope）' \
+  '- None' \
+  '' \
+  '## 邊界條件與限制' \
+  '- None' \
+  '' \
+  '## 可驗證驗收標準' \
+  '- [ ] AC-1: ok' \
+  '' \
+  '## 執行環境與流程備註' \
+  '- 任務類型：純程式實作' \
+  '- 任務級別：簡單' > "$REQ_SIMPLE"
+assert_ok "simple request.md without domain review section passes" bash "$SCRIPTS_DIR/check-artifacts.sh" request "$REQ_SIMPLE"
+
+REQ_MEDIUM_MISSING="$TMP_DIR/req-medium-missing.md"
+printf '%s\n' \
+  '# Request: medium-missing' \
+  '' \
+  '## 目標' \
+  '- Add feature' \
+  '' \
+  '## 非目標（Out of Scope）' \
+  '- None' \
+  '' \
+  '## 邊界條件與限制' \
+  '- None' \
+  '' \
+  '## 可驗證驗收標準' \
+  '- [ ] AC-1: ok' \
+  '' \
+  '## 執行環境與流程備註' \
+  '- 任務類型：純程式實作' \
+  '- 任務級別：中等' > "$REQ_MEDIUM_MISSING"
+assert_fail "medium request.md missing domain review section fails" bash "$SCRIPTS_DIR/check-artifacts.sh" request "$REQ_MEDIUM_MISSING"
+
+REQ_COMPLEX_UNMARKED="$TMP_DIR/req-complex-unmarked.md"
+printf '%s\n' \
+  '# Request: complex-unmarked' \
+  '' \
+  '## 目標' \
+  '- Build platform' \
+  '' \
+  '## 非目標（Out of Scope）' \
+  '- None' \
+  '' \
+  '## 邊界條件與限制' \
+  '- None' \
+  '' \
+  '## 可驗證驗收標準' \
+  '- [ ] AC-1: ok' \
+  '' \
+  '## 領域隱性前提與盲點確認' \
+  '- [納入] 電源保護：UPS 與 NUT 自動關機' \
+  '- 網路雙機備援待確認' \
+  '' \
+  '## 執行環境與流程備註' \
+  '- 任務類型：純程式實作' \
+  '- 任務級別：複雜' > "$REQ_COMPLEX_UNMARKED"
+assert_fail "complex request.md with unmarked domain item fails" bash "$SCRIPTS_DIR/check-artifacts.sh" request "$REQ_COMPLEX_UNMARKED"
+COMPLEX_UNMARKED_ERR="$(bash "$SCRIPTS_DIR/check-artifacts.sh" request "$REQ_COMPLEX_UNMARKED" 2>&1 || true)"
+assert_ok "unmarked domain item error reports line number and content" sh -c 'printf "%s\n" "$1" | grep -Fq ":17 " && printf "%s\n" "$1" | grep -Fq "網路雙機備援待確認"' _ "$COMPLEX_UNMARKED_ERR"
+
+REQ_PROCUREMENT="$TMP_DIR/req-procurement.md"
+printf '%s\n' \
+  '# Request: procurement' \
+  '' \
+  '## 目標' \
+  '- Hardware quote' \
+  '' \
+  '## 非目標（Out of Scope）' \
+  '- None' \
+  '' \
+  '## 邊界條件與限制' \
+  '- None' \
+  '' \
+  '## 可驗證驗收標準' \
+  '- [ ] AC-1: ok' \
+  '' \
+  '## 執行環境與流程備註' \
+  '- 任務類型：硬體採購' \
+  '- 任務級別：簡單' > "$REQ_PROCUREMENT"
+assert_fail "procurement type request.md without domain review section fails" bash "$SCRIPTS_DIR/check-artifacts.sh" request "$REQ_PROCUREMENT"
+
+REQ_EMPTY_DOMAIN="$TMP_DIR/req-empty-domain.md"
+printf '%s\n' \
+  '# Request: empty-domain' \
+  '' \
+  '## 目標' \
+  '- Demo' \
+  '' \
+  '## 非目標（Out of Scope）' \
+  '- None' \
+  '' \
+  '## 邊界條件與限制' \
+  '- None' \
+  '' \
+  '## 可驗證驗收標準' \
+  '- [ ] AC-1: ok' \
+  '' \
+  '## 領域隱性前提與盲點確認' \
+  '' \
+  '## 執行環境與流程備註' \
+  '- 任務類型：TODO' \
+  '- 任務級別：TODO' > "$REQ_EMPTY_DOMAIN"
+assert_fail "request.md with empty domain review section fails" bash "$SCRIPTS_DIR/check-artifacts.sh" request "$REQ_EMPTY_DOMAIN"
+
+REQ_EXEMPT_AND_CONT="$TMP_DIR/req-exempt-and-cont.md"
+printf '%s\n' \
+  '# Request: exempt-and-cont' \
+  '' \
+  '## 目標' \
+  '- Datacenter eval' \
+  '' \
+  '## 非目標（Out of Scope）' \
+  '- None' \
+  '' \
+  '## 邊界條件與限制' \
+  '- None' \
+  '' \
+  '## 可驗證驗收標準' \
+  '- [ ] AC-1: ok' \
+  '' \
+  '## 領域隱性前提與盲點確認' \
+  '- [納入] 電源保護：UPS/NUT' \
+  '  - 縮排續行不計標記檢查' \
+  '- [非目標] 異地備援：單機房範圍' \
+  '- [略過] 門禁細項：沿用既有' \
+  '- **機房既有配線**：豁免：沿用既有配線架，無須重拉。' \
+  '' \
+  '## 執行環境與流程備註' \
+  '- 任務類型：評估／採購' \
+  '- 任務級別：複雜' > "$REQ_EXEMPT_AND_CONT"
+assert_ok "request.md with decision markers, 豁免： and indented continuations passes" bash "$SCRIPTS_DIR/check-artifacts.sh" request "$REQ_EXEMPT_AND_CONT"
+
+RUN_DOMAIN_DIR="$TMP_DIR/run-domain-review"
+assert_ok "init-run.sh --with-domain-review creates run dir" bash "$SCRIPTS_DIR/init-run.sh" --with-domain-review "$RUN_DOMAIN_DIR" "domain-topic" "$REPO_DIR"
+assert_ok "init-run.sh --with-domain-review adds domain review heading" grep -Fq "## 領域隱性前提與盲點確認" "$RUN_DOMAIN_DIR/request.md"
+sed 's/任務級別：TODO/任務級別：中等/' "$RUN_DOMAIN_DIR/request.md" > "$RUN_DOMAIN_DIR/request-medium.md"
+assert_fail "init-run.sh --with-domain-review TODO skeleton fails when level is 中等" bash "$SCRIPTS_DIR/check-artifacts.sh" request "$RUN_DOMAIN_DIR/request-medium.md"
+
 # 4. milestones.md validation (valid, half-number, unreviewed override & invalid)
 cat > "$RUN_DIR/milestones.md" <<'EOF'
 # Milestones: demo-topic

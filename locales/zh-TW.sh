@@ -130,7 +130,7 @@ wf_locale_lookup_zh_TW() {
     planner.usage.opt_output) printf '%s' '  --output <milestones.md>            里程碑輸出檔案（必填）' ;;
     planner.usage.opt_context) printf '%s' '  --context <context-map.md>          可選，程式碼庫現況盤點檔案' ;;
     planner.usage.opt_research) printf '%s' '  --research <research-synthesis.md> 可選，前置平行調研彙整報告檔案' ;;
-    planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             安全內嵌檔案的位元組預算上限（預設：8192，0 表示不內嵌）' ;;
+    planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             安全內嵌檔案的位元組預算上限（預設：16384，0 表示不內嵌）' ;;
     planner.usage.opt_model) printf '%s' '  --model <model>                     明確指定模型名稱' ;;
     planner.usage.opt_agent) printf '%s' '  --agent <id>                        覆寫設定的 planner Agent ID' ;;
     planner.usage.opt_tier) printf '%s' '  --tier <tier>                       相對模型等級' ;;
@@ -139,6 +139,8 @@ wf_locale_lookup_zh_TW() {
     planner.usage.opt_rag_harness_root) printf '%s' '  --rag-harness-root <dir>            覆寫 ai-harness 根目錄路徑' ;;
     planner.usage.opt_dry_run) printf '%s' '  --dry-run                           僅預覽調度而不實際呼叫規劃者' ;;
     planner.usage.opt_help) printf '%s' '  -h, --help                          顯示此說明訊息' ;;
+    planner.usage.exit_codes_title) printf '%s' '結束碼：' ;;
+    planner.usage.exit_6) printf '%s' '  6                                   規劃者回傳 Need-Clarification（已跳過 milestones 驗證）' ;;
 
     auditor.usage.header) printf '%s' '用法：invoke-auditor.sh [選項]' ;;
     auditor.usage.desc) printf '%s' '呼叫 teamwork-workflow 的獨立唯讀審計者（auditor）。' ;;

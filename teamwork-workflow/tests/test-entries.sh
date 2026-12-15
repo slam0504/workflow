@@ -156,6 +156,15 @@ printf '%s\n' \
   '  invalid-audit)' \
   '    printf '\''%s\n'\'' "# Audit without verdict"' \
   '    ;;' \
+  '  need-clarification)' \
+  '    printf '\''%s\n'\'' "" "Need-Clarification: yes" "" "## 缺漏項" "- Missing SLA" "" "## 建議問題" "1. Include 3-year SLA?"' \
+  '    ;;' \
+  '  need-clarification-no-questions)' \
+  '    printf '\''%s\n'\'' "Need-Clarification: yes" "" "## 缺漏項" "- Missing SLA"' \
+  '    ;;' \
+  '  need-clarification-no-gaps)' \
+  '    printf '\''%s\n'\'' "Need-Clarification: yes" "" "## 建議問題" "1. Include 3-year SLA?"' \
+  '    ;;' \
   'esac' \
   > "${MOCK_BIN}/claude"
 chmod +x "${MOCK_BIN}/claude"
@@ -205,6 +214,9 @@ printf '%s\n' \
   '      ;;' \
   '    invalid-milestones)' \
   '      printf '\''%s\n'\'' "invalid milestones" > "$out_file"' \
+  '      ;;' \
+  '    valid-audit-domain-reminder)' \
+  '      printf '\''%s\n'\'' "# Audit Report" "" "1. Scope" "2. AC" "3. Issues:" "- [領域提醒] Confirm 0.85 safety buffer for UPS load." "4. Unverified: none" "" "審計結論：通過" > "$out_file"' \
   '      ;;' \
   '  esac' \
   'fi' \
@@ -957,4 +969,91 @@ out=$(PATH="$MOCK_PATH" MOCK_CODEX_PROMPT_OUT="$CODEX_PROMPT_LOG" GIT_CEILING_DI
   --output "${OUT_DIR}/t8-a-norag.md" --config "$cfg_3" 2>&1) || rc=$?
 wf_assert_not_contains "T8.29 auditor prompt without RAG flags omits RAG guidance" "$(cat "$CODEX_PROMPT_LOG")" 'Read-Only RAG Context Guidance:|tw_adapter\.py'
 
-wf_test_summary 217
+# ============================================================
+# Section 9: Proactive Domain Review contracts (M4)
+# ============================================================
+
+# Default inline-budget (Planner=16384, Auditor=8192) and manual override
+rc=0
+out=$(PATH="$CLEAN_BIN" "$PLANNER" \
+  --workdir "$GIT_WORK" --request "$REQ_FILE" --output "${OUT_DIR}/t9-p-dry.md" \
+  --config "$cfg_3" --dry-run 2>&1) || rc=$?
+wf_assert_contains "T9.1 planner --dry-run default inline-budget is 16384" "$out" '^\[DRY-RUN\] inline-budget: 16384$'
+
+rc=0
+out=$(PATH="$CLEAN_BIN" "$PLANNER" \
+  --workdir "$GIT_WORK" --request "$REQ_FILE" --output "${OUT_DIR}/t9-p-dry-override.md" \
+  --inline-budget 4096 --config "$cfg_3" --dry-run 2>&1) || rc=$?
+wf_assert_contains "T9.2 planner --dry-run manual --inline-budget override works" "$out" '^\[DRY-RUN\] inline-budget: 4096$'
+
+rc=0
+out=$(PATH="$CLEAN_BIN" GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" "$AUDITOR" \
+  --mode final --workdir "$GIT_WORK" --request "$REQ_FILE" --milestones "$MS_FILE" \
+  --output "${OUT_DIR}/t9-a-dry.md" --config "$cfg_3" --dry-run 2>&1) || rc=$?
+wf_assert_contains "T9.3 auditor --dry-run default inline-budget remains 8192" "$out" '^\[DRY-RUN\] inline-budget: 8192$'
+
+# Localized --help shows 16384 and exit code 6
+help_en=$(WORKFLOW_LANG=en "$PLANNER" --help 2>&1) || true
+wf_assert_contains "T9.4 planner --help (en) shows default 16384" "$help_en" 'default: 16384'
+wf_assert_contains "T9.5 planner --help (en) documents exit 6 Need-Clarification" "$help_en" '6.*Need-Clarification'
+
+help_zh=$(WORKFLOW_LANG=zh-TW "$PLANNER" --help 2>&1) || true
+wf_assert_contains "T9.6 planner --help (zh-TW) shows default 16384" "$help_zh" '預設：16384'
+wf_assert_contains "T9.7 planner --help (zh-TW) documents exit 6 Need-Clarification" "$help_zh" '6.*Need-Clarification'
+
+# Planner prompt contains Proactive Domain Review contracts alongside 4 headings
+wf_assert_contains "T9.8 planner prompt includes Need-Clarification: yes" "$planner_prompt" 'Need-Clarification: yes'
+wf_assert_contains "T9.9 planner prompt includes ## 缺漏項 and ## 建議問題" "$planner_prompt" '## 缺漏項.*## 建議問題'
+wf_assert_contains "T9.10 planner prompt includes 1-round clarification limit" "$planner_prompt" '上限 1 輪'
+wf_assert_contains "T9.11 planner prompt includes read-only >300 lines Grep <=150 lines rule" "$planner_prompt" '300 行.*Grep.*150 行'
+
+# Planner Need-Clarification dispatch handling (exit 6 on valid, exit 1 on missing heading)
+rm -f "${OUT_DIR}/t9-nc-ok.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_MODE="need-clarification" "$PLANNER" \
+  --workdir "$GIT_WORK" --request "$REQ_FILE" --output "${OUT_DIR}/t9-nc-ok.md" \
+  --config "$cfg_3" 2>&1) || rc=$?
+wf_assert_rc "T9.12 planner valid Need-Clarification exits 6" 6 "$rc" "$out"
+wf_assert_contains "T9.13 planner valid Need-Clarification reports clarification" "$out" 'Need-Clarification: yes'
+assert_file_nonempty "T9.14 planner valid Need-Clarification preserves output file" "${OUT_DIR}/t9-nc-ok.md"
+assert_no_temp_prompt_files "T9.15 planner valid Need-Clarification removes temp prompt file" "${OUT_DIR}/t9-nc-ok.md"
+
+rm -f "${OUT_DIR}/t9-nc-noq.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_MODE="need-clarification-no-questions" "$PLANNER" \
+  --workdir "$GIT_WORK" --request "$REQ_FILE" --output "${OUT_DIR}/t9-nc-noq.md" \
+  --config "$cfg_3" 2>&1) || rc=$?
+wf_assert_rc "T9.16 planner Need-Clarification missing ## 建議問題 exits 1" 1 "$rc" "$out"
+
+rm -f "${OUT_DIR}/t9-nc-nog.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_MODE="need-clarification-no-gaps" "$PLANNER" \
+  --workdir "$GIT_WORK" --request "$REQ_FILE" --output "${OUT_DIR}/t9-nc-nog.md" \
+  --config "$cfg_3" 2>&1) || rc=$?
+wf_assert_rc "T9.17 planner Need-Clarification missing ## 缺漏項 exits 1" 1 "$rc" "$out"
+
+rm -f "${OUT_DIR}/t9-normal.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_MODE="valid-milestones" "$PLANNER" \
+  --workdir "$GIT_WORK" --request "$REQ_FILE" --output "${OUT_DIR}/t9-normal.md" \
+  --config "$cfg_3" 2>&1) || rc=$?
+wf_assert_rc "T9.18 planner normal milestones output path unchanged (exits 0)" 0 "$rc" "$out"
+
+# Auditor prompt domain blind-spot check contract
+wf_assert_contains "T9.19 auditor prompt includes 領域盲點檢查 section" "$auditor_prompt" '領域盲點檢查'
+wf_assert_contains "T9.20 auditor prompt respects [非目標]/[略過]/豁免：" "$auditor_prompt" '\[非目標\].*\[略過\].*豁免：'
+wf_assert_contains "T9.21 auditor prompt includes 重大三條件 blocking criterion" "$auditor_prompt" '重大三條件'
+wf_assert_contains "T9.22 auditor prompt includes [領域提醒] tag" "$auditor_prompt" '\[領域提醒\]'
+wf_assert_contains "T9.23 auditor prompt includes 避免靜默放行" "$auditor_prompt" '避免靜默放行'
+
+# Auditor report containing [領域提醒] passes check-artifacts.sh audit
+rm -f "${OUT_DIR}/t9-audit-reminder.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CODEX_MODE="valid-audit-domain-reminder" \
+  GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" "$AUDITOR" \
+  --mode final --workdir "$GIT_WORK" --request "$REQ_FILE" --milestones "$MS_FILE" \
+  --output "${OUT_DIR}/t9-audit-reminder.md" --config "$cfg_3" 2>&1) || rc=$?
+wf_assert_rc "T9.24 auditor report with [領域提醒] exits 0 and passes check-artifacts" 0 "$rc" "$out"
+wf_assert_contains "T9.25 auditor report with [領域提醒] prints verified message" "$out" "Audit report verified: ${OUT_DIR}/t9-audit-reminder\\.md \\(審計結論：通過\\)"
+
+wf_test_summary 242

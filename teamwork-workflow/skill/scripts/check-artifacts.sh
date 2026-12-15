@@ -735,12 +735,138 @@ check_skip_git_diff() {
   fi
 }
 
+request_needs_domain_review() {
+  awk '
+    function trim(s) {
+      sub(/^[ \t\r]+/, "", s)
+      sub(/[ \t\r]+$/, "", s)
+      return s
+    }
+    function is_strict_level(v) {
+      return (v == "中等" || v == "複雜" ||
+        index(v, "中等（") == 1 || index(v, "複雜（") == 1 ||
+        index(v, "中等(") == 1 || index(v, "複雜(") == 1 ||
+        index(v, "中等 ") == 1 || index(v, "複雜 ") == 1)
+    }
+    function is_strict_type(v) {
+      return (index(v, "評估") > 0 || index(v, "架構") > 0 || index(v, "採購") > 0)
+    }
+    {
+      sub(/\r$/, "")
+      if ($0 == "## 領域隱性前提與盲點確認") {
+        triggered = 1
+        exit
+      }
+      if ($0 == "## 執行環境與流程備註") {
+        in_env = 1
+        next
+      }
+      if (in_env && /^## /) {
+        in_env = 0
+      }
+      if (in_env && $0 ~ /^[ \t]*-[ \t]+/) {
+        line = $0
+        sub(/^[ \t]*-[ \t]+/, "", line)
+        gsub(/\*\*/, "", line)
+        if (index(line, "任務級別：") == 1) {
+          val = trim(substr(line, length("任務級別：") + 1))
+          gsub(/^`|`$/, "", val)
+          if (val != "" && val != "TODO" && is_strict_level(val)) {
+            triggered = 1
+            exit
+          }
+        } else if (index(line, "任務級別:") == 1) {
+          val = trim(substr(line, length("任務級別:") + 1))
+          gsub(/^`|`$/, "", val)
+          if (val != "" && val != "TODO" && is_strict_level(val)) {
+            triggered = 1
+            exit
+          }
+        } else if (index(line, "任務類型：") == 1) {
+          val = trim(substr(line, length("任務類型：") + 1))
+          gsub(/^`|`$/, "", val)
+          if (val != "" && val != "TODO" && is_strict_type(val)) {
+            triggered = 1
+            exit
+          }
+        } else if (index(line, "任務類型:") == 1) {
+          val = trim(substr(line, length("任務類型:") + 1))
+          gsub(/^`|`$/, "", val)
+          if (val != "" && val != "TODO" && is_strict_type(val)) {
+            triggered = 1
+            exit
+          }
+        }
+      }
+    }
+    END {
+      exit (triggered ? 0 : 1)
+    }
+  ' "$FILE"
+}
+
+check_request_domain_review() {
+  local domain_heading="## 領域隱性前提與盲點確認"
+  if ! request_needs_domain_review; then
+    return 0
+  fi
+
+  if ! awk -v h="$domain_heading" '{ sub(/\r$/, "") } $0 == h { found = 1; exit } END { exit (found ? 0 : 1) }' "$FILE"; then
+    echo "Error: missing required heading '$domain_heading' in $FILE" >&2
+    exit 1
+  fi
+
+  require_nonempty_section "$domain_heading"
+
+  if ! awk -v h="$domain_heading" -v file="$FILE" '
+    function trim(s) {
+      sub(/^[ \t\r]+/, "", s)
+      sub(/[ \t\r]+$/, "", s)
+      return s
+    }
+    function has_exemption(s,    idx, rest) {
+      idx = index(s, "豁免：")
+      if (idx == 0) return 0
+      rest = trim(substr(s, idx + length("豁免：")))
+      return (rest != "")
+    }
+    {
+      sub(/\r$/, "")
+      if ($0 == h) {
+        in_sec = 1
+        next
+      }
+      if (in_sec && /^## /) {
+        exit
+      }
+      if (in_sec && substr($0, 1, 2) == "- ") {
+        top_items++
+        if (index($0, "[納入]") == 0 && index($0, "[非目標]") == 0 && index($0, "[略過]") == 0 && !has_exemption($0)) {
+          printf "Error: domain review item at %s:%d missing decision marker ([納入]/[非目標]/[略過] or 豁免：<理由>): %s\n", file, NR, $0 > "/dev/stderr"
+          err = 1
+        }
+      }
+    }
+    END {
+      if (top_items == 0) {
+        printf "Error: section '\''%s'\'' must contain at least one top-level '\''- '\'' item with a decision marker in %s\n", h, file > "/dev/stderr"
+        exit 1
+      }
+      if (err) exit 1
+      exit 0
+    }
+  ' "$FILE"; then
+    exit 1
+  fi
+}
+
 case "$KIND" in
   request)
     require_heading "## 目標"
     require_heading "## 非目標"
     require_heading "## 邊界條件與限制"
     require_heading "## 可驗證驗收標準"
+    check_request_domain_review
     ;;
   milestones)
     require_heading "## 規劃總覽"

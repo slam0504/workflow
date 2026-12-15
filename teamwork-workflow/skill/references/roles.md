@@ -52,6 +52,7 @@
 - `## 里程碑清單`（每項使用 `### M<N>: <名稱>`，高風險操作如金流／權限／批次刪資料獨立成里程碑；含 `- **子任務**`、建議等級、檔案邊界與自動化驗收指令；半號插隊如 `M2.5` 必先補齊子任務條目）
 - `## 平行工作軌與風險控管`
 - **可選知識庫前置步驟**：若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），先呼叫 `tw_adapter.py planner`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），將生效裁示納入規劃與邊界設計。
+- **讀檔節制與退回機制**（見 [proactive-review.md](./proactive-review.md)）：>300 行先 `Grep` 再局部讀（≤ 150 行）；缺關鍵領域前提時首個非空行輸出 `Need-Clarification: yes` 接 `## 缺漏項`、`## 建議問題`（`invoke-planner.sh` exit `6`，跳過里程碑檢核，補問上限 1 輪）。
 
 ### 規劃預審「重大三條件」與純事實審查包（Plan Audit）
 - 規劃書產出後送預審前，彙整 `<run-dir>/review-pack.md`（含 `## 審查範圍`、`## 純事實清單`，最後非空行嚴格為 `<<<審查包結束>>>`），並經 `check-artifacts.sh review-pack` 檢核。
@@ -114,6 +115,7 @@ Run 目錄：<run-dir>
 由 `scripts/invoke-auditor.sh` 封裝呼叫（依 `roles.conf` 解析 `role.auditor` 並經 `lib/wf-dispatch.sh` 強制獨立唯讀與反續接護欄；即使與 Host 同為單一 Agent 亦禁止同對話自我審查；若回傳 exit 5 `host-subtask` 則由 Host 開全新獨立唯讀子任務後補跑 `check-artifacts.sh audit`），支援 `--slice`、`--review-pack`、`--prev-audit`、`--inline-budget`，分為 `milestone`（支援 `--confirm-round` 單次確認輪 `3C`）與 `final` 兩種模式（單一非 skip 里程碑合併直接跑 `--mode final`），並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目、讀檔舉證（`<檔案路徑>:<行號>` 或實測輸出）、對抗查證與雙層阻塞判定。
 
 - **可選知識庫查核**：若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），審計前先呼叫 `tw_adapter.py auditor`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），依 [audit-checklist.md](./audit-checklist.md) 反查 diff 觸及之 `approved` 裁示與 `SOURCE_HASH_MISMATCH`。
+- **領域盲點檢查**：依 [proactive-review.md](./proactive-review.md) 與 [audit-checklist.md](./audit-checklist.md) 檢查領域盲點；已標 `[非目標]`／`[略過]`／`豁免：` 者不得列 `[阻塞]`。
 
 輸出報告的**最後一行**必須嚴格為：
 - `審計結論：通過`
@@ -125,6 +127,7 @@ Run 目錄：<run-dir>
 
 負責 Phase 1 需求訪談、Phase 2 巡檢與接班切換，以及 Final Success Audit 後的最終結案（里程碑數 <= 2 且無平行軌時亦直接兼任編排，不另派獨立 Orchestrator）：
 - **可選知識庫前置與結案核對**：若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），於訪談／派工前與結案前先呼叫 `tw_adapter.py sentinel`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），確認生效約束與結案狀態一致。
+- **領域盲點閘門**：鎖定 `request.md` 前依 [proactive-review.md](./proactive-review.md) 判定類型與級別（簡單免問），反問 ≤ 3–5 條附「納入／列為非目標／略過」並寫入 `## 領域隱性前提與盲點確認`；遇 `Need-Clarification` 最多補問 1 輪。
 
 ---
 
