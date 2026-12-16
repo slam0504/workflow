@@ -194,6 +194,21 @@ def declare(case_id, mode, manifest=MANIFEST):
 
 
 class DataSourceTests(unittest.TestCase):
+    def test_shared_test_requires_own_declaration_per_case(self):
+        tid = "test_fixture.InvTests::test_INV_S01_shared_ok"
+        manifest = [(case["id"], tid, SRC) for case in CASES]
+        cases = [dict(case, data_plan="real") for case in CASES]
+        fx = make(self, cases=cases, manifest=manifest)
+        for ids, missing in [(("OTHER",), 2), (("INV_S01_1",), 1),
+                             (("INV_S01_1", "INV_S01_2"), 0)]:
+            with self.subTest(ids=ids):
+                ds = [dict(case=cid, test=tid, mode="real", detail="fixture") for cid in ids]
+                proc = run_full(fx, regression=True, tests=scenario_tests(manifest[:1]), data_sources=ds)
+                self.assertEqual(proc.returncode, int(bool(missing)), output_of(proc))
+                for i, case in enumerate(cases):
+                    self.assertEqual(bool(lines_with(proc.stdout, case["id"], "來源未確認")),
+                                     i >= 2 - missing, proc.stdout)
+
     def test_ACT_S06_1_declarations_match_plan(self):
         fx, red = ready(self, cases=SB_CASES)
         proc = run_full(fx, red, data_sources=[declare("INV_S01_1", "fake"), declare("INV_S01_2", "sandbox")])

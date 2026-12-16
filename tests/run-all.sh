@@ -51,11 +51,15 @@ for script in "${scripts[@]}"; do
 done
 printf '[PASS] 1/6 bash -n (%d scripts)\n' "${#scripts[@]}"
 
+if ! py_bin=$(wf_python_bin); then
+  step_fail "init" "Python 3.9+ not found (tried python3, python)"
+fi
+
 # 2. ShellCheck (warning level)
 step_header "2/6 Static check (shellcheck -S warning)"
 shellcheck_status="SKIPPED (deferred to CI)"
 if command -v shellcheck >/dev/null 2>&1; then
-  if ! shellcheck -S warning "${scripts[@]}"; then
+  if ! "$py_bin" tests/run_parallel.py shellcheck "${scripts[@]}"; then
     step_fail "2/6 shellcheck" "shellcheck -S warning failed"
   fi
   shellcheck_status="passed (${#scripts[@]} scripts)"
@@ -89,12 +93,23 @@ suites=(
   "workflow-qa/tests/test-doc-size-gate.sh"
 )
 
+# Only these four suites have verified isolated homes and counted summaries.
+parallel_suites=()
 for suite in "${suites[@]}"; do
+  case "$suite" in
+    tests/test-rag-config.sh|tests/test-rag-adapters.sh|tests/test-rag-mcp-config.sh|tests/test-ac-mcp-config.sh)
+      parallel_suites+=("$suite")
+      continue
+      ;;
+  esac
   printf -- '--- Running %s ---\n' "$suite"
   if ! /bin/bash tests/scan-quiet.sh /bin/bash "$suite"; then
     step_fail "3/6 shell suites" "suite failed: ${suite}"
   fi
 done
+if ! "$py_bin" tests/run_parallel.py suites "${parallel_suites[@]}"; then
+  step_fail "3/6 shell suites" "parallel suite failed"
+fi
 printf '[PASS] 3/6 all %d shell test suites passed with clean quiet-error scan\n' "${#suites[@]}"
 
 # 4. Core quality gates
@@ -109,9 +124,6 @@ printf '[PASS] 4/6 core quality gates passed\n'
 
 # 5. Python unittest suites (bdd-acceptance & CLI BDD)
 step_header "5/6 Python unittest suites (bdd-acceptance & CLI BDD)"
-if ! py_bin=$(wf_python_bin); then
-  step_fail "5/6 python unittests" "Python 3.9+ not found (tried python3, python)"
-fi
 if ! PYTHONDONTWRITEBYTECODE=1 "$py_bin" -m unittest discover bdd-acceptance/tools/tests; then
   step_fail "5/6 python unittests" "${py_bin} -m unittest discover bdd-acceptance/tools/tests failed"
 fi

@@ -158,7 +158,7 @@ description: >
 - **環境與資料隔離**：測試資料由測試自建自清，不依賴本機既有狀態；執行中不要求使用者介入；驗收報告的執行資訊載明支援環境與前置條件。
 
 ### 6.2 `data-sources.jsonl` helper 範例
-測試執行時由測試將實際使用的資料模式寫入 `$AC_RUN_DIR/data-sources.jsonl`（每行一個 JSON 物件，含 `case`、`test`、`mode`、`detail`；未設定 `AC_RUN_DIR` 時略過）。模式為 `fake`、`sandbox` 或 `real`，須與規格「資料計畫」一致。
+測試執行時由測試將實際使用的資料模式寫入 `$AC_RUN_DIR/data-sources.jsonl`（每行一個 JSON 物件，含 `case`、`test`、`mode`、`detail`；未設定 `AC_RUN_DIR` 時略過）。模式為 `fake`、`sandbox` 或 `real`，須與規格「資料計畫」一致。多個案例共用同一支測試時，請為每組 `case` 與 `test` 分別記錄實際模式。
 
 **Python（標準函式庫）**：
 ```python

@@ -529,17 +529,46 @@ load_tasks() {
 load_tasks
 N_TASKS="${#TASK_IDS[@]}"
 
+# A task ID is only meaningful within one dispatch. Reserve a fresh directory
+# before launching workers and publish its context only on success or handoff.
+RUN_DIR="${OUTPUT_DIR}/.swarm-run"
+run_context() {
+  local i=0 head LC_ALL=C
+  if git -C "$WORKDIR" rev-parse --git-dir >/dev/null 2>&1; then
+    head=$(git -C "$WORKDIR" rev-parse --verify HEAD) || return 1
+  else
+    head=non-git
+  fi
+  printf '%q %s\n' "$WORKDIR" "$head"
+  while [ "$i" -lt "$N_TASKS" ]; do
+    printf '%q %q %q\n' "${TASK_IDS[$i]}" "${TASK_GOALS[$i]}" "${TASK_SCOPES[$i]}"
+    i=$((i + 1))
+  done
+}
+
 synthesize_reports() {
   local i=0 tid="" tgoal="" tscope="" task_out="" out_parent="" syn_tmp=""
   while [ "$i" -lt "$N_TASKS" ]; do
     tid="${TASK_IDS[$i]}"
     task_out="${TASK_OUTS[$i]}"
-    if [ ! -f "$task_out" ] || [ ! -s "$task_out" ]; then
+    if [ "$OUTPUT" = "$task_out" ] || [ "$OUTPUT" = "$RUN_DIR/context" ]; then
+      printf 'Error: synthesis must not overwrite its own input: %s\n' "$OUTPUT" >&2
+      exit 1
+    fi
+    if [ ! -f "$task_out" ] || [ -L "$task_out" ] || [ ! -s "$task_out" ]; then
       printf 'Error: missing or empty subreport for task "%s": %s\n' "$tid" "$task_out" >&2
       exit 1
     fi
     i=$((i + 1))
   done
+
+  local context
+  context=$(run_context) || exit 1
+  if [ -L "$RUN_DIR" ] || [ -L "$RUN_DIR/context" ] || [ ! -f "$RUN_DIR/context" ] ||
+     [ "$context" != "$(cat "$RUN_DIR/context")" ]; then
+    printf 'Error: missing or stale swarm context (workdir, HEAD or tasks). Dispatch into a fresh --output-dir.\n' >&2
+    exit 1
+  fi
 
   out_parent=$(dirname "$OUTPUT")
   mkdir -p "$out_parent"
@@ -575,7 +604,7 @@ synthesize_reports() {
       printf '\n### Task %s: %s\n' "$tid" "$tgoal"
       printf -- '- 探勘範圍：`%s`\n' "$tscope"
       printf -- '- 子報告來源：`%s`\n\n' "$task_out"
-      cat "$task_out"
+      cat "$task_out" || { rm -f "$syn_tmp"; exit 1; }
       printf '\n'
       i=$((i + 1))
     done
@@ -599,8 +628,11 @@ synthesize_reports() {
     exit 1
   }
 
+  if ! bash "$CHECK_ARTIFACTS" research-synthesis "$syn_tmp"; then
+    rm -f "$syn_tmp"
+    exit 1
+  fi
   mv "$syn_tmp" "$OUTPUT"
-  bash "$CHECK_ARTIFACTS" research-synthesis "$OUTPUT"
   printf 'Research synthesis generated and verified: %s\n' "$OUTPUT"
 }
 
@@ -679,7 +711,18 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 
 mkdir -p "$OUTPUT_DIR"
-META_DIR=$(mktemp -d "${TMPDIR:-/tmp}/.wf-swarm-meta.XXXXXX")
+for task_out in "${TASK_OUTS[@]}"; do
+  if [ -e "$task_out" ] || [ -L "$task_out" ]; then
+    printf 'Error: existing task output %s. Use a fresh --output-dir.\n' "$task_out" >&2
+    exit 1
+  fi
+done
+INITIAL_CONTEXT=$(run_context)
+if ! mkdir "$RUN_DIR"; then
+  printf 'Error: cannot reserve swarm run. Use a fresh --output-dir.\n' >&2
+  exit 1
+fi
+META_DIR=""
 TASK_PFILES=()
 TASK_OUT_LOGS=()
 TASK_ERR_LOGS=()
@@ -688,6 +731,11 @@ TASK_RCS=()
 RETAIN_HOST_PROMPTS=0
 
 _swarm_cleanup() {
+  # A failed launch with no context can be retried. Partial reports are
+  # still protected by the pre-existing task output check.
+  if [ ! -e "$RUN_DIR/context" ]; then
+    rmdir "$RUN_DIR" 2>/dev/null || true
+  fi
   local idx=0
   if [ -n "${META_DIR:-}" ] && [ -d "$META_DIR" ]; then
     rm -rf "$META_DIR"
@@ -702,6 +750,7 @@ _swarm_cleanup() {
   fi
 }
 trap _swarm_cleanup EXIT
+META_DIR=$(mktemp -d "${TMPDIR:-/tmp}/.wf-swarm-meta.XXXXXX")
 
 write_subtask_prompt() {
   local pfile="$1"
@@ -839,12 +888,15 @@ elif [ "$has_2" -eq 1 ]; then
   final_rc=2
 elif [ "$has_3" -eq 1 ]; then
   final_rc=3
-elif [ "$has_5" -eq 1 ]; then
-  final_rc=5
 elif [ "$first_other" -ne 0 ]; then
   final_rc="$first_other"
+elif [ "$has_5" -eq 1 ]; then
+  final_rc=5
 fi
 
+if [ "$final_rc" -eq 0 ] || [ "$final_rc" -eq 5 ]; then
+  printf '%s\n' "$INITIAL_CONTEXT" > "$RUN_DIR/context"
+fi
 if [ "$final_rc" -eq 5 ]; then
   RETAIN_HOST_PROMPTS=1
 fi

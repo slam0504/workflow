@@ -233,15 +233,16 @@ def spec_cells(line: str) -> list[str] | None:
     return [c.strip(" \t") for c in line.split("|")[1:]]
 
 
-def read_spec_blob(repo: Path, blob: str) -> str | None:
-    """以位元組讀取 git blob 並經 decode_spec 解碼；取不到時回傳 None。"""
+def read_spec_blob(repo: Path, blob: str, *, strict_git=False) -> str | None:
+    """讀取並解碼規格。綁定失敗證據時保留 Git 例外，其他呼叫沿用 None。"""
     if not blob:
         return None
     try:
         p = subprocess.run(["git", "-C", str(repo), "cat-file", "blob", blob], capture_output=True)
-    except OSError:
-        return None
-    if p.returncode != 0:
+        p.check_returncode()
+    except (OSError, subprocess.CalledProcessError):
+        if strict_git:
+            raise
         return None
     return decode_spec(p.stdout, f"規格 blob {blob}")
 
@@ -1116,26 +1117,21 @@ def execution_findings(run: RunResult) -> list:
     return out
 
 
-_BLOB_FP_CACHE: dict[tuple[str, str], dict[str, str] | None] = {}
-
-
-def fingerprint_at_blob(repo: Path, blob: str, case_id: str) -> str | None:
-    """依指定 git repo 與 blob 雜湊計算並快取案例指紋；失敗或無該案例時回傳 None。"""
+def fingerprint_at_blob(repo: Path, blob: str, case_id: str, cache=None) -> str | None:
+    """只在本次綁定重用成功解析的規格指紋。"""
     if not isinstance(blob, str) or not blob:
         return None
-    key = (str(repo), blob)
-    if key not in _BLOB_FP_CACHE:
+    if cache is None or not SHA_RE.fullmatch(blob):
+        cache = {}
+    if blob not in cache:
         try:
-            text = read_spec_blob(repo, blob)
+            text = read_spec_blob(repo, blob, strict_git=True)
             if text is None:
-                _BLOB_FP_CACHE[key] = None
-            else:
-                spec = parse_spec_text(text, f"blob {blob}")
-                _BLOB_FP_CACHE[key] = fingerprints(spec)
+                return None
+            cache[blob] = fingerprints(parse_spec_text(text, f"blob {blob}"))
         except UsageError:
-            _BLOB_FP_CACHE[key] = None
-    fps = _BLOB_FP_CACHE[key]
-    return fps.get(case_id) if fps is not None else None
+            return None
+    return cache[blob].get(case_id)
 
 
 def tool_info(path) -> dict:
@@ -1268,10 +1264,11 @@ TRAILER_LOG_FORMAT = ("%H%x1f%(trailers:key=Phase,valueonly,separator=%x1e)"
                       "%x1f%(trailers:key=Reviewed-SHA,valueonly,separator=%x1e)%x1d")
 
 
-def _git(root: Path, *args: str):
+def _git(root: Path, *args: str, input_text=None):
     """執行 git，回傳 (結束碼, stdout, stderr)；git 無法執行時回傳 127，不丟例外。"""
     try:
         p = subprocess.run(["git", "--literal-pathspecs", *args], cwd=str(root), capture_output=True,
+                           input=input_text,
                            text=True, encoding="utf-8", errors="replace")
     except OSError as e:
         return 127, "", str(e)
@@ -1298,42 +1295,42 @@ def _red_result(d: dict, cid: str, tid: str):
     return f"該測試的紅燈結果為 {'、'.join(bad)}，不是 failure 或 error" if bad else None
 
 
-def _commit_exists(root: Path, sha: str):
+def _commit_exists(query, sha: str):
     """回傳 (commit 是否存在, 操作錯誤文字或 None)。rev-parse --verify --quiet：找不到為結束碼 1，其他非 0 是操作失敗。"""
-    rc, _, err = _git(root, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}")
+    rc, _, err = query("rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}")
     if rc in (0, 1):
         return rc == 0, None
     return False, f"git rev-parse 檢查 {sha} 失敗（結束碼 {rc}）：{err}"
 
 
-def _trace_red(ctx: Context, red: str, sources: list) -> dict:
+def _trace_red(query, head: str, red: str, sources: list) -> dict:
     """核對一個紅燈 commit 與 HEAD 的關係（設計 6.5）。回傳 {"notes": 說明行, "fail": 失敗原因或 None, "errors": git 操作失敗清單}。
     "不是祖先"（merge-base 結束碼 1）是正常分支；其他非 0 結束碼是操作失敗，記入 errors，該紅燈 commit 一律不採用。"""
     reasons: list = []
     errors: list = []
     notes: list = []
     fail = None
-    exists, e = _commit_exists(ctx.root, red)
+    exists, e = _commit_exists(query, red)
     if e:
         errors.append(e)
     elif exists:
-        rc, _, err = _git(ctx.root, "merge-base", "--is-ancestor", red, "HEAD")
+        rc, _, err = query("merge-base", "--is-ancestor", red, head)
         if rc == 0:
-            rc, out, err = _git(ctx.root, "diff", "--stat", red, "HEAD", "--", *sources)
+            rc, out, err = query("diff", "--stat", red, head, "--", *sources)
             if rc != 0:
                 errors.append(f"無法列出紅燈 commit {red} 到 HEAD 的 git diff --stat（結束碼 {rc}）：{err}")
             else:
                 notes.append(f"- 紅燈 commit {red} 是 HEAD 的祖先；測試檔 git diff --stat（紅燈 commit 到 HEAD）：")
                 notes += ["    " + ln for ln in out.splitlines()] or ["    無差異"]
                 return {"notes": notes, "fail": None, "errors": errors}
-        if rc != 1:
+        elif rc != 1:
             errors.append(f"git merge-base --is-ancestor {red} HEAD 失敗（結束碼 {rc}）：{err}")
     else:
         reasons.append(f"紅燈 commit {red} 在本機找不到")
     if errors:
         return {"notes": [], "fail": _errors_text(red, errors), "errors": errors}
     # 紅燈 commit 不是 HEAD 的祖先：從同一個 commit 的有效 trailer 段追溯 Phase 與 Reviewed-SHA
-    rc, out, err = _git(ctx.root, "log", f"--format={TRAILER_LOG_FORMAT}", "HEAD")
+    rc, out, err = query("log", f"--format={TRAILER_LOG_FORMAT}", head)
     traced = None
     if rc != 0:
         errors.append(f"git log 失敗（結束碼 {rc}）：{err}")
@@ -1348,7 +1345,7 @@ def _trace_red(ctx: Context, red: str, sources: list) -> dict:
         if rs is None or not SHA_RE.match(rs):
             reasons.append(f"commit {sha} 的 Reviewed-SHA 不是唯一且有效的 SHA：{parts[2].strip()!r}")
             continue
-        rs_exists, e = _commit_exists(ctx.root, rs)
+        rs_exists, e = _commit_exists(query, rs)
         if e:
             errors.append(e)
             continue
@@ -1357,13 +1354,13 @@ def _trace_red(ctx: Context, red: str, sources: list) -> dict:
             continue
         if not exists:
             continue
-        rc2, _, err2 = _git(ctx.root, "merge-base", "--is-ancestor", red, rs)
+        rc2, _, err2 = query("merge-base", "--is-ancestor", red, rs)
         if rc2 == 1:
             continue
         if rc2 != 0:
             errors.append(f"git merge-base --is-ancestor {red} {rs} 失敗（結束碼 {rc2}）：{err2}")
             continue
-        rc3, out3, err3 = _git(ctx.root, "log", "-1", "--format=%(trailers:key=Phase,valueonly,separator=%x1e)", red)
+        rc3, out3, err3 = query("log", "-1", "--format=%(trailers:key=Phase,valueonly,separator=%x1e)", red)
         if rc3 != 0:
             errors.append(f"git log -1 讀取紅燈 commit {red} 的 Phase 失敗（結束碼 {rc3}）：{err3}")
             continue
@@ -1382,7 +1379,7 @@ def _trace_red(ctx: Context, red: str, sources: list) -> dict:
         return {"notes": [], "errors": errors, "fail": "無法追溯到紅燈 commit " + red + "：" +
                 ("；".join(reasons) or "HEAD 歷史中沒有帶 Reviewed-SHA 的 commit")}
     sha, phase, rs = traced
-    rc, out, err = _git(ctx.root, "diff", "--stat", rs, "HEAD", "--", *sources)
+    rc, out, err = query("diff", "--stat", rs, head, "--", *sources)
     if rc != 0:
         errors.append(f"無法列出 Reviewed-SHA {rs} 到 HEAD 的 git diff --stat（結束碼 {rc}）：{err}")
         return {"notes": [], "fail": _errors_text(red, errors), "errors": errors}
@@ -1401,13 +1398,42 @@ def _errors_text(red: str, errors: list) -> str:
     return f"紅燈 commit {red} 的核對遇到 git 操作失敗，不能判定：" + "；".join(errors)
 
 
-def bind_red_evidence(ctx: Context, evidence: list, case_ids: list | None = None) -> tuple:
+def _binding_head(root: Path, expected: str | None, findings: list) -> str | None:
+    rc, out, err = _git(root, "rev-parse", "--verify", "HEAD^{commit}")
+    head = out.strip()
+    if rc or not SHA_RE.fullmatch(head):
+        detail = f"無法核對 HEAD（結束碼 {rc}）：{err or head}"
+    elif expected and head != expected:
+        detail = f"紅燈證據核對期間 HEAD 改變：{expected} → {head}"
+    else:
+        return head
+    findings.append(Finding("red-evidence-git-error", None, detail))
+    return None
+
+
+def _check_objects(repo: Path, objects, findings: list) -> None:
+    """一次重查曾重用的物件。cat-file 即使找不到物件也可能回傳 0。"""
+    if not objects:
+        return
+    rc, out, err = _git(repo, "cat-file", "--batch-check=%(objectname)",
+                        input_text="".join(oid + "\n" for oid in objects))
+    if rc or out.splitlines() != [oid.lower() for oid in objects]:
+        findings.append(Finding("red-evidence-git-error", None,
+                                f"無法重查 {repo} 的 Git 物件（結束碼 {rc}）：{err or out.strip()}"))
+
+
+def bind_red_evidence(ctx: Context, evidence: list, case_ids: list | None = None,
+                      *, expected_head: str | None = None) -> tuple:
     """逐測試核對紅燈證據（設計 6.5）。evidence 為 [(傳入路徑, 證據區塊 dict)]。
     每個測試逐份檢查規格雜湊相符的報告，採用第一份符合完整綁定條件（含 commit 關係追溯）者；
     結果與 --red-evidence 的順序無關（多份都成立時取 head、路徑排序最前者）。
     回傳 (發現清單, 報告用的綁定說明行, {(案例 ID, 測試識別): (採用的報告路徑, 證據區塊)})。
     git 操作失敗一律是致命發現，不會被其他報告或後續追溯掩蓋。"""
     findings, notes = [], []
+    pinned_head = _binding_head(ctx.root, expected_head, findings) if evidence else None
+    if findings:
+        return findings, [], {}
+    blob_cache = {}
     s_repo = ctx.spec_repo or spec_repo(Path(ctx.args.spec))
     target_ids = set(case_ids) if case_ids is not None else None
     items = []  # (案例 ID, 測試識別, 原始檔, [(路徑, 證據區塊)])，後者為案例指紋相符且 head 有效者
@@ -1424,10 +1450,19 @@ def bind_red_evidence(ctx: Context, evidence: list, case_ids: list | None = None
             seen.add(r.test_id)
             tid = r.test_id
             matches = [(p, d) for p, d in evidence if _covers(d, cid, tid)]
-            valid = [
-                (p, d) for p, d in matches
-                if curr_fp is not None and fingerprint_at_blob(s_repo, d.get("spec_hash") or "", cid) == curr_fp
-            ]
+            try:
+                valid = [
+                    (p, d) for p, d in matches
+                    if curr_fp is not None and fingerprint_at_blob(
+                        s_repo, d.get("spec_hash") or "", cid, blob_cache) == curr_fp
+                ]
+            except (OSError, subprocess.CalledProcessError) as exc:
+                detail = str(exc)
+                if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
+                    detail += "：" + exc.stderr.decode("utf-8", "replace").strip()
+                findings.append(Finding("red-evidence-git-error", cid,
+                                        f"{cid}：無法讀取紅燈證據的規格 blob：{detail}"))
+                return findings, [], {}
             failing = [(p, d) for p, d in valid if _red_result(d, cid, tid) is None]
             usable = [(p, d) for p, d in failing if isinstance(d.get("head"), str) and SHA_RE.match(d["head"])]
             if not evidence:
@@ -1456,7 +1491,22 @@ def bind_red_evidence(ctx: Context, evidence: list, case_ids: list | None = None
                 items.append((cid, tid, r.source, usable))
     # 差異判定依各測試自己的原始檔（head, 原始檔），未採用的候選或其他測試的檔案不互相影響
     traces = {(d["head"], src): None for _, _, src, usable in items for _, d in usable}
-    traces = {k: _trace_red(ctx, k[0], [k[1]]) for k in traces}
+    # 所有查詢都限定在 ctx.root 與固定的 commit，diff 仍逐檔執行。
+    cache = {}
+    commits = {}
+
+    def query(*args):
+        if args in cache:
+            return cache[args]
+        result = _git(ctx.root, *args)
+        rc = result[0]
+        if (args[0] == "merge-base" and rc in (0, 1)) or (args[0] in ("log", "rev-parse") and rc == 0):
+            cache[args] = result
+            if args[0] == "rev-parse":
+                commits[result[1].strip()] = None
+        return result
+
+    traces = {k: _trace_red(query, pinned_head, k[0], [k[1]]) for k in traces}
     adopted, used_keys, reported = {}, [], set()
     for cid, tid, src, usable in items:
         good = sorted(((d["head"], str(p), p, d) for p, d in usable if traces[(d["head"], src)]["fail"] is None),
@@ -1475,6 +1525,13 @@ def bind_red_evidence(ctx: Context, evidence: list, case_ids: list | None = None
             findings.append(Finding(code, cid, f"{cid}：紅燈證據 {t['fail']}"))
     for key in used_keys:
         notes += traces[key]["notes"]
+    if pinned_head:
+        before = len(findings)
+        _check_objects(ctx.root, commits, findings)
+        _check_objects(s_repo, blob_cache, findings)
+        _binding_head(ctx.root, pinned_head, findings)
+        if len(findings) != before:
+            return findings, [], {}
     return findings, notes, adopted
 
 
@@ -1498,9 +1555,9 @@ def case_views(ctx: Context, run: RunResult, case_ids: list | None = None) -> li
     """逐案例整理本次結果（判定與報告共用）。"""
     declared: dict = {}
     for d in run.data_sources:
-        t = d.get("test")
-        if isinstance(t, str) and d.get("mode") is not None:
-            declared.setdefault(t, []).append(str(d["mode"]))
+        cid, tid = d.get("case"), d.get("test")
+        if isinstance(cid, str) and isinstance(tid, str) and d.get("mode") is not None:
+            declared.setdefault((cid, tid), []).append(str(d["mode"]))
     views = []
     selected = [(cid, ctx.spec.cases[cid]) for cid in case_ids] if case_ids is not None else list(ctx.spec.cases.items())
     for cid, case in selected:
@@ -1517,7 +1574,7 @@ def case_views(ctx: Context, run: RunResult, case_ids: list | None = None) -> li
             if lines is not None:
                 pat = re.compile(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(test_name(tid)))
                 line = next((n for n, ln in enumerate(lines, 1) if pat.search(ln)), None)
-            tests.append(TestView(tid, run.results.get(tid), declared.get(tid, []), src_of[tid], line))
+            tests.append(TestView(tid, run.results.get(tid), declared.get((cid, tid), []), src_of[tid], line))
         # 結果狀態
         notes = []
         if not tests:
@@ -2227,7 +2284,8 @@ def run(argv) -> int:
             findings += evidence_findings + judge_run(ctx, run_result, views, selected_cases)
             bind_notes, adopted = [], {}
             if not args.regression:
-                bind_findings, bind_notes, adopted = bind_red_evidence(ctx, evidence, selected_cases)
+                bind_findings, bind_notes, adopted = bind_red_evidence(
+                    ctx, evidence, selected_cases, expected_head=run_result.head)
                 findings += bind_findings
             extra.update(views=views, adopted=adopted, bind_notes=bind_notes, case_ids=selected_cases)
         if args.red is not None:

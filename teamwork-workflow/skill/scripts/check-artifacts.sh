@@ -407,6 +407,10 @@ check_audit_detail() {
     }
     function check_block_evidence(kind, line_no, base_ind, header, block) {
       if (is_empty_blocking_placeholder(kind, line_no, base_ind, header, block, verdict)) return
+      if (verdict == "審計結論：通過") {
+        printf "Error: audit pass conflicts with blocking %s at line %d\n", kind, line_no > "/dev/stderr"
+        exit 1
+      }
       if (!has_path_evidence(block) && !has_cmd_evidence(block)) {
         printf "Error: audit blocking %s at line %d missing structured evidence (file:line/#L<n> or labeled command + exit code): %s\n", kind, line_no, header > "/dev/stderr"
         exit 1
@@ -448,8 +452,43 @@ check_audit_detail() {
         }
       }
 
+      # Only actual report text counts, never fenced examples.
+      title[1] = "(審查範圍與依據|Scope)"
+      title[2] = "(驗收標準逐項核對|AC)"
+      title[3] = "(問題清單(與(雙層(阻塞)?判定|(前輪)?對抗查證))?|Issues)"
+      title[4] = "(未驗證項目與原因|(本輪|本次)(獨立)?(驗證|實測)與未驗證項目|Unverified)"
       for (i = 1; i <= n; i++) {
         if (is_fence[i]) continue
+        s = lines[i]
+        if (s ~ /^審計結論(：|:)/) {
+          verdicts++
+          continue
+        }
+        if (s ~ /^[[:space:]]*(#+[[:space:]]+|\*\*|[1-4][.)][[:space:]]+)/) {
+          sub(/^[[:space:]]*(#+[[:space:]]+)?(\*\*)?([1-4][.)][[:space:]]+)?(\*\*)?/, "", s)
+          for (k = 1; k <= 4; k++) {
+            if (match(s, "^" title[k] "(（.*）)?(\\*\\*)?[[:space:]]*(:|：|$)")) {
+              if (k != section + 1) {
+                print "Error: duplicate or out-of-order audit section" > "/dev/stderr"
+                exit 1
+              }
+              section = k
+              s = substr(s, RLENGTH + 1)
+              # Only strip the section title for an inline blocking item.
+              if (section == 3 && is_blocking_list(s)) lines[i] = s
+              break
+            }
+          }
+        }
+        if (s ~ /[^[:space:]*#.-]/) body[section] = 1
+        if (section == 2 && (has_path_evidence(s) || has_cmd_evidence(s))) ac_evidence = 1
+        if (verdict == "審計結論：通過" && !is_blocking_list(lines[i]) &&
+            !is_blocking_heading(lines[i]) &&
+            (section == 3 || s ~ /^[[:space:]]*\|/ || s ~ /^[[:space:]]*([-*+][[:space:]]+|[0-9]+[.)][[:space:]]+)?(\*\*)?\[阻塞/) &&
+            s ~ /\[阻塞([[:space:]]+[^]]+)?\]/) {
+          printf "Error: audit pass conflicts with blocking item at line %d\n", i > "/dev/stderr"
+          exit 1
+        }
         if (is_blocking_heading(lines[i])) {
           block = lines[i]
           for (j = i + 1; j <= n; j++) {
@@ -485,6 +524,20 @@ check_audit_detail() {
           }
           check_block_evidence("item", i, base_ind, lines[i], block)
         }
+      }
+      if (in_fence || verdicts != 1) {
+        print "Error: expected one audit verdict outside code blocks" > "/dev/stderr"
+        exit 1
+      }
+      for (k = 1; k <= 4; k++) {
+        if (!body[k]) {
+          printf "Error: missing or empty audit section %s\n", title[k] > "/dev/stderr"
+          exit 1
+        }
+      }
+      if (verdict == "審計結論：通過" && !ac_evidence) {
+        print "Error: passing audit lacks acceptance evidence (file:line or labeled command + exit code)" > "/dev/stderr"
+        exit 1
       }
     }
   ' "$FILE"

@@ -261,6 +261,11 @@ if [ -z "$WORKDIR" ] || [ -z "$BASE_SHA" ] || [ -z "$REVIEW_SHA" ] || [ -z "$TOP
   exit 1
 fi
 
+if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ || ! "$REVIEW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+  printf 'Error: base and review SHA must each be 40 lowercase hex digits\n' >&2
+  exit 1
+fi
+
 WORKDIR=$(wf_norm_path "$WORKDIR")
 OUTPUT=$(wf_norm_path "$OUTPUT")
 if [ -n "$HANDOFF" ]; then
@@ -314,8 +319,8 @@ build_review_prompt() {
 
   printf '%s\n' \
     "請依草案第 4.4 節審查基準 SHA 至受審 SHA 的變更、完成條件與交接紀錄，並回覆完整審查紀錄，必須包含：" \
-    "1. 基準 SHA 與受審 SHA" \
-    "2. 審查結論與問題清單（區分 [阻塞] 與 [建議]；每項須附 路徑:行號 或實測命令輸出）" \
+    "1. 各寫一行「基準 SHA：完整 SHA」與「受審 SHA：完整 SHA」，各限一次" \
+    "2. 審查結論與問題清單（區分 [阻塞] 與 [建議]；每項須附 路徑:行號 或 \`命令\` exit 碼，無阻塞時省略阻塞標記）" \
     "3. 驗證結果（執行的測試／檢查項目與實測結果）" \
     "4. 未驗證項目與原因（因唯讀限制無法執行的指令須如實列出）" \
     "5. 試跑觀察（若有）" \
@@ -388,13 +393,25 @@ fi
 OUT_DIR=$(dirname "$OUTPUT")
 mkdir -p "$OUT_DIR"
 PROMPT_FILE="${OUTPUT}.prompt.md"
+if ! (set -C; : > "$PROMPT_FILE") 2>/dev/null; then
+  PROMPT_FILE=$(mktemp "${OUTPUT}.prompt.XXXXXX")
+fi
 build_review_prompt > "$PROMPT_FILE"
+CANDIDATE=""
+trap 'rm -f "$CANDIDATE" "$PROMPT_FILE"' EXIT
+if [ -d "$OUTPUT" ]; then
+  printf 'Error: output is a directory: %s\n' "$OUTPUT" >&2
+  exit 1
+fi
+CANDIDATE=$(mktemp "${OUTPUT}.pending.XXXXXX")
+VERIFY=("${SCRIPT_DIR}/verify-trailers.sh" --review-response "$CANDIDATE"
+        --expected-base-sha "$BASE_SHA" --expected-sha "$REVIEW_SHA")
 
 DISPATCH_ARGS=(
   --role reviewer
   --workdir "$WORKDIR"
   --prompt-file "$PROMPT_FILE"
-  --output "$OUTPUT"
+  --output "$CANDIDATE"
 )
 append_dispatch_opts
 
@@ -402,32 +419,21 @@ rc=0
 "$DISPATCH" "${DISPATCH_ARGS[@]+"${DISPATCH_ARGS[@]}"}" || rc=$?
 
 if [ "$rc" -eq 5 ]; then
+  trap - EXIT
   printf '[HOST-SUBTASK] prompt-file: %s\n' "$PROMPT_FILE" >&2
-  printf '[HOST-SUBTASK] output: %s\n' "$OUTPUT" >&2
+  printf '[HOST-SUBTASK] output: %s\n' "$CANDIDATE" >&2
   printf 'Notice: 不可於同一對話自我審查；請開啟獨立唯讀子任務讀取上述 prompt-file 執行審查並寫入 output。\n' >&2
-  printf 'Notice: 子任務完成後，必須驗證 %s 最後非空行嚴格為「審查結論：通過」或「審查結論：需修正」。\n' "$OUTPUT" >&2
+  printf 'Notice: 驗證本輪回覆後再發布，需修正時不可合併。\n' >&2
+  printf ' %q' "${VERIFY[@]}" >&2
+  printf ' && mv %q %q\n' "$CANDIDATE" "$OUTPUT" >&2
   exit 5
 fi
-
-rm -f "$PROMPT_FILE"
 
 if [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
 
-if [ ! -f "$OUTPUT" ] || [ ! -s "$OUTPUT" ]; then
-  printf 'Error: review output missing or empty: %s\n' "$OUTPUT" >&2
-  exit 1
-fi
-
-VERDICT=$(tr -d '\r' < "$OUTPUT" | awk 'NF { line = $0 } END { print line }')
-case "$VERDICT" in
-  "審查結論：通過"|"審查結論：需修正")
-    printf 'Review report verified: %s (%s)\n' "$OUTPUT" "$VERDICT"
-    exit 0
-    ;;
-  *)
-    printf 'Error: invalid review verdict in %s: last non-empty line must be "審查結論：通過" or "審查結論：需修正" (got "%s")\n' "$OUTPUT" "$VERDICT" >&2
-    exit 1
-    ;;
-esac
+"${VERIFY[@]}"
+VERDICT=$(awk '{ sub(/\r$/, "") } NF { line = $0 } END { print line }' "$CANDIDATE")
+mv "$CANDIDATE" "$OUTPUT"
+printf 'Review report verified: %s (%s)\n' "$OUTPUT" "$VERDICT"

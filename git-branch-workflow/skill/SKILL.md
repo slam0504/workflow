@@ -88,8 +88,8 @@ description: >
   --output <紀錄 worktree>/<topic>/review-p<N>-r<M>.md
 ```
 
-- 轉接層依 `roles.conf` 的 `role.reviewer`（未設時回退 `role.auditor`）透過 `lib/wf-dispatch.sh` 以**全新唯讀 session** 執行（禁止續接參數）；若解析為 `host-subtask`（exit 5），將保留 `<output>.prompt.md`，整合者**不得於同對話自我審查**，須開啟獨立唯讀子任務讀取該檔並寫入 `--output`，完成後以最後非空行核對結論（`審查結論：通過` 或 `審查結論：需修正`）。
-- 腳本預設檢查最後非空行結論（亦可 `tail -n 1` 複核）：
+- 轉接層依 `roles.conf` 的 `role.reviewer`（未設時回退 `role.auditor`）透過 `lib/wf-dispatch.sh` 以**全新唯讀 session** 執行（禁止續接參數）；若解析為 `host-subtask`（exit 5），將保留提示檔（預設 `<output>.prompt.md`，重試以印出的路徑為準），整合者**不得於同對話自我審查**，須開啟獨立唯讀子任務讀取該檔，寫入本輪印出的 `.pending.*` 路徑。執行印出的 `verify-trailers.sh --review-response ... && mv ...`，驗證成功才更新 `--output`。
+- 回覆須各列一次完整基準及受審 SHA，附檔案行號或實測指令與結束碼。回傳 0 代表報告有效，仍須依最後非空行的 `審查結論：通過` 或 `審查結論：需修正` 處理。合併前的 `--review-report` 只接受通過。
   - 需修正：依第 4 節派新的 subagent 修正，再送下一輪（`<M>` 加 1）。
   - 通過：commit 並推送紀錄分支，以這份紀錄的受審 SHA 作為 4.5 的 `Reviewed-SHA`。
   - 檔案不存在、沒有合法結論行，或紀錄中的受審 SHA 與送審時不同：停止並回報，不要自行判定通過。

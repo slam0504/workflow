@@ -175,7 +175,7 @@ def _create_mock_clis(mock_bin: Path) -> None:
             'if [ -n "$out_file" ]; then\n'
             '  mkdir -p "$(dirname "$out_file")"\n'
             '  printf "%s\\n" \\\n'
-            '    "# Audit Report" "" "1. Scope" "2. AC" "3. Issues: none" "4. Unverified: none" "" "審計結論：通過" > "$out_file"\n'
+            '    "# Audit Report" "" "1. Scope: M1" "2. AC: src/app.sh:1" "3. Issues: none" "4. Unverified: none" "" "審計結論：通過" > "$out_file"\n'
             "fi\n"
         ).encode("utf-8")
     )
@@ -483,6 +483,36 @@ class TwCtxOptS1BddTests(unittest.TestCase):
             self.assertEqual(res_m99.returncode, 1, res_m99.stderr)
             self.assertTrue(res_m99.stderr.strip())
             self.assertFalse(out_m99.exists())
+
+    def test_pre_audit_conditions_and_utf8(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            repo = tmp / "repo"
+            _init_temp_git_repo(repo)
+            ms, pack, marker = tmp / "ms.md", tmp / "pack.md", tmp / "ran"
+            _write_boundary_milestones(ms)
+            plan = ms.read_text(encoding="utf-8")
+            cmd = [str(PRE_AUDIT_SCRIPT), "--workdir", str(repo), "--milestones", str(ms),
+                   "--milestone", "M1", "--round", "1", "--output", str(pack)]
+            (repo / "src/app.sh").write_text("TODO " + "字"*42 + "\nFIXME " + "😀"*34 + "\n",
+                                             encoding="utf-8")
+            for scope in ("其他欄位", "允許修改檔案"):
+                ms.write_text(plan.replace("允許修改檔案", scope).replace("`src/app.sh`", "other/"),
+                              encoding="utf-8")
+                result = _run_bash(cmd + ["--verify-cmd", "touch " + shlex.quote(str(marker))])
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertFalse(marker.exists())
+                self.assertIn("已跳過", pack.read_text(encoding="utf-8"))
+            ms.write_text(plan, encoding="utf-8")
+            for opts in ([], ["--verify-cmd", "  "], ["--verify-cmd", "false | cat"]):
+                result = _run_bash(cmd + opts)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                text = pack.read_text(encoding="utf-8")
+                self.assertIn("[硬阻塞:", text)
+                self.assertIn("字"*37 + "...", text)
+                self.assertIn("😀"*27 + "...", text)
+            self.assertIn("exit 1", text)
+            self.assertEqual(_run_bash(cmd + ["--verify-cmd", "true | cat"]).returncode, 0)
 
     def test_TWS1_S02_1_pre_audit_pass_and_review_pack(self) -> None:
         record_data_source(

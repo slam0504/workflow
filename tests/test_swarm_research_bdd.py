@@ -1061,6 +1061,13 @@ class SwarmResearchBddTests(unittest.TestCase):
             out_dir.mkdir(parents=True, exist_ok=True)
             synthesis = tmp / "research-synthesis.md"
 
+            roles_conf = tmp / "roles.conf"
+            _write_roles_conf(roles_conf, workdir, agent="agy")
+            args = [str(INVOKE_SWARM_SCRIPT), "--workdir", str(workdir),
+                    "--tasks", str(tasks_file), "--output-dir", str(out_dir),
+                    "--output", str(synthesis)]
+            dispatched = _run_bash(args + ["--config", str(roles_conf)])
+            self.assertEqual(dispatched.returncode, 5, dispatched.stderr)
             (out_dir / "task-t1.md").write_text(
                 "## Finding\nAuth uses JWT tokens (`auth/jwt.py:12`).\n",
                 encoding="utf-8",
@@ -1133,6 +1140,29 @@ class SwarmResearchBddTests(unittest.TestCase):
                 [str(CHECK_ARTIFACTS_SCRIPT), "research-synthesis", str(synthesis)]
             )
             self.assertEqual(chk.returncode, 0, f"{chk.stdout}\n{chk.stderr}")
+
+            original = synthesis.read_bytes()
+            tasks = tasks_file.read_text(encoding="utf-8")
+            for changed in (tasks.replace("auth/", "src/"), tasks.replace("Inspect auth", "Other")):
+                tasks_file.write_text(changed, encoding="utf-8")
+                stale = _run_bash(args + ["--synthesize-only"])
+                self.assertEqual(stale.returncode, 1, stale.stderr)
+                self.assertEqual(synthesis.read_bytes(), original)
+            tasks_file.write_text(tasks, encoding="utf-8")
+            retry = _run_bash(args + ["--config", str(roles_conf)])
+            self.assertEqual(retry.returncode, 1, retry.stderr)
+            subprocess.run(["git", "-C", str(workdir), "-c", "user.name=Test", "-c",
+                            "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "next"],
+                           check=True)
+            self.assertEqual(_run_bash(args + ["--synthesize-only"]).returncode, 1)
+            self.assertEqual(synthesis.read_bytes(), original)
+            legacy = tmp / "legacy"
+            legacy.mkdir()
+            for name in ("task-t1.md", "task-t2.md"):
+                shutil.copyfile(out_dir / name, legacy / name)
+            args[args.index(str(out_dir))] = str(legacy)
+            self.assertEqual(_run_bash(args + ["--synthesize-only"]).returncode, 1)
+            self.assertEqual(_run_bash(args + ["--config", str(roles_conf)]).returncode, 1)
 
     def test_SWARM_S04_1_bilingual_help_and_unknown_option_stderr(self) -> None:
         record_data_source(

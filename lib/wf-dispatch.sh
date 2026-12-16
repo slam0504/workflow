@@ -950,8 +950,45 @@ if [ -z "$CLI_BIN" ]; then
   exit 4
 fi
 
+OUTPUT_MODE=$(wf_agent_output_mode "$AGENT" || true)
+case "$OUTPUT_MODE" in
+  stdout|file) ;;
+  *)
+    printf 'Error: guardrail violation: unsupported output_mode "%s" for agent "%s"\n' "$OUTPUT_MODE" "$AGENT" >&2
+    exit 4
+    ;;
+esac
+
+OUT_PARENT=$(dirname "$OUTPUT")
+
+PROMPT_TMP=""
+TMP_OUT=""
+_wf_dispatch_cleanup() {
+  if [ -n "${PROMPT_TMP:-}" ]; then
+    rm -f "$PROMPT_TMP"
+  fi
+  if [ -n "${TMP_OUT:-}" ]; then
+    rm -f "$TMP_OUT"
+  fi
+}
+trap _wf_dispatch_cleanup EXIT
+
+# File-mode CLIs must never write into the last published output.
+AGENT_OUTPUT="$OUTPUT"
+if [ "$DRY_RUN" -eq 0 ]; then
+  mkdir -p "$OUT_PARENT"
+  if [ -d "$OUTPUT" ]; then
+    printf 'Error: output is a directory: %s\n' "$OUTPUT" >&2
+    exit 1
+  fi
+  if [ "$OUTPUT_MODE" = file ]; then
+    TMP_OUT=$(mktemp "${OUT_PARENT}/.wf-dispatch.tmp.XXXXXX")
+    AGENT_OUTPUT="$TMP_OUT"
+  fi
+fi
+
 RAW_ARGV=""
-if ! RAW_ARGV=$("agent_${AGENT}_readonly_argv" "$ROLE" "$WORKDIR" "$OUTPUT"); then
+if ! RAW_ARGV=$("agent_${AGENT}_readonly_argv" "$ROLE" "$WORKDIR" "$AGENT_OUTPUT"); then
   printf 'Error: guardrail violation: agent_%s_readonly_argv failed\n' "$AGENT" >&2
   exit 4
 fi
@@ -1056,30 +1093,6 @@ if ! RESOLVED_CLI_BIN=$(wf_resolve_cli_bin "$CLI_BIN"); then
 fi
 CMD[0]="$RESOLVED_CLI_BIN"
 
-OUTPUT_MODE=$(wf_agent_output_mode "$AGENT" || true)
-case "$OUTPUT_MODE" in
-  stdout|file) ;;
-  *)
-    printf 'Error: guardrail violation: unsupported output_mode "%s" for agent "%s"\n' "$OUTPUT_MODE" "$AGENT" >&2
-    exit 4
-    ;;
-esac
-
-OUT_PARENT=$(dirname "$OUTPUT")
-mkdir -p "$OUT_PARENT"
-
-PROMPT_TMP=""
-TMP_OUT=""
-_wf_dispatch_cleanup() {
-  if [ -n "${PROMPT_TMP:-}" ]; then
-    rm -f "$PROMPT_TMP"
-  fi
-  if [ -n "${TMP_OUT:-}" ]; then
-    rm -f "$TMP_OUT"
-  fi
-}
-trap _wf_dispatch_cleanup EXIT
-
 PROMPT_TMP=$(mktemp "${OUT_PARENT}/.wf-prompt.tmp.XXXXXX")
 cat "$PROMPT_FILE" > "$PROMPT_TMP"
 if [ "$RAG_ACTIVE" -eq 1 ]; then
@@ -1116,20 +1129,12 @@ case "$OUTPUT_MODE" in
     TMP_OUT=""
     ;;
   file)
-    rm -f "$OUTPUT"
-    rc=0
-    ("${CMD[@]}" < "$PROMPT_TMP") || rc=$?
-    rm -f "$PROMPT_TMP"
-    PROMPT_TMP=""
-    if [ "$rc" -ne 0 ]; then
-      exit "$rc"
-    fi
-    if [ ! -f "$OUTPUT" ] || [ ! -s "$OUTPUT" ]; then
-      if [ -f "$OUTPUT" ]; then
-        rm -f "$OUTPUT"
-      fi
+    ("${CMD[@]}" < "$PROMPT_TMP")
+    if [ ! -f "$TMP_OUT" ] || [ -L "$TMP_OUT" ] || [ ! -s "$TMP_OUT" ]; then
       printf 'Error: agent "%s" (%s) produced missing or empty output file: %s\n' "$AGENT" "$CLI_BIN" "$OUTPUT" >&2
       exit 1
     fi
+    mv "$TMP_OUT" "$OUTPUT"
+    TMP_OUT=""
     ;;
 esac

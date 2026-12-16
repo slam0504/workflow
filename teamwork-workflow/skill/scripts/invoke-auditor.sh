@@ -504,7 +504,7 @@ if [ "$CONFIRM_ROUND" -eq 1 ] && [ -z "$TIER" ] && [ -z "$MODEL" ]; then
   TIER="fast"
 fi
 
-DISPATCH_ARGS=(--role auditor --workdir "$WORKDIR" --output "$OUTPUT")
+DISPATCH_ARGS=(--role auditor --workdir "$WORKDIR")
 if [ -n "$AGENT" ]; then
   DISPATCH_ARGS+=(--agent "$AGENT")
 fi
@@ -526,7 +526,7 @@ fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
   rc=0
-  dispatch_out=$("$DISPATCH" "${DISPATCH_ARGS[@]}" --prompt-file "$REQUEST" --dry-run) || rc=$?
+  dispatch_out=$("$DISPATCH" "${DISPATCH_ARGS[@]}" --output "$OUTPUT" --prompt-file "$REQUEST" --dry-run) || rc=$?
   if [ "$rc" -ne 0 ]; then
     exit "$rc"
   fi
@@ -641,9 +641,9 @@ write_auditor_prompt() {
     fi
     printf '%s\n' \
       "" \
-      "你的最終回覆即為完整審計報告，必須包含：" \
+      "請依下列順序使用四個編號標題，逐節填寫內容（無則寫無），最後另列結論：" \
       "1. 審查範圍與依據" \
-      "2. 驗收標準逐項核對（附檔案路徑、行號或實測證據）" \
+      "2. 驗收標準逐項核對（須附 路徑:行號 或「實測：\`命令\` exit 碼」）" \
       '3. 問題清單（清楚區分 [阻塞] 與 [建議]；每條 [阻塞] 必附 <檔案路徑>:<行號> 或「證據：`<命令>` exit <碼>」實測證據）' \
       "4. 未驗證項目與原因（若因唯讀沙盒限制無法執行某指令，如實列出，不得假裝已驗證）" \
       "" \
@@ -693,24 +693,31 @@ if ! write_auditor_prompt "$PROMPT_FILE"; then
   exit 1
 fi
 
+CANDIDATE=""
+trap 'rm -f "$CANDIDATE" "$PROMPT_FILE"' EXIT
+if [ -d "$OUTPUT" ]; then
+  printf 'Error: output is a directory: %s\n' "$OUTPUT" >&2
+  exit 1
+fi
+CANDIDATE=$(mktemp "${OUTPUT}.pending.XXXXXX")
 rc=0
-"$DISPATCH" "${DISPATCH_ARGS[@]}" --prompt-file "$PROMPT_FILE" || rc=$?
+"$DISPATCH" "${DISPATCH_ARGS[@]}" --output "$CANDIDATE" --prompt-file "$PROMPT_FILE" || rc=$?
 
 if [ "$rc" -eq 0 ]; then
-  rm -f "$PROMPT_FILE"
-  bash "$CHECK_ARTIFACTS" audit "$OUTPUT"
-  verdict=$(tail -n 1 "$OUTPUT" | tr -d '\r')
+  bash "$CHECK_ARTIFACTS" audit "$CANDIDATE"
+  verdict=$(awk '{ sub(/\r$/, "") } NF { line = $0 } END { print line }' "$CANDIDATE")
+  mv "$CANDIDATE" "$OUTPUT"
   printf 'Audit report verified: %s (%s)\n' "$OUTPUT" "$verdict"
   exit 0
 fi
 
 if [ "$rc" -eq 5 ]; then
+  trap - EXIT
   printf '[HOST-SUBTASK] Auditor prompt retained at: %s\n' "$PROMPT_FILE" >&2
-  printf '[HOST-SUBTASK] Target audit output: %s\n' "$OUTPUT" >&2
-  printf '[HOST-SUBTASK] After host runs the independent readonly subtask and writes %s, verify with:\n' "$OUTPUT" >&2
-  printf '  bash %s audit %s\n' "$CHECK_ARTIFACTS" "$OUTPUT" >&2
+  printf '[HOST-SUBTASK] Target audit output: %s\n' "$CANDIDATE" >&2
+  printf '[HOST-SUBTASK] After host runs the independent readonly subtask and writes %s, verify with:\n' "$CANDIDATE" >&2
+  printf '  bash %q audit %q && mv %q %q\n' "$CHECK_ARTIFACTS" "$CANDIDATE" "$CANDIDATE" "$OUTPUT" >&2
   exit 5
 fi
 
-rm -f "$PROMPT_FILE"
 exit "$rc"
