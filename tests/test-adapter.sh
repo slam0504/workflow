@@ -804,6 +804,16 @@ out=$(PATH="$MOCK_PATH" MOCK_CODEX_EXIT=9 GIT_CEILING_DIRECTORIES="$WF_TEST_TMP"
   --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t9-codex-fail.md" 2>&1) || rc=$?
 wf_assert_rc "T9.8 file mode propagates CLI exit code" 9 "$rc" "$out"
 
+for retry in MOCK_CODEX_EXIT=9 MOCK_CODEX_NO_FILE=1 MOCK_CODEX_EMPTY=1; do
+  retry_file="${OUT_DIR}/retry.md"
+  printf 'original\n' > "$retry_file"
+  rc=0
+  out=$(env PATH="$MOCK_PATH" "$retry" "$DISPATCH" --role auditor --agent codex --workdir "$GIT_WORK" \
+    --prompt-file "$PROMPT_FILE" --output "$retry_file" 2>&1) || rc=$?
+  wf_assert_rc_nonzero "Retry with $retry fails" "$rc" "$out"
+  wf_assert_eq "Retry with $retry preserves report" "original" "$(cat "$retry_file" 2>/dev/null || true)"
+done
+
 # S1: file mode CLI exits 0 without creating file or creating empty file -> exit 1
 rm -f "${OUT_DIR}/t9-codex-nofile.md"
 rc=0
@@ -999,4 +1009,4 @@ neg_eof_out=$(
 ) || rc=$?
 wf_assert_rc_nonzero "T11.13 assert_no_continuation_flags rejects trailing ARG=--config at EOF" "$rc" "$neg_eof_out"
 
-wf_test_summary 237
+wf_test_summary 243

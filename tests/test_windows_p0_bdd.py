@@ -1013,7 +1013,7 @@ class WindowsP0BddTests(unittest.TestCase):
             "WINP0_S05_2",
             self._test_id(),
             "sandbox",
-            "GCP wf-win-2022 Windows Server 2022 IAP SSH e2e verification of P0 items and 267 bdd-acceptance tests",
+            "GCP wf-win-2022 Windows Server 2022 IAP SSH e2e verification of P0 items and 270 bdd-acceptance tests",
         )
         if os.environ.get("WINP0_RUN_GCP_SANDBOX") != "1":
             self.skipTest(
@@ -1191,7 +1191,7 @@ py_bin=$(wf_python_bin)
   exit 1
 }
 
-# (d) Full 267 bdd-acceptance/tools/tests suite on Windows
+# (d) Full 270 bdd-acceptance/tools/tests suite on Windows
 PYTHONDONTWRITEBYTECODE=1 "$py_bin" -m unittest discover -s bdd-acceptance/tools/tests
 """
 
@@ -1252,9 +1252,9 @@ PYTHONDONTWRITEBYTECODE=1 "$py_bin" -m unittest discover -s bdd-acceptance/tools
                     check=False,
                 )
                 combined = res_ssh.stdout + "\n" + res_ssh.stderr
-                # AC-ASSERT: WINP0_S05_2 Windows Server 2022 sandbox passes P0 checks and 267 bdd-acceptance tests
+                # AC-ASSERT: WINP0_S05_2 Windows Server 2022 sandbox passes P0 checks and 270 bdd-acceptance tests
                 self.assertEqual(res_ssh.returncode, 0, combined)
-                self.assertIn("Ran 267 tests", combined)
+                self.assertIn("Ran 270 tests", combined)
                 self.assertIn("OK", combined)
             finally:
                 if archive_path.exists():

@@ -148,7 +148,7 @@ printf '%s\n' \
   '    printf '\''%s\n'\'' "# Milestones: mock" "" "## 規劃總覽" "Mock overview" "" "## 介面契約與共用規範" "Mock contract" "" "## 里程碑清單" "" "### M1: Mock" "- **目標**：Mock" "- **子任務**：" "  - [ ] Mock task" "- **自動化驗收指令**：echo ok" "" "## 平行工作軌與風險控管" "Mock risks"' \
   '    ;;' \
   '  valid-audit)' \
-  '    printf '\''%s\n'\'' "# Audit Report" "" "1. Scope" "2. AC" "3. Issues: none" "4. Unverified: none" "" "審計結論：通過"' \
+  '    printf '\''%s\n'\'' "# Audit Report" "" "1. Scope: M1" "2. AC: src/app.sh:1" "3. Issues: none" "4. Unverified: none" "" "審計結論：通過"' \
   '    ;;' \
   '  invalid-milestones)' \
   '    printf '\''%s\n'\'' "invalid milestones content"' \
@@ -204,7 +204,7 @@ printf '%s\n' \
   '  mode="${MOCK_CODEX_MODE:-valid-audit}"' \
   '  case "$mode" in' \
   '    valid-audit)' \
-  '      printf '\''%s\n'\'' "# Audit Report" "" "1. Scope" "2. AC" "3. Issues: none" "4. Unverified: none" "" "審計結論：通過" > "$out_file"' \
+  '      printf '\''%s\n'\'' "# Audit Report" "" "1. Scope: M1" "2. AC: src/app.sh:1" "3. Issues: none" "4. Unverified: none" "" "審計結論：通過" > "$out_file"' \
   '      ;;' \
   '    valid-milestones)' \
   '      printf '\''%s\n'\'' "# Milestones: mock" "" "## 規劃總覽" "Mock overview" "" "## 介面契約與共用規範" "Mock contract" "" "## 里程碑清單" "" "### M1: Mock" "- **目標**：Mock" "- **子任務**：" "  - [ ] Mock task" "- **自動化驗收指令**：echo ok" "" "## 平行工作軌與風險控管" "Mock risks" > "$out_file"' \
@@ -216,7 +216,7 @@ printf '%s\n' \
   '      printf '\''%s\n'\'' "invalid milestones" > "$out_file"' \
   '      ;;' \
   '    valid-audit-domain-reminder)' \
-  '      printf '\''%s\n'\'' "# Audit Report" "" "1. Scope" "2. AC" "3. Issues:" "- [領域提醒] Confirm 0.85 safety buffer for UPS load." "4. Unverified: none" "" "審計結論：通過" > "$out_file"' \
+  '      printf '\''%s\n'\'' "# Audit Report" "" "1. Scope: M1" "2. AC: src/app.sh:1" "3. Issues:" "- [領域提醒] Confirm 0.85 safety buffer for UPS load." "4. Unverified: none" "" "審計結論：通過" > "$out_file"' \
   '      ;;' \
   '  esac' \
   'fi' \
@@ -636,11 +636,13 @@ rc=0
 out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_MODE=invalid-milestones "$PLANNER" --workdir "$GIT_WORK" --request "$REQ_FILE" --output "${OUT_DIR}/t5-bad-p.md" --config "$cfg_3" 2>&1) || rc=$?
 wf_assert_rc_nonzero "T5.11 planner rejects invalid milestones via check-artifacts.sh" "$rc" "$out"
 
-rm -f "${OUT_DIR}/t5-bad-a.md"
+printf 'prior\n' > "${OUT_DIR}/t5-bad-a.md"
 rc=0
 out=$(PATH="$MOCK_PATH" MOCK_CODEX_MODE=invalid-audit GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" \
   "$AUDITOR" --mode final --workdir "$GIT_WORK" --request "$REQ_FILE" --milestones "$MS_FILE" --output "${OUT_DIR}/t5-bad-a.md" --config "$cfg_3" 2>&1) || rc=$?
 wf_assert_rc_nonzero "T5.12 auditor rejects invalid audit via check-artifacts.sh" "$rc" "$out"
+
+wf_assert_eq "T5.12a invalid audit preserves prior report" "prior" "$(cat "${OUT_DIR}/t5-bad-a.md")"
 
 # --agent + --tier pass-through without config file (supports M6 wrapper reuse)
 rm -f "$CLAUDE_LOG" "${OUT_DIR}/t5-agent-p.md"
@@ -1056,4 +1058,4 @@ out=$(PATH="$MOCK_PATH" MOCK_CODEX_MODE="valid-audit-domain-reminder" \
 wf_assert_rc "T9.24 auditor report with [領域提醒] exits 0 and passes check-artifacts" 0 "$rc" "$out"
 wf_assert_contains "T9.25 auditor report with [領域提醒] prints verified message" "$out" "Audit report verified: ${OUT_DIR}/t9-audit-reminder\\.md \\(審計結論：通過\\)"
 
-wf_test_summary 242
+wf_test_summary 243

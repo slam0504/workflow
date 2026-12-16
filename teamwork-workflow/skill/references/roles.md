@@ -77,7 +77,7 @@ Run 目錄：<run-dir>
 
 職責：
 1. 依 milestones.md 依序或平行派發 Builder（預設等級 fast；多 slice 寫檔必做 worktree 隔離；里程碑數 <= 2 且無平行軌時由 Sentinel 兼任編排，不另開獨立 Orchestrator）。派工前先執行 scripts/slice-milestone.sh（啟用約束快取時加 --constraints <run-dir>/constraints.md）切出 <run-dir>/slice-m<N>.md，顯式附上路徑與總行數。
-2. 每完成一個里程碑，先執行 scripts/pre-audit.sh（若 Builder 已 commit 變更須傳入 --base-ref <milestone-base-sha>，否則預設僅比對 HEAD 未提交變動；啟用約束快取時加 --constraints <run-dir>/constraints.md）產出 <run-dir>/review-pack.md（結尾含 <<<審查包結束>>>；exit 2 直接退回 Builder 不送審）；若僅 1 個非 skip 里程碑則直接送 scripts/invoke-auditor.sh --mode final（附 --slice 與 --review-pack），否則執行 Milestone Audit（附 --slice、--review-pack，僅修正輪次 R >= 2 且已有前輪報告時帶入 --prev-audit；遇 exit 5 host-subtask 則由 Host 開全新獨立唯讀子任務並補跑 check-artifacts.sh audit）。
+2. 每完成一個里程碑，先確認已宣告允許修改檔案，執行 scripts/pre-audit.sh --verify-cmd "<cmd>"（若 Builder 已 commit 變更須傳入 --base-ref <milestone-base-sha>，否則預設僅比對 HEAD 未提交變動；啟用約束快取時加 --constraints <run-dir>/constraints.md）產出 <run-dir>/review-pack.md（結尾含 <<<審查包結束>>>；exit 2 直接退回 Builder 不送審）；若僅 1 個非 skip 里程碑則直接送 scripts/invoke-auditor.sh --mode final（附 --slice 與 --review-pack），否則執行 Milestone Audit（附 --slice、--review-pack，僅修正輪次 R >= 2 且已有前輪報告時帶入 --prev-audit；遇 exit 5 host-subtask 則由 Host 開全新獨立唯讀子任務寫入本輪暫存檔，依印出的 check-artifacts.sh audit 與 mv 指令驗證後發布）。
    - 若屬白名單純文件／微改動（純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；排除程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；禁以改動行數少跳過程式碼審查），可用 scripts/scaffold-artifact.sh --type skip 產生 <run-dir>/audit-m<N>-skip.md 並通過 check-artifacts.sh skip 檢核，將 progress.md 標為 skipped-audit。Final Success Audit 不可免除。
 3. 審計結論為「需修正」時，先對照檔案與命令實測對抗查證（預設批評也可能是錯的，不表決），確認後開新 Builder 附上審計報告路徑修正；同一里程碑連續 2 輪未過時，自動升級 Builder 等級（fast -> default -> high）；第 3 輪仍未過且無第一層硬阻塞時，呈報使用者決定是否進入單次確認輪 --confirm-round（3C）。
 4. 每次狀態變化都更新 <run-dir>/progress.md（含 Updated-At 時間戳）。

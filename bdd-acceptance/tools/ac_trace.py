@@ -1498,9 +1498,9 @@ def case_views(ctx: Context, run: RunResult, case_ids: list | None = None) -> li
     """逐案例整理本次結果（判定與報告共用）。"""
     declared: dict = {}
     for d in run.data_sources:
-        t = d.get("test")
-        if isinstance(t, str) and d.get("mode") is not None:
-            declared.setdefault(t, []).append(str(d["mode"]))
+        cid, tid = d.get("case"), d.get("test")
+        if isinstance(cid, str) and isinstance(tid, str) and d.get("mode") is not None:
+            declared.setdefault((cid, tid), []).append(str(d["mode"]))
     views = []
     selected = [(cid, ctx.spec.cases[cid]) for cid in case_ids] if case_ids is not None else list(ctx.spec.cases.items())
     for cid, case in selected:
@@ -1517,7 +1517,7 @@ def case_views(ctx: Context, run: RunResult, case_ids: list | None = None) -> li
             if lines is not None:
                 pat = re.compile(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(test_name(tid)))
                 line = next((n for n, ln in enumerate(lines, 1) if pat.search(ln)), None)
-            tests.append(TestView(tid, run.results.get(tid), declared.get(tid, []), src_of[tid], line))
+            tests.append(TestView(tid, run.results.get(tid), declared.get((cid, tid), []), src_of[tid], line))
         # 結果狀態
         notes = []
         if not tests:

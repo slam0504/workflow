@@ -36,7 +36,7 @@ usage() {
     '  --constraints <file>      Optional constraints.md cache filtered by changed paths' \
     '  --log-dir <dir>           Optional log directory (default: <output-dir>/logs)' \
     '  --base-ref <ref>          Optional git base ref for diff (default: HEAD)' \
-    '  --verify-cmd <cmd>        Optional verification command to run in workdir' \
+    '  --verify-cmd <cmd>        Required verification command (isolated Bash with pipefail)' \
     '  --max-log-lines <N>       Max tail lines embedded in review-pack (default: 30)' \
     '  -h, --help                Show this help message'
 }
@@ -710,14 +710,65 @@ else
   ALLOW_MODE="unset"
 fi
 
-# Snapshot pre-verify state in isolated sandbox, execute optional --verify-cmd, then re-inspect sandbox
+check_boundaries() {
+  if [ -n "$RESOLVED_BASE" ]; then
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff --no-renames --name-only "$RESOLVED_BASE" | awk 'NF && !seen[$0]++ { print }' > "$CHANGED_FILE"
+  else
+    {
+      git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached --no-renames --name-only
+      git -C "$INSPECT_DIR" -c core.quotePath=false diff --no-renames --name-only
+    } | awk 'NF && !seen[$0]++ { print }' > "$CHANGED_FILE"
+  fi
+
+  git -C "$INSPECT_DIR" -c core.quotePath=false ls-files --others --exclude-standard | awk 'NF && !seen[$0]++ { print }' > "$UNTRACKED_FILE"
+
+  while IFS= read -r chg || [ -n "$chg" ]; do
+    [ -z "$chg" ] && continue
+    if path_matches_any "$chg" "$FORBID_FILE"; then
+      printf -- '- [硬阻塞:越界修改] `%s`（命中禁止修改檔案）\n' "$chg" >> "$HARD_BLOCKS_FILE"
+      HARD_BLOCK=1
+    elif [ "$ALLOW_MODE" = "none" ]; then
+      printf -- '- [硬阻塞:越界修改] `%s`（允許修改檔案為空／無，禁止修改任何檔案）\n' "$chg" >> "$HARD_BLOCKS_FILE"
+      HARD_BLOCK=1
+    elif [ "$ALLOW_MODE" = "list" ] && ! path_matches_any "$chg" "$ALLOW_FILE"; then
+      printf -- '- [硬阻塞:越界修改] `%s`（超出允許修改檔案範圍）\n' "$chg" >> "$HARD_BLOCKS_FILE"
+      HARD_BLOCK=1
+    fi
+  done < "$CHANGED_FILE"
+
+  while IFS= read -r unt || [ -n "$unt" ]; do
+    [ -z "$unt" ] && continue
+    if path_matches_any "$unt" "$FORBID_FILE"; then
+      printf -- '- [硬阻塞:未追蹤殘留檔] `%s`（命中禁止修改檔案）\n' "$unt" >> "$HARD_BLOCKS_FILE"
+      HARD_BLOCK=1
+    elif [ "$ALLOW_MODE" = "none" ]; then
+      printf -- '- [硬阻塞:未追蹤殘留檔] `%s`（允許修改檔案為空／無，禁止新增任何檔案）\n' "$unt" >> "$HARD_BLOCKS_FILE"
+      HARD_BLOCK=1
+    elif ! path_matches_any "$unt" "$ALLOW_FILE"; then
+      printf -- '- [硬阻塞:未追蹤殘留檔] `%s`（不在允許修改檔案範圍內）\n' "$unt" >> "$HARD_BLOCKS_FILE"
+      HARD_BLOCK=1
+    fi
+  done < "$UNTRACKED_FILE"
+}
+
+# Check the original tree before copying it or executing any command.
+HARD_BLOCK=0
+if [ "$ALLOW_MODE" = "unset" ]; then
+  printf -- '- [硬阻塞:缺少修改範圍] 未宣告允許修改檔案\n' >> "$HARD_BLOCKS_FILE"
+  HARD_BLOCK=1
+fi
+if [[ ! "$VERIFY_CMD" =~ [^[:space:]] ]]; then
+  printf -- '- [硬阻塞:缺少驗收指令] 必須提供 --verify-cmd\n' >> "$HARD_BLOCKS_FILE"
+  HARD_BLOCK=1
+fi
+check_boundaries
+
 VERIFY_LOG=""
 VERIFY_RC=""
 VERIFY_LOG_LINES=0
 VERIFY_SKIPPED_SYMLINK=0
 VERIFY_SKIPPED_ISOLATION=0
-HARD_BLOCK=0
-if [ -n "$VERIFY_CMD" ]; then
+if [ "$HARD_BLOCK" -eq 0 ]; then
   TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/preaudit-sandbox.XXXXXX") || exit 1
   SANDBOX_WORK="${TMP_DIR}/verify-sandbox"
   mkdir -p "$SANDBOX_WORK"
@@ -753,10 +804,13 @@ if [ -n "$VERIFY_CMD" ]; then
       mkdir -p "$LOG_DIR"
       MS_LOWER=$(printf '%s' "$MILESTONE" | LC_ALL=C tr '[:upper:]' '[:lower:]')
       VERIFY_LOG="${LOG_DIR}/${MS_LOWER}-r${ROUND}-verify.log"
+      if ! (set -C; : > "$VERIFY_LOG") 2>/dev/null; then
+        VERIFY_LOG=$(mktemp "${VERIFY_LOG}.XXXXXX")
+      fi
       VERIFY_RC=0
       (
         unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-        cd "$SANDBOX_WORK" && /bin/bash -c "$VERIFY_CMD"
+        cd "$SANDBOX_WORK" && /bin/bash -o pipefail -c "$VERIFY_CMD"
       ) > "$VERIFY_LOG" 2>&1 || VERIFY_RC=$?
       VERIFY_LOG_LINES=$(count_lines "$VERIFY_LOG")
       capture_worktree_snapshot "$SANDBOX_WORK" "$POST_SNAP_FILE"
@@ -765,16 +819,15 @@ if [ -n "$VERIFY_CMD" ]; then
   fi
 fi
 
-# Collect tracked changed files, untracked files, diff stat, and raw diff from inspect dir
+# Check for new out-of-scope paths introduced by the command as well.
+if [ -n "$VERIFY_RC" ]; then
+  check_boundaries
+fi
+
 if [ -n "$RESOLVED_BASE" ]; then
-  git -C "$INSPECT_DIR" -c core.quotePath=false diff --name-only "$RESOLVED_BASE" | awk 'NF && !seen[$0]++ { print }' > "$CHANGED_FILE"
   git -C "$INSPECT_DIR" -c core.quotePath=false diff --stat --no-color "$RESOLVED_BASE" > "$DIFF_STAT_FILE"
   git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --no-color --no-ext-diff "$RESOLVED_BASE" > "$DIFF_RAW_FILE"
 else
-  {
-    git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached --name-only
-    git -C "$INSPECT_DIR" -c core.quotePath=false diff --name-only
-  } | awk 'NF && !seen[$0]++ { print }' > "$CHANGED_FILE"
   {
     git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached --stat --no-color
     git -C "$INSPECT_DIR" -c core.quotePath=false diff --stat --no-color
@@ -785,37 +838,7 @@ else
   } > "$DIFF_RAW_FILE"
 fi
 
-git -C "$INSPECT_DIR" -c core.quotePath=false ls-files --others --exclude-standard | awk 'NF && !seen[$0]++ { print }' > "$UNTRACKED_FILE"
-
-while IFS= read -r chg || [ -n "$chg" ]; do
-  [ -z "$chg" ] && continue
-  if path_matches_any "$chg" "$FORBID_FILE"; then
-    printf -- '- [硬阻塞:越界修改] `%s`（命中禁止修改檔案）\n' "$chg" >> "$HARD_BLOCKS_FILE"
-    HARD_BLOCK=1
-  elif [ "$ALLOW_MODE" = "none" ]; then
-    printf -- '- [硬阻塞:越界修改] `%s`（允許修改檔案為空／無，禁止修改任何檔案）\n' "$chg" >> "$HARD_BLOCKS_FILE"
-    HARD_BLOCK=1
-  elif [ "$ALLOW_MODE" = "list" ] && ! path_matches_any "$chg" "$ALLOW_FILE"; then
-    printf -- '- [硬阻塞:越界修改] `%s`（超出允許修改檔案範圍）\n' "$chg" >> "$HARD_BLOCKS_FILE"
-    HARD_BLOCK=1
-  fi
-done < "$CHANGED_FILE"
-
-while IFS= read -r unt || [ -n "$unt" ]; do
-  [ -z "$unt" ] && continue
-  if path_matches_any "$unt" "$FORBID_FILE"; then
-    printf -- '- [硬阻塞:未追蹤殘留檔] `%s`（命中禁止修改檔案）\n' "$unt" >> "$HARD_BLOCKS_FILE"
-    HARD_BLOCK=1
-  elif [ "$ALLOW_MODE" = "none" ]; then
-    printf -- '- [硬阻塞:未追蹤殘留檔] `%s`（允許修改檔案為空／無，禁止新增任何檔案）\n' "$unt" >> "$HARD_BLOCKS_FILE"
-    HARD_BLOCK=1
-  elif ! path_matches_any "$unt" "$ALLOW_FILE"; then
-    printf -- '- [硬阻塞:未追蹤殘留檔] `%s`（不在允許修改檔案範圍內）\n' "$unt" >> "$HARD_BLOCKS_FILE"
-    HARD_BLOCK=1
-  fi
-done < "$UNTRACKED_FILE"
-
-if [ -n "$VERIFY_CMD" ] && [ "$VERIFY_SKIPPED_SYMLINK" -eq 0 ] && [ "$VERIFY_SKIPPED_ISOLATION" -eq 0 ]; then
+if [ -n "$VERIFY_RC" ]; then
   if [ "$VERIFY_RC" -ne 0 ]; then
     printf -- '- [硬阻塞:驗收指令失敗] `%s` exit %s（完整 log：%s）\n' "$VERIFY_CMD" "$VERIFY_RC" "$VERIFY_LOG" >> "$HARD_BLOCKS_FILE"
     HARD_BLOCK=1
@@ -870,7 +893,11 @@ if [ -s "$DIFF_RAW_FILE" ]; then
             gsub(/^[[:space:]]+/, "", snippet)
             gsub(/`/, "'"'"'", snippet)
             if (length(snippet) > 120) {
-              snippet = substr(snippet, 1, 117) "..."
+              # LC_ALL=C counts bytes. Back up if the first omitted byte
+              # continues a UTF-8 character.
+              cut_at = 117
+              while (cut_at > 0 && substr(snippet, cut_at + 1, 1) ~ /[\200-\277]/) cut_at--
+              snippet = substr(snippet, 1, cut_at) "..."
             }
             printf "- [紅旗:新增行關鍵字] %s:%d -> `%s`\n", cur_file, line_no, snippet
           }
@@ -972,6 +999,8 @@ if [ "$ALLOW_MODE" = "none" ]; then
   else
     ALLOW_DESC="（空白清單／禁止修改任何檔案）"
   fi
+elif [ "$ALLOW_MODE" = "unset" ]; then
+  ALLOW_DESC="（未宣告，禁止送審）"
 else
   ALLOW_DESC=$(format_pattern_list "$ALLOW_FILE")
 fi
@@ -1030,6 +1059,8 @@ FORBID_DESC=$(format_pattern_list "$FORBID_FILE")
       printf -- '- 驗收指令：`%s` -> 已跳過（驗收沙盒偵測到逃逸符號連結，已拒絕執行）\n' "$VERIFY_CMD"
     elif [ "$VERIFY_SKIPPED_ISOLATION" -eq 1 ]; then
       printf -- '- 驗收指令：`%s` -> 已跳過（驗收沙盒工作樹或 gitdir 未嚴格落於沙盒目錄內，已拒絕執行）\n' "$VERIFY_CMD"
+    elif [ -z "$VERIFY_RC" ]; then
+      printf -- '- 驗收指令：已跳過（前置檢查未通過）\n'
     else
       printf -- '- 驗收指令：`%s` -> exit %s\n' "$VERIFY_CMD" "$VERIFY_RC"
       printf -- '- 完整 log：%s（%s 行）\n' "$VERIFY_LOG" "$VERIFY_LOG_LINES"
@@ -1072,6 +1103,8 @@ FORBID_DESC=$(format_pattern_list "$FORBID_FILE")
 
 mkdir -p "$OUT_DIR"
 OUT_TMP=$(mktemp "${OUT_DIR}/.$(basename "$OUTPUT").tmp.XXXXXX") || exit 1
+python_bin=$(wf_python_bin)
+"$python_bin" -c 'import sys; open(sys.argv[1], encoding="utf-8").read()' "$RP_TMP"
 cat "$RP_TMP" > "$OUT_TMP"
 mv "$OUT_TMP" "$OUTPUT"
 OUT_TMP=""

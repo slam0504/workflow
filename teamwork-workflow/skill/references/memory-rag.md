@@ -36,7 +36,7 @@
    bash ./scripts/pre-audit.sh \
      --workdir <target-repo-dir> --milestones <run-dir>/milestones.md \
      --milestone M<N> --round <R> --constraints <run-dir>/constraints.md \
-     --output <run-dir>/review-pack.md
+     --verify-cmd "<cmd>" --output <run-dir>/review-pack.md
    ```
    依實際追蹤變更與未追蹤檔案清單過濾出命中約束與 `*` 全域規則，完整保留原行來源與雜湊標記，輸出至 `## 命中約束清單`（位於 `<<<審查包結束>>>` 之前）。
 3. **缺檔安全失敗**：若指定 `--constraints <file>` 但檔案不存在，兩支腳本皆立刻回傳 `exit 1` 並停止，不建立或殘留 `--output`。

@@ -515,6 +515,8 @@ EOF
 cat > "$RUN_DIR/audit-block-fence-ignored.md" <<'EOF'
 # Audit
 
+無問題，以下僅為範例。
+
 ```markdown
 - [阻塞] fenced code block 內的範例不應觸發
 ### [阻塞] fenced code block 內的標題不應觸發
@@ -645,6 +647,17 @@ cat > "$RUN_DIR/audit-block-empty-heading-fence.md" <<'EOF'
 
 審計結論：通過
 EOF
+
+# Supply a complete report around the individual issue-format fixtures.
+for audit_fixture in "$RUN_DIR"/audit-*.md; do
+  {
+    printf '## 審查範圍與依據\nM1\n## 驗收標準逐項核對\nAC-1 src/app.sh:1\n## 問題清單\n'
+    sed '1d; $d' "$audit_fixture"
+    printf '\n## 未驗證項目與原因\n無\n'
+    tail -n 1 "$audit_fixture"
+  } > "$audit_fixture.tmp"
+  mv "$audit_fixture.tmp" "$audit_fixture"
+done
 
 assert_ok "audit report with 通過 passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-pass.md"
 assert_ok "audit report with 需修正 passes" bash "$SCRIPTS_DIR/check-artifacts.sh" audit "$RUN_DIR/audit-fix.md"
@@ -1205,7 +1218,7 @@ if [[ -n "${MOCK_CODEX_PROMPT_OUT:-}" ]]; then
 else
   cat >/dev/null
 fi
-printf '# Audit\n\n審計結論：通過\n' > "$OUT"
+printf '1. Scope: M1\n2. AC: src/app.sh:1\n3. Issues: none\n4. Unverified: none\n審計結論：通過\n' > "$OUT"
 EOF
 chmod +x "$MOCK_BIN/codex"
 

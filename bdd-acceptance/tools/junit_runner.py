@@ -2,7 +2,7 @@
 """以 Python 標準函式庫執行 unittest 並輸出 JUnit XML。
 
 用法：junit_runner.py --out DIR [--pattern GLOB] START_DIR
-在 DIR 寫 junit.xml；有任一 failure 或 error 時結束碼為 1，否則為 0。
+在 DIR 寫 junit.xml；未執行任何測試、有任一 failure 或 error 時結束碼為 1，否則為 0。
 單一檔案、只用標準函式庫，可被複製到其他位置執行。
 """
 import argparse
@@ -61,7 +61,7 @@ class JunitResult(unittest.TestResult):
 
     def addExpectedFailure(self, test, err):
         super().addExpectedFailure(test, err)
-        self._add(test, "pass")
+        self._add(test, "skipped", message="expected failure: " + err[0].__name__)
 
     def addUnexpectedSuccess(self, test):
         super().addUnexpectedSuccess(test)
@@ -117,8 +117,8 @@ def main(argv=None):
     failed = len(result.failures) + len(result.errors) + len(result.unexpectedSuccesses)
     print("Ran %d tests: %d failure(s), %d error(s), %d skipped"
           % (len(result.records), sum(1 for r in result.records if r[3] == "failure"),
-             sum(1 for r in result.records if r[3] == "error"), len(result.skipped)))
-    return 1 if failed or any(r[3] in ("failure", "error") for r in result.records) else 0
+             sum(1 for r in result.records if r[3] == "error"), int(testsuite.get("skipped"))))
+    return 1 if not result.testsRun or failed or any(r[3] in ("failure", "error") for r in result.records) else 0
 
 
 if __name__ == "__main__":

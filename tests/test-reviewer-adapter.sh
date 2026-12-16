@@ -84,7 +84,7 @@ printf '%s\n' \
   'if [ -n "${MOCK_CLAUDE_OUTPUT_TEXT:-}" ]; then' \
   '  printf '\''%s\n'\'' "$MOCK_CLAUDE_OUTPUT_TEXT"' \
   'else' \
-  '  printf '\''基準 SHA：abc1234\n受審 SHA：def5678\n審查結論：通過\n'\''' \
+  '  printf '\''基準 SHA：1111111111111111111111111111111111111111\n受審 SHA：2222222222222222222222222222222222222222\n驗證結果：src/app.sh:1\n未驗證項目：無\n審查結論：通過\n'\''' \
   'fi' \
   > "${MOCK_BIN}/claude"
 chmod +x "${MOCK_BIN}/claude"
@@ -125,7 +125,7 @@ printf '%s\n' \
   '  elif [ -n "${MOCK_CODEX_OUTPUT_TEXT:-}" ]; then' \
   '    printf '\''%s\n'\'' "$MOCK_CODEX_OUTPUT_TEXT" > "$out_file"' \
   '  else' \
-  '    printf '\''基準 SHA：abc1234\n受審 SHA：def5678\n審查結論：通過\n'\'' > "$out_file"' \
+  '    printf '\''基準 SHA：1111111111111111111111111111111111111111\n受審 SHA：2222222222222222222222222222222222222222\n驗證結果：src/app.sh:1\n未驗證項目：無\n審查結論：通過\n'\'' > "$out_file"' \
   '  fi' \
   'fi' \
   > "${MOCK_BIN}/codex"
@@ -246,6 +246,7 @@ wf_assert_contains "T1.19 prompt contains handoff path" "$prompt_data" "handoff-
 wf_assert_contains "T1.20 prompt references 4.4 and dual-layer blocking" "$prompt_data" '4\.4'
 wf_assert_contains "T1.21 prompt enforces dual-layer blocking" "$prompt_data" '雙層阻塞'
 wf_assert_contains "T1.22 prompt enforces strict verdict line" "$prompt_data" '審查結論：通過.*審查結論：需修正'
+wf_assert_contains "T1.22a prompt preserves backticked command" "$prompt_data" '`命令` exit'
 assert_prompt_neutral "T1.23 3-agent prompt" "$prompt_data"
 
 # Explicit role.reviewer=claude overrides role.auditor=codex
@@ -256,7 +257,12 @@ rev_1b="${OUT_DIR}/review-p1-r2.md"
 rm -f "$CLAUDE_LOG" "$rev_1b" "${rev_1b}.prompt.md"
 rc=0
 out=$(PATH="$MOCK_PATH" MOCK_CLAUDE_LOG="$CLAUDE_LOG" \
-  MOCK_CLAUDE_OUTPUT_TEXT=$'發現第一層硬阻塞\n審查結論：需修正\n' \
+  MOCK_CLAUDE_OUTPUT_TEXT="基準 SHA：$BASE_SHA
+受審 SHA：$REVIEW_SHA
+[阻塞] 發現第一層硬阻塞 src/app.sh:2
+驗證結果：失敗
+未驗證項目：無
+審查結論：需修正" \
   "$INVOKE" \
   --workdir "$WORK_DIR" \
   --base-sha "$BASE_SHA" \
@@ -361,6 +367,41 @@ wf_assert_contains "T2.16 agy exit 5 warns against self-review" "$out" '自我�
 assert_prompt_neutral "T2.17 agy preserved prompt" "$(cat "${rev_1a}.prompt.md")"
 
 # ============================================================
+# The fallback has the same validator as the external CLI. A prior output
+# cannot be mistaken for the new candidate.
+wf_assert_contains "T2.18 host validates both revisions" "$out" 'verify-trailers.sh --review-response .*pending.* --expected-base-sha .* --expected-sha .* && mv '
+pending=$(printf '%s\n' "$out" | sed -n 's/^\[HOST-SUBTASK\] output: //p' | tail -n 1)
+wf_assert_eq "T2.19 fallback uses an empty candidate" "" "$(cat "$pending")"
+verify=("${REPO_ROOT}/git-branch-workflow/skill/scripts/verify-trailers.sh"
+        --review-response "$pending" --expected-base-sha "$BASE_SHA" --expected-sha "$REVIEW_SHA")
+sed "s/$REVIEW_SHA/$BASE_SHA/" "$rev_1" > "$pending"
+rc=0
+out=$("${verify[@]}" 2>&1) || rc=$?
+wf_assert_rc "T2.20 fallback rejects wrong SHA" 1 "$rc" "$out"
+cp "$rev_1b" "$pending"
+rc=0
+out=$("${verify[@]}" 2>&1) || rc=$?
+wf_assert_rc "T2.21 fallback accepts valid correction request" 0 "$rc" "$out"
+rc=0
+out=$("${REPO_ROOT}/git-branch-workflow/skill/scripts/verify-trailers.sh" --review-report "$pending" --expected-sha "$REVIEW_SHA" 2>&1) || rc=$?
+wf_assert_rc "T2.22 correction request does not authorize merge" 1 "$rc" "$out"
+
+# Only the current round's fields may establish the requested revisions.
+for prefix in "前輪基準 SHA" "非基準 SHA" "Main-Base-SHA"; do
+  printf '%s：%s\n受審 SHA：%s\nsrc/app.sh:1\n審查結論：通過\n' "$prefix" "$BASE_SHA" "$REVIEW_SHA" > "$pending"
+  rc=0
+  out=$("${verify[@]}" 2>&1) || rc=$?
+  wf_assert_rc "Reject substitute field: $prefix" 1 "$rc" "$out"
+done
+printf '基準 SHA：%s\n前輪受審 SHA：%s\nsrc/app.sh:1\n審查結論：通過\n' "$BASE_SHA" "$REVIEW_SHA" > "$pending"
+rc=0
+out=$("${verify[@]}" 2>&1) || rc=$?
+wf_assert_rc "Reject a previous review as the current reviewed SHA" 1 "$rc" "$out"
+printf '%s\n' "- **基準 SHA**：\`$BASE_SHA\`" "| Reviewed-SHA | $REVIEW_SHA |" "src/app.sh:1" "審查結論：通過" > "$pending"
+rc=0
+out=$("${verify[@]}" 2>&1) || rc=$?
+wf_assert_rc "Accept Markdown fields for the current round" 0 "$rc" "$out"
+
 # Section 3: --diff-range, --extra-instruction, --agent/--tier/--model, WORKFLOW_CONFIG, Symlink
 # ============================================================
 rm -f "$CLAUDE_LOG"
@@ -485,6 +526,26 @@ else
   wf_test_fail "T4.10 prompt file cleaned up on CLI error" "leftover: ${neg_rc_out}.prompt.md"
 fi
 
+# A retry must not replace the previously verified report.
+prior="${OUT_DIR}/prior.md"
+cp "$rev_1" "$prior"
+for bad in "基準 SHA：$BASE_SHA
+受審 SHA：$BASE_SHA" "基準 SHA：$REVIEW_SHA
+受審 SHA：$REVIEW_SHA" "受審 SHA：$REVIEW_SHA" "基準 SHA：$BASE_SHA
+受審 SHA：$REVIEW_SHA
+受審 SHA：$REVIEW_SHA" "基準 SHA：$BASE_SHA
+受審 SHA：$REVIEW_SHA
+- [阻塞] src/app.sh:1"; do
+  rc=0
+  out=$(PATH="$MOCK_PATH" MOCK_CODEX_OUTPUT_TEXT="$bad
+驗證結果：src/app.sh:1
+未驗證項目：無
+審查結論：通過" "$INVOKE" --workdir "$WORK_DIR" --base-sha "$BASE_SHA" --review-sha "$REVIEW_SHA" \
+    --topic demo --phase p1 --round 1 --output "$rev_1" --config "$cfg_3" 2>&1) || rc=$?
+  wf_assert_rc "Invalid review response rejected" 1 "$rc" "$out"
+  cmp "$prior" "$rev_1" || wf_test_fail "Preserve previous report" "$bad"
+done
+
 # Invalid verdict line (anti-fake-pass) -> exit 1
 neg_v1="${OUT_DIR}/neg-verdict1.md"
 rc=0
@@ -583,4 +644,4 @@ out=$(PATH="$MOCK_PATH" MOCK_CODEX_LOG="$CODEX_LOG" GIT_CEILING_DIRECTORIES="$WF
   --config "$cfg_3" 2>&1) || rc=$?
 wf_assert_not_contains "T5.17 prompt without RAG flags omits RAG guidance" "$(sed -n '/^DATA=/,$p' "$CODEX_LOG")" 'Read-Only RAG Context Guidance:|tw_adapter\.py'
 
-wf_test_summary 93
+wf_test_summary 109

@@ -20,6 +20,25 @@ class JunitRunnerTests(unittest.TestCase):
         root = ET.parse(files[0]).getroot()
         return {"%s::%s" % (c.get("classname"), c.get("name")): c for c in root.iter("testcase")}
 
+    def test_expected_failure_is_not_pass_or_red_evidence(self):
+        folder = scratch_dir(self)
+        (folder / "test_expected.py").write_text(
+            "import unittest\nclass Example(unittest.TestCase):\n"
+            "    @unittest.expectedFailure\n    def test_expected(self): self.fail('broken')\n",
+            encoding="utf-8")
+        out = folder / "out"
+        proc = run_cli(self, JUNIT_RUNNER, ["--out", out, folder], cwd=helpers.TESTS_DIR)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        case = self.read_cases(out)["test_expected.Example::test_expected"]
+        self.assertIsNotNone(case.find("skipped"))
+        self.assertIn("expected failure", case.find("skipped").get("message"))
+        self.assertIn("1 skipped", proc.stdout)
+
+    def test_zero_tests_cannot_pass(self):
+        proc, out = self.run_runner("missing-*.py")
+        self.assertEqual(self.read_cases(out), {})
+        self.assertNotEqual(proc.returncode, 0)
+
     def test_ACT_S01_1_mixed_results_written_to_junit(self):
         proc, out = self.run_runner("sample_mixed.py")
         cases = self.read_cases(out)

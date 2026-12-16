@@ -56,6 +56,7 @@ description: >-
      --workdir <target-repo-dir> --tasks <run-dir>/research-tasks.txt \
      --output-dir <run-dir>/swarm-out --output <run-dir>/research-synthesis.md
    ```
+   - 每次調研使用新的 `--output-dir`。彙整時會核對 `.swarm-run/context` 的工作目錄、Git HEAD（若有）及各任務的 ID、目標與範圍。目錄內舊報告無法證明來源時須重新調度。
    - 預設 `--tier fast`、`--max-parallel 3`、嚴格唯讀與防續接護欄（違規 exit 4）；遇 **exit 5**（`host-subtask`）時，由 Host 依保留之獨立 prompt 開啟**全新唯讀子任務**補齊各 `task-<id>.md` 後，執行 `--synthesize-only` 彙整為 `research-synthesis.md`（自動經 `check-artifacts.sh research-synthesis` 驗證）。
 5. **交給 Planner 規劃**（依 `roles.conf` 解析 `role.planner` 並經中立調度層執行唯讀規劃；若有前置調研彙整則加上 `--research <run-dir>/research-synthesis.md` 供客觀事實與方案選項參考）：
    ```bash
@@ -95,6 +96,7 @@ description: >-
      [--constraints <run-dir>/constraints.md] --base-ref <milestone-base-sha> \
      --verify-cmd "<cmd>" --output <run-dir>/review-pack.md
    ```
+   - 必須宣告 `允許修改檔案` 並傳入 `--verify-cmd`。缺項或越界時回傳 2，跳過指令。驗收使用 Bash `pipefail`，管線任一段失敗即為非零。若某指令預期回傳非零，請在驗收腳本明確核對該結束碼。
    - 若 Builder 已 commit 變更，須傳入 `--base-ref <milestone-base-sha>`（該里程碑起點 SHA）；否則預設僅比對 `HEAD` 未提交變動。
    - 若回傳 **exit 2**（越界改檔、範圍外未追蹤殘留檔、驗收指令失敗或污染工作樹），直接依 `review-pack.md` 退回 Builder 修正，不消耗 Auditor 輪次；通過（exit 0）再送審。
 4. **純文件／微改動 `SKIP` 留痕（僅限白名單）**：
@@ -117,7 +119,7 @@ description: >-
      --output <run-dir>/audit-m<N>-r<R>.md
    ```
    - 僅修正輪次（`R >= 2`）且已有前輪審計報告時，才帶入 `--prev-audit <run-dir>/audit-m<N>-r<R-1>.md`（首輪 `R = 1` 不得傳入不存在的 `r0`）。
-   - 若回傳 **exit 5**（`host-subtask` 隔離模式），由 Host 依印出的提示檔開**全新獨立唯讀子任務**寫出審計報告後，補跑 `bash ./scripts/check-artifacts.sh audit <run-dir>/audit-m<N>-r<R>.md`。
+   - 若回傳 **exit 5**（`host-subtask` 隔離模式），由 Host 依印出的提示檔開**全新獨立唯讀子任務**寫入本輪印出的 `.pending.*`，執行印出的 `bash ./scripts/check-artifacts.sh audit ... && mv ...`。失敗時保留前份報告，不能當成本輪證據。
 6. **依雙層阻塞與審計結論決策**（細節見 [references/audit-checklist.md](./references/audit-checklist.md)）：
    - 第一層硬阻塞（測試／AC 失敗、假測試、越界修改、stub、安全／權限／資料損毀）必判 `需修正`；第二層發現僅同時滿足重大三條件列 `[阻塞]`。
    - **領域盲點攔截**（詳見 [references/proactive-review.md](./references/proactive-review.md)）：已標 `[非目標]`／`[略過]`／`豁免：` 者不得列 `[阻塞]`；未決策且符重大三條件之高風險盲點可列 `[阻塞]`（附證據），其餘標 `[領域提醒]` 上報使用者。
@@ -140,7 +142,7 @@ description: >-
    - **單一 session 宿主**：回報 `handover.md` 路徑，請使用者開新對話續跑。
 
 ### 4. Final Success Audit 與結案（Sentinel，不可免除）
-1. 全部里程碑完成（含 `skipped-audit`）後，**必須**執行最終審計（遇 exit 5 時同樣由 Host 開全新獨立唯讀子任務並補跑 `bash ./scripts/check-artifacts.sh audit <run-dir>/audit-final.md`）：
+1. 全部里程碑完成（含 `skipped-audit`）後，**必須**執行最終審計（遇 exit 5 時同樣由 Host 開全新獨立唯讀子任務並依印出的 `check-artifacts.sh audit` 及 `mv` 指令驗證、發布）：
    ```bash
    bash ./scripts/invoke-auditor.sh \
      --mode final \

@@ -30,6 +30,7 @@ usage() {
     'Usage:' \
     '  verify-trailers.sh --msg-file <file> --phase <phase> --refs <ref> (--reviewed-sha <40-hex> | --skip-review --skip-reviewed-sha <40-hex>)' \
     '  verify-trailers.sh --review-report <file> --expected-sha <40-hex>' \
+    '  verify-trailers.sh --review-response <file> --expected-base-sha <40-hex> --expected-sha <40-hex>' \
     '  verify-trailers.sh --red-commit <rev> --phase <phase> [--workdir <dir>]' \
     '' \
     'Exit codes:' \
@@ -94,6 +95,8 @@ REVIEWED_SHA_SET=0
 SKIP_REVIEW=0
 SKIP_REVIEWED_SHA=""
 SKIP_REVIEWED_SHA_SET=0
+REVIEW_RESPONSE=0
+EXPECTED_BASE_SHA=""
 REVIEW_REPORT=""
 REVIEW_REPORT_SET=0
 EXPECTED_SHA=""
@@ -139,7 +142,17 @@ while [ "$#" -gt 0 ]; do
       SKIP_REVIEWED_SHA_SET=1
       shift 2
       ;;
-    --review-report)
+    --expected-base-sha)
+      _vt_require_val "$1" "$#" "${2:-}"
+      EXPECTED_BASE_SHA="$2"
+      shift 2
+      ;;
+    --review-response|--review-report)
+      if [ "$REVIEW_REPORT_SET" -eq 1 ]; then
+        printf 'Error: specify only one review input\n' >&2
+        exit 2
+      fi
+      if [ "$1" = "--review-response" ]; then REVIEW_RESPONSE=1; fi
       _vt_require_val "$1" "$#" "${2:-}"
       REVIEW_REPORT="$2"
       REVIEW_REPORT_SET=1
@@ -173,6 +186,16 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+if [ "$REVIEW_RESPONSE" -eq 1 ]; then
+  if ! _vt_valid_hex40 "$EXPECTED_BASE_SHA"; then
+    printf 'Error: --review-response requires --expected-base-sha (40 lowercase hex digits)\n' >&2
+    exit 2
+  fi
+elif [ -n "$EXPECTED_BASE_SHA" ]; then
+  printf 'Error: --expected-base-sha requires --review-response\n' >&2
+  exit 2
+fi
 
 mode_count=$((MSG_FILE_SET + REVIEW_REPORT_SET + RED_COMMIT_SET))
 if [ "$mode_count" -eq 0 ]; then
@@ -389,9 +412,10 @@ verify_review_report() {
   fi
 
   local awk_rc=0
-  VT_EXPECTED_SHA="$EXPECTED_SHA" LC_ALL=C awk '
+  VT_EXPECTED_SHA="$EXPECTED_SHA" VT_BASE="$EXPECTED_BASE_SHA" LC_ALL=C awk '
   BEGIN {
     exp_sha = ENVIRON["VT_EXPECTED_SHA"]
+    base = ENVIRON["VT_BASE"]
     last_nonempty = ""
     sha_count = 0
     errs = 0
@@ -441,7 +465,7 @@ verify_review_report() {
   }
   function record_sha(tok, lineno) {
     sha_count++
-    if (tok != exp_sha) {
+    if (("x" tok) != ("x" exp_sha)) {
       fail("line " lineno ": recorded reviewed SHA mismatch (expected \"" exp_sha "\", got \"" tok "\")")
     }
   }
@@ -496,13 +520,50 @@ verify_review_report() {
   {
     line = $0
     sub(/\r$/, "", line)
+    if (base != "") {
+      if (line ~ /[^ \t]/) last_raw = line
+      if (fence != "") {
+        if (line ~ ("^[ \\t]*" fence "[ \\t]*$")) fence = ""
+        next
+      }
+      if (match(line, /^[ \t]*(```+|~~~+)/)) {
+        fence = substr(line, 1, RLENGTH)
+        sub(/^[ \t]*/, "", fence)
+        next
+      }
+      if (line ~ /^審查結論(：|:)/) verdicts++
+      if (line ~ /\[阻塞([ \t]+[^]]+)?\]/ && line !~ /\[阻塞\](\*\*)?(：|:)?[ \t]*無(。)?(\*\*)?[ \t]*$/) blocked = 1
+      if (line ~ /[.][A-Za-z0-9_-]+(:[0-9]+|#L[0-9]+)/ || line ~ /`[^`]+`[ \t]+(exit[ \t]+|rc=)[0-9]+/) evidence = 1
+      # New reports require a complete field name, not a suffix of another label.
+      field = line
+      sub(/^[ \t]*([-*+][ \t]+|[0-9]+[.)][ \t]+|\|[ \t]*)?[`* \t]*/, "", field)
+      if (match(tolower(field), /^(基準[ \t]*sha|base-sha|受審[ \t]*sha|reviewed-sha)[`* \t]*(：|:|\|)/)) {
+        rest = substr(field, RLENGTH + 1)
+        tok = extract_token(rest)
+        if (tolower(field) ~ /^(基準|base-sha)/) {
+          bases++
+          if (("x" tok) != ("x" base)) fail("line " NR ": base SHA mismatch")
+        } else {
+          record_sha(tok, NR)
+        }
+        if (tolower(rest) ~ /(基準[ \t]*sha|base-sha|受審[ \t]*sha|reviewed-sha)[`* \t]*(：|:|\|)/)
+          fail("line " NR ": expected one SHA field per line")
+      }
+    } else {
+      scan_line(line, NR)
+    }
     if (line ~ /[^ \t]/) {
       last_nonempty = line
     }
-    scan_line(line, NR)
   }
   END {
-    if (last_nonempty != "審查結論：通過") {
+    if (base != "") {
+      if (bases != 1 || sha_count != 1) fail("expected one base SHA and one reviewed SHA")
+      if (last_raw != last_nonempty || fence != "" || verdicts != 1) fail("expected one review verdict outside code blocks")
+      if (!evidence) fail("missing file:line or command evidence")
+      if (blocked && last_nonempty == "審查結論：通過") fail("unresolved blocking item")
+    }
+    if (last_nonempty != "審查結論：通過" && !(base != "" && last_nonempty == "審查結論：需修正")) {
       fail("last non-empty line must be strictly \"審查結論：通過\" (got \"" last_nonempty "\")")
     }
     if (sha_count == 0) {
@@ -517,6 +578,10 @@ verify_review_report() {
     exit 1
   fi
 
+  if [ "$REVIEW_RESPONSE" -eq 1 ]; then
+    printf 'OK: review response verified (expected-sha=%s)\n' "$EXPECTED_SHA"
+    exit 0
+  fi
   printf 'OK: review report verified (verdict=通過, expected-sha=%s)\n' "$EXPECTED_SHA"
   exit 0
 }

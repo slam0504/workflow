@@ -160,8 +160,8 @@ def _create_stub_clis(mock_bin: Path) -> None:
         "fi\n"
         'if [ -n "$out_file" ]; then\n'
         '  mkdir -p "$(dirname "$out_file")"\n'
-        '  printf "%s\\n" "# Audit Report" "" "1. 審查範圍與依據" "2. 驗收標準逐項核對" '
-        '"3. 問題清單" "- [領域提醒] 確認 0.85 負載安全緩衝。" "4. 未驗證項目與原因" '
+        '  printf "%s\\n" "# Audit Report" "" "1. 審查範圍與依據：M1" "2. 驗收標準逐項核對：src/app.sh:1" '
+        '"3. 問題清單" "- [領域提醒] 確認 0.85 負載安全緩衝。" "4. 未驗證項目與原因：無" '
         '"" "審計結論：通過" > "$out_file"\n'
         "fi\n",
         encoding="utf-8",
@@ -496,6 +496,34 @@ class ProactiveDomainReviewBddTests(unittest.TestCase):
                 self.assertEqual(res.returncode, 0, f"{fixture_name} stderr={res.stderr}")
 
         blocker_text = (FIXTURES_DIR / "audit-blocker-undecided.md").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "invalid.md"
+            valid = (FIXTURES_DIR / "audit-with-domain-reminder.md").read_text(encoding="utf-8")
+            bold = "\n".join("**" + line + "**" if line.startswith(("1. ", "2. ", "3. ", "4. "))
+                             else line for line in valid.splitlines())
+            path.write_text(bold.replace("問題清單**", "問題清單與雙層阻塞判定**"), encoding="utf-8")
+            self.assertEqual(_run_bash([str(CHECK_ARTIFACTS_SCRIPT), "audit", str(path)]).returncode, 0)
+            for report in (valid.replace("3. 問題清單", "3. 問題清單：[阻塞] 無"),
+                           valid.replace("3. 問題清單", "3. 問題清單：[阻塞] src/app.sh:42")
+                                .replace("審計結論：通過", "審計結論：需修正")):
+                with self.subTest(report=report):
+                    path.write_text(report, encoding="utf-8")
+                    self.assertEqual(_run_bash([str(CHECK_ARTIFACTS_SCRIPT), "audit", str(path)]).returncode, 0)
+            for report in ("審計結論：通過\n", "# Audit\n\n審計結論：通過\n",
+                           blocker_text.replace("審計結論：需修正", "審計結論：通過"),
+                           valid.replace("- [建議]", "1. **[阻塞 B1]** src/app.sh:42"),
+                           valid.replace("- [建議]", "| [阻塞] | src/app.sh:42 |"),
+                           valid.replace("3. 問題清單", "3. 問題清單：[阻塞] src/app.sh:42"),
+                           valid.replace("- [建議]", "- **P1** [阻塞] src/app.sh:42"),
+                           valid.replace("- [建議]", "  | [阻塞] | src/app.sh:42 |"),
+                           valid.replace("- [建議]", "  - [阻塞 B1] src/app.sh:42"),
+                           valid.replace("- [建議]", "+ [阻塞] src/app.sh:42"),
+                           valid.replace("2. 驗收標準逐項核對", "缺少核對"),
+                           valid.replace("實測：", "說明："),
+                           "審計結論：需修正\n" + valid):
+                with self.subTest(report=report):
+                    path.write_text(report, encoding="utf-8")
+                    self.assertEqual(_run_bash([str(CHECK_ARTIFACTS_SCRIPT), "audit", str(path)]).returncode, 1)
         unbacked_lines = [line for line in blocker_text.splitlines() if "證據：" not in line]
         with tempfile.TemporaryDirectory() as tmpdir:
             unbacked_path = Path(tmpdir) / "audit-unbacked-blocker.md"

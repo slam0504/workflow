@@ -511,6 +511,7 @@ class TwCtxOptS2BddTests(unittest.TestCase):
                     str(constraints),
                     "--output",
                     str(review_pack),
+                    "--verify-cmd", "echo verify-ok",
                 ]
             )
             # AC-ASSERT: TWS2_S01_2 pre-audit.sh --constraints exits 0
