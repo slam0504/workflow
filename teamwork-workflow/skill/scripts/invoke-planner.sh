@@ -38,10 +38,13 @@ MODEL=""
 AGENT=""
 TIER=""
 CONFIG=""
+ISOLATION=""
 RAG_DB=""
 RAG_HARNESS_ROOT=""
 INLINE_BUDGET="16384"
+HAS_INLINE_BUDGET_OPT=0
 DRY_RUN=0
+FINALIZE_CANDIDATE=""
 
 usage() {
   wf_msgln planner.usage.header
@@ -52,6 +55,7 @@ usage() {
   wf_msgln planner.usage.opt_workdir
   wf_msgln planner.usage.opt_request
   wf_msgln planner.usage.opt_output
+  wf_msgln planner.usage.opt_finalize_candidate
   wf_msgln planner.usage.opt_context
   wf_msgln planner.usage.opt_research
   wf_msgln planner.usage.opt_inline_budget
@@ -59,6 +63,7 @@ usage() {
   wf_msgln planner.usage.opt_agent
   wf_msgln planner.usage.opt_tier
   wf_msgln planner.usage.opt_config
+  wf_msgln dispatch.usage.opt_isolation
   wf_msgln planner.usage.opt_rag_db
   wf_msgln planner.usage.opt_rag_harness_root
   wf_msgln planner.usage.opt_dry_run
@@ -103,11 +108,17 @@ while [ "$#" -gt 0 ]; do
     --inline-budget)
       require_opt_val "$1" "$#" "${2:-}"
       INLINE_BUDGET="$2"
+      HAS_INLINE_BUDGET_OPT=1
       shift 2
       ;;
     --output)
       require_opt_val "$1" "$#" "${2:-}"
       OUTPUT="$2"
+      shift 2
+      ;;
+    --finalize-candidate)
+      require_opt_val "$1" "$#" "${2:-}"
+      FINALIZE_CANDIDATE="$2"
       shift 2
       ;;
     --model)
@@ -128,6 +139,11 @@ while [ "$#" -gt 0 ]; do
     --config)
       require_opt_val "$1" "$#" "${2:-}"
       CONFIG="$2"
+      shift 2
+      ;;
+    --isolation)
+      require_opt_val "$1" "$#" "${2:-}"
+      ISOLATION="$2"
       shift 2
       ;;
     --rag-db)
@@ -155,53 +171,6 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
-
-if [ -z "$WORKDIR" ] || [ -z "$REQUEST" ] || [ -z "$OUTPUT" ]; then
-  usage >&2
-  exit 1
-fi
-
-WORKDIR=$(wf_norm_path "$WORKDIR")
-REQUEST=$(wf_norm_path "$REQUEST")
-if [ -n "$CONTEXT" ]; then
-  CONTEXT=$(wf_norm_path "$CONTEXT")
-fi
-if [ -n "$RESEARCH" ]; then
-  RESEARCH=$(wf_norm_path "$RESEARCH")
-fi
-OUTPUT=$(wf_norm_path "$OUTPUT")
-if [ -n "$CONFIG" ]; then
-  CONFIG=$(wf_norm_path "$CONFIG")
-fi
-if [ -n "$RAG_DB" ]; then
-  RAG_DB=$(wf_norm_path "$RAG_DB")
-fi
-if [ -n "$RAG_HARNESS_ROOT" ]; then
-  RAG_HARNESS_ROOT=$(wf_norm_path "$RAG_HARNESS_ROOT")
-fi
-
-if [ ! -d "$WORKDIR" ]; then
-  printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
-  exit 1
-fi
-if [ ! -f "$REQUEST" ]; then
-  printf 'Error: request file not found: %s\n' "$REQUEST" >&2
-  exit 1
-fi
-if [ -n "$CONTEXT" ] && [ ! -f "$CONTEXT" ]; then
-  printf 'Error: context file not found: %s\n' "$CONTEXT" >&2
-  exit 1
-fi
-if [ -n "$RESEARCH" ] && [ ! -f "$RESEARCH" ]; then
-  printf 'Error: research synthesis file not found: %s\n' "$RESEARCH" >&2
-  exit 1
-fi
-case "$INLINE_BUDGET" in
-  ""|*[!0-9]*)
-    printf 'Error: --inline-budget must be a non-negative integer (got "%s")\n' "$INLINE_BUDGET" >&2
-    exit 1
-    ;;
-esac
 
 abspath() {
   local p
@@ -243,6 +212,263 @@ abspath() {
       ;;
   esac
 }
+
+first_nonempty_line() {
+  LC_ALL=C awk '
+    {
+      sub(/\r$/, "")
+      if ($0 ~ /[^[:space:]]/) {
+        sub(/^[[:space:]]+/, "")
+        sub(/[[:space:]]+$/, "")
+        print $0
+        exit 0
+      }
+    }
+  ' "$1"
+}
+
+has_heading() {
+  local heading="$1"
+  local file="$2"
+  LC_ALL=C awk -v h="$heading" '
+    {
+      sub(/\r$/, "")
+      sub(/[[:space:]]+$/, "")
+      if ($0 == h) { found = 1; exit 0 }
+    }
+    END { exit (found ? 0 : 1) }
+  ' "$file"
+}
+
+normalize_pure_h1_milestones() {
+  local target="$1"
+  local dest="$2"
+  local rc_norm=0
+  if [ ! -f "$target" ]; then
+    return 2
+  fi
+  LC_ALL=C awk '
+    function fence_prefix_len(s, ch,    tmp, flen) {
+      tmp = s
+      sub(/^[[:space:]]*/, "", tmp)
+      flen = 0
+      while (substr(tmp, flen + 1, 1) == ch) flen++
+      return flen
+    }
+    {
+      sub(/\r$/, "")
+      lines[NR] = $0
+    }
+    END {
+      n = NR
+      in_fence = 0
+      fence_ch = ""
+      fence_len = 0
+      for (i = 1; i <= n; i++) {
+        s = lines[i]
+        if (!in_fence) {
+          if (s ~ /^[[:space:]]*```/) {
+            in_fence = 1; fence_ch = "`"; fence_len = fence_prefix_len(s, "`"); is_fence[i] = 1
+          } else if (s ~ /^[[:space:]]*~~~/) {
+            in_fence = 1; fence_ch = "~"; fence_len = fence_prefix_len(s, "~"); is_fence[i] = 1
+          } else {
+            is_fence[i] = 0
+          }
+        } else {
+          is_fence[i] = 1
+          tmp = s; sub(/^[[:space:]]*/, "", tmp); sub(/[[:space:]]+$/, "", tmp)
+          if (length(tmp) >= fence_len) {
+            only_ch = 1
+            for (k = 1; k <= length(tmp); k++) {
+              if (substr(tmp, k, 1) != fence_ch) { only_ch = 0; break }
+            }
+            if (only_ch) {
+              in_fence = 0; fence_ch = ""; fence_len = 0
+            }
+          }
+        }
+        if (!is_fence[i]) {
+          t = s
+          sub(/[[:space:]]+$/, "", t)
+          if (t == "## 規劃總覽") has_h2_overview = 1
+          if (t == "# 規劃總覽") has_h1_overview = 1
+          if (t == "# 介面契約與共用規範") has_h1_contract = 1
+          if (t == "# 里程碑清單") has_h1_milestones = 1
+          if (t == "# 平行工作軌與風險控管") has_h1_risk = 1
+        }
+      }
+      do_norm = (!has_h2_overview && has_h1_overview && has_h1_contract && has_h1_milestones && has_h1_risk)
+      if (!do_norm) {
+        exit 2
+      }
+      has_top_h1 = 0
+      for (i = 1; i <= n; i++) {
+        if (!is_fence[i] && lines[i] ~ /^(#####|####|###|##|#)[[:space:]]+/) {
+          lines[i] = "#" lines[i]
+        }
+        if (!is_fence[i] && lines[i] ~ /^#[[:space:]]+/) {
+          has_top_h1 = 1
+        }
+      }
+      if (!has_top_h1) {
+        print "# Milestones"
+        print ""
+      }
+      for (i = 1; i <= n; i++) {
+        print lines[i]
+      }
+    }
+  ' "$target" > "$dest" || rc_norm=$?
+  return "$rc_norm"
+}
+
+finalize_planner_candidate() {
+  local cand="$1"
+  local out="$2"
+  local norm_cand=""
+  local norm_rc=0
+
+  if [ -f "$cand" ] && [ "$(first_nonempty_line "$cand")" = "Need-Clarification: yes" ]; then
+    if ! has_heading "## 缺漏項" "$cand" || ! has_heading "## 建議問題" "$cand"; then
+      if ! mv -f "$cand" "${out}.rejected"; then
+        printf 'Error: Need-Clarification output missing required headings and failed to save rejected candidate to: %s (retained at: %s)\n' "${out}.rejected" "$cand" >&2
+        return 1
+      fi
+      printf 'Error: Need-Clarification output missing required headings (## 缺漏項 / ## 建議問題); rejected candidate saved to: %s\n' "${out}.rejected" >&2
+      return 1
+    fi
+    if [ "$cand" != "$out" ]; then
+      if ! mv -f "$cand" "$out"; then
+        printf 'Error: failed to publish Need-Clarification output to: %s (candidate retained at: %s)\n' "$out" "$cand" >&2
+        return 1
+      fi
+    fi
+    printf 'Planner requested clarification (Need-Clarification: yes): %s\n' "$out"
+    return 6
+  fi
+
+  if ! norm_cand=$(mktemp "${out}.norm.XXXXXX"); then
+    printf 'Error: failed to create temporary normalization file in %s (candidate retained at: %s)\n' "$(dirname "$out")" "$cand" >&2
+    return 1
+  fi
+  normalize_pure_h1_milestones "$cand" "$norm_cand" || norm_rc=$?
+  if [ "$norm_rc" -eq 0 ]; then
+    if ! bash "$CHECK_ARTIFACTS" milestones "$norm_cand"; then
+      rm -f "$norm_cand"
+      if ! mv -f "$cand" "${out}.rejected"; then
+        printf 'Error: milestones validation failed and failed to save rejected candidate to: %s (retained at: %s)\n' "${out}.rejected" "$cand" >&2
+        return 1
+      fi
+      printf 'Error: milestones validation failed; rejected candidate saved to: %s\n' "${out}.rejected" >&2
+      return 1
+    fi
+    if ! mv -f "$norm_cand" "$out"; then
+      rm -f "$norm_cand"
+      printf 'Error: failed to publish normalized milestones output to: %s (candidate retained at: %s)\n' "$out" "$cand" >&2
+      return 1
+    fi
+    if [ "$cand" != "$out" ]; then
+      rm -f "$cand"
+    fi
+    printf 'Milestones plan generated and verified: %s\n' "$out"
+    return 0
+  elif [ "$norm_rc" -ne 2 ]; then
+    rm -f "$norm_cand"
+    if ! mv -f "$cand" "${out}.rejected"; then
+      printf 'Error: milestones normalization failed and failed to save rejected candidate to: %s (retained at: %s)\n' "${out}.rejected" "$cand" >&2
+      return 1
+    fi
+    printf 'Error: milestones normalization failed; rejected candidate saved to: %s\n' "${out}.rejected" >&2
+    return 1
+  fi
+
+  rm -f "$norm_cand"
+  if ! bash "$CHECK_ARTIFACTS" milestones "$cand"; then
+    if ! mv -f "$cand" "${out}.rejected"; then
+      printf 'Error: milestones validation failed and failed to save rejected candidate to: %s (retained at: %s)\n' "${out}.rejected" "$cand" >&2
+      return 1
+    fi
+    printf 'Error: milestones validation failed; rejected candidate saved to: %s\n' "${out}.rejected" >&2
+    return 1
+  fi
+  if [ "$cand" != "$out" ]; then
+    if ! mv -f "$cand" "$out"; then
+      printf 'Error: failed to publish milestones output to: %s (candidate retained at: %s)\n' "$out" "$cand" >&2
+      return 1
+    fi
+  fi
+  printf 'Milestones plan generated and verified: %s\n' "$out"
+  return 0
+}
+
+if [ -n "$FINALIZE_CANDIDATE" ]; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf 'Error: --dry-run is not supported with --finalize-candidate\n' >&2
+    exit 1
+  fi
+  if [ -z "$OUTPUT" ]; then
+    printf 'Error: --output is required with --finalize-candidate\n' >&2
+    exit 1
+  fi
+  FINALIZE_CANDIDATE=$(abspath "$FINALIZE_CANDIDATE")
+  OUTPUT=$(abspath "$OUTPUT")
+  if [ ! -f "$FINALIZE_CANDIDATE" ]; then
+    printf 'Error: candidate file not found: %s\n' "$FINALIZE_CANDIDATE" >&2
+    exit 1
+  fi
+  if [ -d "$OUTPUT" ]; then
+    printf 'Error: output is a directory: %s\n' "$OUTPUT" >&2
+    exit 1
+  fi
+  if ! mkdir -p "$(dirname "$OUTPUT")"; then
+    printf 'Error: failed to create output directory: %s\n' "$(dirname "$OUTPUT")" >&2
+    exit 1
+  fi
+  fin_rc=0
+  finalize_planner_candidate "$FINALIZE_CANDIDATE" "$OUTPUT" || fin_rc=$?
+  exit "$fin_rc"
+fi
+
+if [ -z "$WORKDIR" ] || [ -z "$REQUEST" ] || [ -z "$OUTPUT" ]; then
+  usage >&2
+  exit 1
+fi
+
+WORKDIR=$(wf_norm_path "$WORKDIR")
+REQUEST=$(wf_norm_path "$REQUEST")
+if [ -n "$CONTEXT" ]; then
+  CONTEXT=$(wf_norm_path "$CONTEXT")
+fi
+if [ -n "$RESEARCH" ]; then
+  RESEARCH=$(wf_norm_path "$RESEARCH")
+fi
+OUTPUT=$(wf_norm_path "$OUTPUT")
+if [ -n "$CONFIG" ]; then
+  CONFIG=$(wf_norm_path "$CONFIG")
+fi
+if [ -n "$RAG_DB" ]; then
+  RAG_DB=$(wf_norm_path "$RAG_DB")
+fi
+if [ -n "$RAG_HARNESS_ROOT" ]; then
+  RAG_HARNESS_ROOT=$(wf_norm_path "$RAG_HARNESS_ROOT")
+fi
+
+if [ ! -d "$WORKDIR" ]; then
+  printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
+  exit 1
+fi
+if [ ! -f "$REQUEST" ]; then
+  printf 'Error: request file not found: %s\n' "$REQUEST" >&2
+  exit 1
+fi
+if [ -n "$CONTEXT" ] && [ ! -f "$CONTEXT" ]; then
+  printf 'Error: context file not found: %s\n' "$CONTEXT" >&2
+  exit 1
+fi
+if [ -n "$RESEARCH" ] && [ ! -f "$RESEARCH" ]; then
+  printf 'Error: research synthesis file not found: %s\n' "$RESEARCH" >&2
+  exit 1
+fi
 
 abspath_phys() {
   local p="$1"
@@ -294,12 +520,38 @@ if [ -n "$RESEARCH" ]; then
 fi
 OUTPUT=$(abspath "$OUTPUT")
 
+if [ "$HAS_INLINE_BUDGET_OPT" -eq 0 ]; then
+  if [ -n "${WORKFLOW_INLINE_BUDGET:-}" ]; then
+    INLINE_BUDGET="$WORKFLOW_INLINE_BUDGET"
+  else
+    _eff_cfg=""
+    if [ -z "$CONFIG" ] && [ -z "${WORKFLOW_CONFIG:-}" ] && [ -z "${WORKFLOW_HOME:-}" ] && [ -f "${WORKDIR}/.workflow/roles.conf" ]; then
+      _eff_cfg="${WORKDIR}/.workflow/roles.conf"
+    else
+      _eff_cfg=$(wf_config_path "$CONFIG")
+    fi
+    if [ -f "$_eff_cfg" ] && [ -r "$_eff_cfg" ]; then
+      _cfg_ib=$(wf_cfg_get "$_eff_cfg" inline_budget 2>/dev/null || true)
+      if [ -n "$_cfg_ib" ]; then
+        INLINE_BUDGET="$_cfg_ib"
+      fi
+    fi
+  fi
+fi
+
+case "$INLINE_BUDGET" in
+  ""|*[!0-9]*)
+    printf 'Error: --inline-budget must be a non-negative integer (got "%s")\n' "$INLINE_BUDGET" >&2
+    exit 1
+    ;;
+esac
+
 if [ ! -x "$DISPATCH" ]; then
   printf 'Error: dispatcher not found or not executable: %s\n' "$DISPATCH" >&2
   exit 2
 fi
 
-DISPATCH_ARGS=(--role planner --workdir "$WORKDIR" --output "$OUTPUT")
+DISPATCH_ARGS=(--role planner --workdir "$WORKDIR")
 if [ -n "$AGENT" ]; then
   DISPATCH_ARGS+=(--agent "$AGENT")
 fi
@@ -312,6 +564,9 @@ fi
 if [ -n "$CONFIG" ]; then
   DISPATCH_ARGS+=(--config "$CONFIG")
 fi
+if [ -n "$ISOLATION" ]; then
+  DISPATCH_ARGS+=(--isolation "$ISOLATION")
+fi
 if [ -n "$RAG_DB" ]; then
   DISPATCH_ARGS+=(--rag-db "$RAG_DB")
 fi
@@ -321,7 +576,7 @@ fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
   rc=0
-  dispatch_out=$("$DISPATCH" "${DISPATCH_ARGS[@]}" --prompt-file "$REQUEST" --dry-run) || rc=$?
+  dispatch_out=$("$DISPATCH" "${DISPATCH_ARGS[@]}" --output "$OUTPUT" --prompt-file "$REQUEST" --dry-run) || rc=$?
   if [ "$rc" -ne 0 ]; then
     exit "$rc"
   fi
@@ -401,6 +656,7 @@ write_planner_prompt() {
     fi
     printf '%s\n' \
       "" \
+      '輸出骨架第一行請使用頂層標題 `# Milestones: <主題>`，並禁止將四個 `## ` 固定章節升為單井號 `# `。' \
       "輸出必須嚴格包含以下固定章節標題（不可省略）：" \
       "## 規劃總覽" \
       "## 介面契約與共用規範" \
@@ -446,58 +702,34 @@ if ! write_planner_prompt "$PROMPT_FILE"; then
   exit 1
 fi
 
-first_nonempty_line() {
-  LC_ALL=C awk '
-    {
-      sub(/\r$/, "")
-      if ($0 ~ /[^[:space:]]/) {
-        sub(/^[[:space:]]+/, "")
-        sub(/[[:space:]]+$/, "")
-        print $0
-        exit 0
-      }
-    }
-  ' "$1"
-}
-
-has_heading() {
-  local heading="$1"
-  local file="$2"
-  LC_ALL=C awk -v h="$heading" '
-    {
-      sub(/\r$/, "")
-      sub(/[[:space:]]+$/, "")
-      if ($0 == h) { found = 1; exit 0 }
-    }
-    END { exit (found ? 0 : 1) }
-  ' "$file"
-}
-
+CANDIDATE=""
+NORM_CANDIDATE=""
+trap 'rm -f "$CANDIDATE" "$NORM_CANDIDATE" "$PROMPT_FILE"' EXIT
+if [ -d "$OUTPUT" ]; then
+  printf 'Error: output is a directory: %s\n' "$OUTPUT" >&2
+  exit 1
+fi
+CANDIDATE=$(mktemp "${OUTPUT}.pending.XXXXXX")
 rc=0
-"$DISPATCH" "${DISPATCH_ARGS[@]}" --prompt-file "$PROMPT_FILE" || rc=$?
+"$DISPATCH" "${DISPATCH_ARGS[@]}" --output "$CANDIDATE" --prompt-file "$PROMPT_FILE" || rc=$?
 
 if [ "$rc" -eq 0 ]; then
-  rm -f "$PROMPT_FILE"
-  if [ -f "$OUTPUT" ] && [ "$(first_nonempty_line "$OUTPUT")" = "Need-Clarification: yes" ]; then
-    if ! has_heading "## 缺漏項" "$OUTPUT" || ! has_heading "## 建議問題" "$OUTPUT"; then
-      printf 'Error: Need-Clarification output missing required headings (## 缺漏項 / ## 建議問題): %s\n' "$OUTPUT" >&2
-      exit 1
-    fi
-    printf 'Planner requested clarification (Need-Clarification: yes): %s\n' "$OUTPUT"
-    exit 6
-  fi
-  bash "$CHECK_ARTIFACTS" milestones "$OUTPUT"
-  printf 'Milestones plan generated and verified: %s\n' "$OUTPUT"
-  exit 0
+  fin_rc=0
+  finalize_planner_candidate "$CANDIDATE" "$OUTPUT" || fin_rc=$?
+  CANDIDATE=""
+  exit "$fin_rc"
 fi
 
 if [ "$rc" -eq 5 ]; then
+  rm -f "$NORM_CANDIDATE"
+  NORM_CANDIDATE=""
+  trap - EXIT
   printf '[HOST-SUBTASK] Planner prompt retained at: %s\n' "$PROMPT_FILE" >&2
-  printf '[HOST-SUBTASK] Target milestones output: %s\n' "$OUTPUT" >&2
-  printf '[HOST-SUBTASK] After host runs the independent readonly subtask and writes %s, verify with:\n' "$OUTPUT" >&2
-  printf '  bash %s milestones %s\n' "$CHECK_ARTIFACTS" "$OUTPUT" >&2
+  printf '[HOST-SUBTASK] Target milestones candidate: %s\n' "$CANDIDATE" >&2
+  printf '[HOST-SUBTASK] Final milestones output: %s\n' "$OUTPUT" >&2
+  printf '[HOST-SUBTASK] After host runs the independent readonly subtask and writes %s, normalize/verify (via %s milestones) and publish with:\n' "$CANDIDATE" "$CHECK_ARTIFACTS" >&2
+  printf '  bash %q --finalize-candidate %q --output %q\n' "${SCRIPT_DIR}/invoke-planner.sh" "$CANDIDATE" "$OUTPUT" >&2
   exit 5
 fi
 
-rm -f "$PROMPT_FILE"
 exit "$rc"

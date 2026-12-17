@@ -43,6 +43,7 @@ usage() {
   printf '\n'
   wf_msgln uninstall.usage.options_title
   wf_msgln uninstall.usage.opt_home
+  wf_msgln uninstall.usage.opt_project_dir
   wf_msgln uninstall.usage.opt_config
   wf_msgln uninstall.usage.opt_yes
   wf_msgln uninstall.usage.opt_purge_config
@@ -53,12 +54,17 @@ usage() {
 _resolve_cfg_path() {
   local opt_config="${1:-}"
   local opt_home="${2:-}"
+  local proj_phys="${3:-}"
   if [ -n "$opt_config" ]; then
     printf '%s\n' "$opt_config"
     return 0
   fi
   if [ -n "${WORKFLOW_CONFIG:-}" ]; then
     printf '%s\n' "$WORKFLOW_CONFIG"
+    return 0
+  fi
+  if [ -n "$proj_phys" ]; then
+    printf '%s/.workflow/roles.conf\n' "${proj_phys%/}"
     return 0
   fi
   if [ -n "$opt_home" ]; then
@@ -177,17 +183,63 @@ _path_has_symlink_component() {
   return 1
 }
 
+_check_project_rel_dir_safe() {
+  local base_dir="${1%/}"
+  local rel_subdir="${2:-}"
+  local cur rest part
+
+  rel_subdir="${rel_subdir#/}"
+  rel_subdir=$(_wf_strip_trailing_slash "$rel_subdir")
+  if [ -z "$rel_subdir" ] || [ "$rel_subdir" = "." ]; then
+    return 0
+  fi
+
+  cur="$base_dir"
+  rest="${rel_subdir}/"
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    rest="${rest#*/}"
+    [ -n "$part" ] || continue
+    case "$part" in
+      .|..)
+        printf 'Error: unsafe relative path segment "%s" in project path "%s"\n' "$part" "${base_dir}/${rel_subdir}" >&2
+        return 2
+        ;;
+    esac
+    cur="${cur}/${part}"
+    if [ -L "$cur" ]; then
+      printf 'Error: unsafe symlink component in project path: %s\n' "$cur" >&2
+      return 2
+    fi
+    if [ -e "$cur" ] && [ ! -d "$cur" ]; then
+      printf 'Error: non-directory component blocks project path: %s\n' "$cur" >&2
+      return 2
+    fi
+  done
+  return 0
+}
+
 opt_home=""
+opt_project_dir=""
 opt_config=""
 opt_yes=0
 opt_purge_config=0
 opt_dry_run=0
+has_opt_home=0
+has_opt_project_dir=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --home)
       [ "$#" -ge 2 ] || { printf 'Error: --home requires a value\n' >&2; exit 1; }
+      has_opt_home=1
       opt_home=$(_wf_norm_win_drive_path "$2")
+      shift 2
+      ;;
+    --project-dir)
+      [ "$#" -ge 2 ] || { printf 'Error: --project-dir requires a value\n' >&2; exit 1; }
+      has_opt_project_dir=1
+      opt_project_dir=$(_wf_norm_win_drive_path "$2")
       shift 2
       ;;
     --config)
@@ -219,13 +271,58 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-cfg_path=$(_resolve_cfg_path "$opt_config" "$opt_home")
+if [ "$has_opt_project_dir" -eq 1 ] && [ "$has_opt_home" -eq 1 ]; then
+  printf 'Error: --project-dir cannot be used together with --home\n' >&2
+  exit 2
+fi
+
+proj_phys=""
+if [ "$has_opt_project_dir" -eq 1 ]; then
+  if [ -z "$opt_project_dir" ]; then
+    printf 'Error: --project-dir cannot be empty\n' >&2
+    exit 2
+  fi
+  if ! _wf_value_is_safe "$opt_project_dir"; then
+    printf 'Error: unsafe character ($ or backtick or CR) in --project-dir\n' >&2
+    exit 2
+  fi
+  case "$opt_project_dir" in
+    *\"*|*\\*|*[[:cntrl:]]*)
+      printf 'Error: --project-dir contains disallowed characters\n' >&2
+      exit 2
+      ;;
+  esac
+  if _path_has_symlink_component "$opt_project_dir"; then
+    printf 'Error: refusing symlink or unsafe path in --project-dir: %s\n' "$opt_project_dir" >&2
+    exit 2
+  fi
+  if [ ! -d "$opt_project_dir" ]; then
+    printf 'Error: --project-dir does not exist or is not a directory: %s\n' "$opt_project_dir" >&2
+    exit 2
+  fi
+  proj_phys=$(cd -P "$opt_project_dir" 2>/dev/null && pwd || true)
+  if [ -z "$proj_phys" ] || [ ! -d "$proj_phys" ]; then
+    printf 'Error: failed to resolve --project-dir "%s"\n' "$opt_project_dir" >&2
+    exit 2
+  fi
+fi
+
+cfg_path=$(_resolve_cfg_path "$opt_config" "$opt_home" "$proj_phys")
 if [ -n "$cfg_path" ]; then
   cfg_path=$(_wf_strip_trailing_slash "$cfg_path")
 fi
 if [ -z "$cfg_path" ]; then
   printf 'Error: unable to determine config path\n' >&2
   exit 2
+fi
+
+if [ "$has_opt_project_dir" -eq 1 ]; then
+  _check_project_rel_dir_safe "$proj_phys" ".workflow" || exit 2
+  cfg_parent=$(dirname "$cfg_path")
+  if _path_has_symlink_component "$cfg_parent"; then
+    printf 'Error: refusing unsafe or symlinked config parent directory: %s\n' "$cfg_parent" >&2
+    exit 2
+  fi
 fi
 
 # Reject symlink config paths before existence check (catches broken symlinks too)
@@ -265,24 +362,48 @@ if [ -L "$cfg_repo_root_clean" ] || [ ! -d "$cfg_repo_root_clean" ]; then
 fi
 
 cfg_repo_root_phys=$(cd -P "$cfg_repo_root_clean" 2>/dev/null && pwd || true)
-if [ -z "$cfg_repo_root_phys" ] || [ "$cfg_repo_root_phys" != "$REPO_ROOT" ]; then
-  printf 'Error: config repo_root (%s) does not match this repository (%s)\n' "$cfg_repo_root" "$REPO_ROOT" >&2
-  exit 2
+if [ "$has_opt_project_dir" -eq 1 ]; then
+  if _path_has_symlink_component "$cfg_repo_root_clean"; then
+    printf 'Error: refusing symlink or unsafe repo_root path in config: %s\n' "$cfg_repo_root" >&2
+    exit 2
+  fi
+  if [ -z "$cfg_repo_root_phys" ] || { [ "$cfg_repo_root_phys" != "$REPO_ROOT" ] && [ "$cfg_repo_root_phys" != "${proj_phys%/}/.workflow" ]; }; then
+    printf 'Error: config repo_root (%s) does not match this repository (%s) or project workflow dir (%s/.workflow)\n' "$cfg_repo_root" "$REPO_ROOT" "${proj_phys%/}" >&2
+    exit 2
+  fi
+else
+  if [ -z "$cfg_repo_root_phys" ] || [ "$cfg_repo_root_phys" != "$REPO_ROOT" ]; then
+    printf 'Error: config repo_root (%s) does not match this repository (%s)\n' "$cfg_repo_root" "$REPO_ROOT" >&2
+    exit 2
+  fi
 fi
+effective_repo_root="$cfg_repo_root_phys"
 
 cfg_agents=$(wf_cfg_get "$cfg_path" agents) || exit 2
 if ! cfg_skills=$(wf_cfg_get "$cfg_path" skills); then
   printf 'Error: missing "skills" key in config: %s\n' "$cfg_path" >&2
   exit 2
 fi
-wf_validate_skills_csv "$REPO_ROOT" "$cfg_skills" || exit 2
-
 unique_agents=$(_dedup_csv "$cfg_agents")
 unique_skills=$(_dedup_csv "$cfg_skills")
 if [ -z "$unique_skills" ]; then
   printf 'Error: empty skills list in config: %s\n' "$cfg_path" >&2
   exit 2
 fi
+if [ "$has_opt_project_dir" -eq 1 ] && [ "$effective_repo_root" = "${proj_phys%/}/.workflow" ]; then
+  rest_src_check="${unique_skills},"
+  while [ -n "$rest_src_check" ]; do
+    src_skill="${rest_src_check%%,*}"
+    rest_src_check="${rest_src_check#*,}"
+    [ -n "$src_skill" ] || continue
+    case ",${WF_ALL_SKILLS}," in
+      *",${src_skill},"*)
+        _check_project_rel_dir_safe "$proj_phys" ".workflow/${src_skill}/skill" || exit 2
+        ;;
+    esac
+  done
+fi
+wf_validate_skills_csv "$effective_repo_root" "$cfg_skills" || exit 2
 
 is_dry_run=1
 if [ "$opt_yes" -eq 1 ] && [ "$opt_dry_run" -eq 0 ]; then
@@ -305,7 +426,29 @@ if [ -n "$unique_skills" ]; then
     rest_agents="${rest_agents#*,}"
     [ -n "$agent" ] || continue
 
-    skills_dir=$(wf_agent_skills_dir "$agent" "$opt_home") || exit 2
+    if [ "$has_opt_project_dir" -eq 1 ]; then
+      wf_load_agent "$agent" || exit 2
+      agent_subdir=$("agent_${agent}_skills_subdir") || exit 2
+      agent_subdir="${agent_subdir#/}"
+      agent_subdir=$(_wf_strip_trailing_slash "$agent_subdir")
+      if ! _check_project_rel_dir_safe "$proj_phys" "$agent_subdir"; then
+        has_unsafe=1
+        continue
+      fi
+      if [ -z "$agent_subdir" ] || [ "$agent_subdir" = "." ]; then
+        printf 'Error: unsafe empty skills_subdir for %s\n' "$agent" >&2
+        has_unsafe=1
+        continue
+      fi
+      skills_dir="${proj_phys%/}/${agent_subdir}"
+      if ! wf_path_within_dir "$proj_phys" "$skills_dir"; then
+        printf 'Error: skills directory escapes project directory for %s: %s (skipped)\n' "$agent" "$skills_dir" >&2
+        has_unsafe=1
+        continue
+      fi
+    else
+      skills_dir=$(wf_agent_skills_dir "$agent" "$opt_home") || exit 2
+    fi
     if [ -z "$protected_skills_dirs_nl" ]; then
       protected_skills_dirs_nl="$skills_dir"
     else
@@ -328,12 +471,36 @@ if [ -n "$unique_skills" ]; then
       rest_skills="${rest_skills#*,}"
       [ -n "$skill" ] || continue
 
-      src_dir=$(wf_skill_source_dir "$REPO_ROOT" "$skill") || exit 2
+      src_dir=$(wf_skill_source_dir "$effective_repo_root" "$skill") || exit 2
+      if [ "$has_opt_project_dir" -eq 1 ] && [ "$effective_repo_root" = "${proj_phys%/}/.workflow" ]; then
+        if ! _check_project_rel_dir_safe "$proj_phys" ".workflow/${skill}/skill"; then
+          has_unsafe=1
+          continue
+        fi
+        if ! wf_path_within_dir "${proj_phys%/}/.workflow" "$src_dir"; then
+          printf 'Error: skill source directory escapes project workflow directory: %s\n' "$src_dir" >&2
+          has_unsafe=1
+          continue
+        fi
+      else
+        if _path_has_symlink_component "${REPO_ROOT%/}/${skill}/skill" || ! wf_path_within_dir "$REPO_ROOT" "$src_dir"; then
+          printf 'Error: unsafe or symlinked repository skill source directory: %s\n' "${REPO_ROOT%/}/${skill}/skill" >&2
+          has_unsafe=1
+          continue
+        fi
+      fi
       target_path="${skills_dir%/}/${skill}"
       if ! wf_path_within_dir "$skills_dir" "$target_path"; then
         printf 'Error: target path escapes skills directory: %s (skipped)\n' "$target_path" >&2
         has_unsafe=1
         continue
+      fi
+      if [ "$has_opt_project_dir" -eq 1 ]; then
+        if ! wf_path_within_dir "$proj_phys" "$target_path"; then
+          printf 'Error: target path escapes project directory: %s (skipped)\n' "$target_path" >&2
+          has_unsafe=1
+          continue
+        fi
       fi
 
       plan_agents[$plan_count]="$agent"
@@ -347,7 +514,7 @@ fi
 
 legacy_agy_status="skip-not-agy"
 legacy_agy_dir=""
-if _csv_has "$unique_agents" "agy"; then
+if [ "$has_opt_project_dir" -eq 0 ] && _csv_has "$unique_agents" "agy"; then
   legacy_agy_dir=$(wf_legacy_agy_skills_dir "$opt_home" 2>/dev/null || true)
   legacy_agy_status=$(wf_legacy_agy_cleanup_status "$opt_home" "$protected_skills_dirs_nl")
   if [ "$legacy_agy_status" = "absent" ] && [ -n "$legacy_agy_dir" ] && _path_has_symlink_component "$legacy_agy_dir"; then

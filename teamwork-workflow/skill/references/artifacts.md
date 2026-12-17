@@ -131,7 +131,7 @@ Plan-Audit-Status: reviewed
 
 ---
 
-## 6. `audit-m<N>-r<R>.md` / `audit-final.md`（Auditor 產出）
+## 6. `audit-m<N>-r<R>.md` / `audit-plan.md` / `audit-final.md`（Auditor 產出）
 
 `check-artifacts.sh audit` 要求依序填寫下列四節。通過時，驗收核對須附檔案行號或實測指令及結束碼，且不得留下阻塞問題。**最後非空行**必須是 `審計結論：通過` 或 `審計結論：需修正`、所有 `[阻塞]` 條目（清單 `- [阻塞]`／`* [阻塞]`／`1. [阻塞]` 或標題 `#{1,6} .*\[阻塞\]`，fenced code block 內忽略）於所屬縮排續行或小節內文必附結構化證據（明確檔案路徑搭配行號／錨點，或 `證據：`／`命令：`／`實測：` 標記＋反引號指令＋反引號外數字退出碼），且嚴禁含 `Plan-Audit-Status: unreviewed`：
 
@@ -159,7 +159,7 @@ Plan-Audit-Status: reviewed
 
 ## 7. `review-pack.md`（純事實審查包，送審／預審前置摘要）
 
-里程碑送審由 `scripts/pre-audit.sh` 自動產出（加 `--constraints` 可附帶 `## 命中約束清單`）；規劃預審可用 `scripts/scaffold-artifact.sh --type review-pack --output <run-dir>/review-pack.md` 生成骨架。`check-artifacts.sh review-pack` 驗證 `## 審查範圍`、`## 純事實清單` 與最後非空行嚴格為 `<<<審查包結束>>>`。
+里程碑送審由 `scripts/pre-audit.sh` 自動產出（加 `--constraints` 可附帶 `## 命中約束清單`）；規劃預審可用 `scripts/scaffold-artifact.sh --type review-pack --output <run-dir>/review-pack.md` 生成骨架後送 `invoke-auditor.sh --mode plan`（沙盒 `--isolation` 與 `.rejected` 留存見 [runtime-adapters.md](./runtime-adapters.md)）。`check-artifacts.sh review-pack` 驗證 `## 審查範圍`、`## 純事實清單` 與最後非空行嚴格為 `<<<審查包結束>>>`。
 
 ---
 

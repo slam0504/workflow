@@ -264,16 +264,68 @@ check_audit_detail() {
       return (s ~ /^[[:space:]]*##?#?#?#?#?[[:space:]]+/)
     }
     function is_top_list(s) {
-      return (s ~ /^([-*][[:space:]]+|[0-9]+[.)][[:space:]]+)/)
+      return (s ~ /^([-*+][[:space:]]+|[0-9]+[.)][[:space:]]+)/)
     }
     function is_list_item(s) {
-      return (s ~ /^[[:space:]]*([-*][[:space:]]+|[0-9]+[.)][[:space:]]+)/)
+      return (s ~ /^[[:space:]]*([-*+][[:space:]]+|[0-9]+[.)][[:space:]]+)/)
+    }
+    function is_tagged_finding_list(s) {
+      return (!is_heading(s) && s ~ /^[[:space:]]*([-*+][[:space:]]+|[0-9]+[.)][[:space:]]+)(\*\*)?\[(阻塞|建議|領域提醒)([[:space:]]+[^]]+)?\]/)
+    }
+    function is_section_heading(s,    tmp, k) {
+      if (s ~ /^[[:space:]]*(#+[[:space:]]+|\*\*|[1-4][.)][[:space:]]+)/) {
+        tmp = s
+        sub(/^[[:space:]]*(#+[[:space:]]+)?(\*\*)?([1-4][.)][[:space:]]+)?(\*\*)?/, "", tmp)
+        for (k = 1; k <= 4; k++) {
+          if (match(tmp, "^" title[k] "(（.*）)?(\\*\\*)?[[:space:]]*(:|：|$)")) {
+            return 1
+          }
+        }
+      }
+      return 0
+    }
+    function is_audit_boundary(s) {
+      return (is_heading(s) || is_section_heading(s) || s ~ /^審計結論(：|:)/)
     }
     function is_blocking_heading(s) {
       return (is_heading(s) && index(s, "[阻塞]") > 0)
     }
+    function is_pure_blocking_category_heading(s,    tmp) {
+      if (!is_heading(s)) return 0
+      tmp = s
+      sub(/^[[:space:]]*#+[[:space:]]+/, "", tmp)
+      sub(/[[:space:]]+$/, "", tmp)
+      sub(/^(\*\*)?\[阻塞\](\*\*)?([[:space:]]*(：|:))?[[:space:]]*(阻塞(問題|項目|項|清單))?(\*\*)?[[:space:]]*(：|:)?$/, "", tmp)
+      return (tmp == "") ? 1 : 0
+    }
     function is_blocking_list(s) {
-      return (!is_heading(s) && s ~ /^[[:space:]]*([-*][[:space:]]+|[0-9]+[.)][[:space:]]+)?(\*\*)?\[阻塞\]/)
+      return (!is_heading(s) && s ~ /^[[:space:]]*([-*+][[:space:]]+|[0-9]+[.)][[:space:]]+)?(\*\*)?\[阻塞\]/)
+    }
+    function is_plain_empty_placeholder(s,    tmp, ls, kw, rem, open_p, close_p, p, tail) {
+      tmp = s
+      sub(/^[[:space:]]+/, "", tmp)
+      sub(/[[:space:]]+$/, "", tmp)
+      sub(/^([-*+][[:space:]]+|[0-9]+[.)][[:space:]]+)/, "", tmp)
+      sub(/^\*\*/, "", tmp)
+      sub(/(\*\*)?$/, "", tmp)
+      ls = tolower(tmp)
+      kw = "(無阻塞問題|無阻塞項目|無阻塞項|無阻塞|無發現|無|none|n/a)"
+      if (ls ~ ("^" kw "(。|\\.)?(\\*\\*)?$")) return 1
+      if (ls ~ ("^" kw "(。|\\.)(\\*\\*)?[[:space:]]*[^[:space:]].*$")) return 1
+      if (ls ~ ("^" kw "[[:space:]]*(（|\\()")) {
+        rem = ls
+        sub(("^" kw "[[:space:]]*"), "", rem)
+        open_p = (substr(rem, 1, 1) == "(") ? "(" : "（"
+        close_p = (open_p == "(") ? ")" : "）"
+        if (substr(rem, 1, length(open_p)) == open_p) {
+          p = index(rem, close_p)
+          if (p > length(open_p) + 1) {
+            tail = substr(rem, p + length(close_p))
+            if (tail ~ /^((。|\.)?(\*\*)?)$/) return 1
+          }
+        }
+      }
+      return 0
     }
     function line_indent(s,    i, c, n) {
       n = 0
@@ -356,10 +408,15 @@ check_audit_detail() {
           if (!saw_blank || indent[r] > base_ind) return 1
           return 0
         }
-        if (is_heading(lines[r]) || is_top_list(lines[r]) || is_blocking_heading(lines[r]) || is_blocking_list(lines[r]) || lines[r] ~ /^審計結論(：|:)/) {
+        if (kind == "heading") {
+          if (is_audit_boundary(lines[r]) || is_tagged_finding_list(lines[r]) || is_blocking_heading(lines[r]) || is_blocking_list(lines[r])) {
+            return 0
+          }
+          return 1
+        }
+        if (is_audit_boundary(lines[r]) || is_top_list(lines[r]) || is_blocking_heading(lines[r]) || is_blocking_list(lines[r]) || is_tagged_finding_list(lines[r])) {
           return 0
         }
-        if (kind == "heading") return 1
         if (indent[r] <= base_ind && is_list_item(lines[r])) return 0
         if (!saw_blank || indent[r] > base_ind) return 1
         return 0
@@ -412,7 +469,7 @@ check_audit_detail() {
         exit 1
       }
       if (!has_path_evidence(block) && !has_cmd_evidence(block)) {
-        printf "Error: audit blocking %s at line %d missing structured evidence (file:line/#L<n> or labeled command + exit code): %s\n", kind, line_no, header > "/dev/stderr"
+        printf "Error: audit blocking %s at line %d missing structured evidence (examples: scripts/foo.sh:42 or 證據：\`bash tests/run.sh\` exit 1): %s\n", kind, line_no, header > "/dev/stderr"
         exit 1
       }
     }
@@ -489,11 +546,114 @@ check_audit_detail() {
           printf "Error: audit pass conflicts with blocking item at line %d\n", i > "/dev/stderr"
           exit 1
         }
-        if (is_blocking_heading(lines[i])) {
+        if (is_pure_blocking_category_heading(lines[i])) {
+          if (verdict == "審計結論：通過") {
+            for (j = i + 1; j <= n; j++) {
+              if (is_fence[j]) {
+                printf "Error: audit pass conflicts with blocking heading at line %d\n", i > "/dev/stderr"
+                exit 1
+              }
+              if (is_audit_boundary(lines[j])) break
+              if (is_blank[j]) continue
+              if (is_tagged_finding_list(lines[j]) && !is_blocking_list(lines[j])) break
+              if (is_blocking_list(lines[j])) {
+                if (!is_empty_blocking_placeholder("item", j, indent[j], lines[j], lines[j], verdict)) {
+                  printf "Error: audit pass conflicts with blocking heading at line %d\n", i > "/dev/stderr"
+                  exit 1
+                }
+                continue
+              }
+              if (!is_plain_empty_placeholder(lines[j])) {
+                printf "Error: audit pass conflicts with blocking heading at line %d\n", i > "/dev/stderr"
+                exit 1
+              }
+            }
+          } else {
+            cat_items = 0
+            prose_block = ""
+            j = i + 1
+            while (j <= n) {
+              if (is_fence[j]) {
+                j++
+                continue
+              }
+              if (is_audit_boundary(lines[j])) break
+              if (is_tagged_finding_list(lines[j]) && !is_blocking_list(lines[j])) break
+              if (is_list_item(lines[j])) {
+                cat_items++
+                if (is_blocking_list(lines[j])) {
+                  base_ind = indent[j]
+                  j++
+                  while (j <= n) {
+                    if (is_fence[j]) {
+                      if (indent[j] <= base_ind) break
+                      j++
+                      continue
+                    }
+                    if (is_audit_boundary(lines[j])) break
+                    if (is_tagged_finding_list(lines[j]) || is_blocking_list(lines[j])) break
+                    if (is_blank[j]) {
+                      k = j + 1
+                      while (k <= n && (is_blank[k] || (is_fence[k] && indent[k] > base_ind))) k++
+                      if (k <= n && !is_fence[k] && indent[k] > base_ind && !is_audit_boundary(lines[k]) && !is_tagged_finding_list(lines[k]) && !is_blocking_list(lines[k])) {
+                        j++
+                        continue
+                      }
+                      break
+                    }
+                    if (indent[j] <= base_ind) break
+                    j++
+                  }
+                  continue
+                } else {
+                  item_line = j
+                  base_ind = indent[j]
+                  item_block = lines[j]
+                  j++
+                  while (j <= n) {
+                    if (is_fence[j]) {
+                      if (indent[j] <= base_ind) break
+                      j++
+                      continue
+                    }
+                    if (is_audit_boundary(lines[j])) break
+                    if (is_tagged_finding_list(lines[j]) || is_blocking_list(lines[j])) break
+                    if (is_blank[j]) {
+                      k = j + 1
+                      while (k <= n && (is_blank[k] || (is_fence[k] && indent[k] > base_ind))) k++
+                      if (k <= n && !is_fence[k] && indent[k] > base_ind && !is_audit_boundary(lines[k]) && !is_tagged_finding_list(lines[k]) && !is_blocking_list(lines[k])) {
+                        j++
+                        continue
+                      }
+                      break
+                    }
+                    if (indent[j] <= base_ind) break
+                    item_block = item_block "\n" lines[j]
+                    j++
+                  }
+                  check_block_evidence("item", item_line, base_ind, lines[item_line], item_block)
+                  continue
+                }
+              }
+              if (!is_blank[j]) {
+                if (prose_block == "") prose_block = lines[j]
+                else prose_block = prose_block "\n" lines[j]
+              }
+              j++
+            }
+            if (cat_items == 0) {
+              if (prose_block != "") {
+                check_block_evidence("heading", i, 0, lines[i], lines[i] "\n" prose_block)
+              } else {
+                check_block_evidence("heading", i, 0, lines[i], lines[i])
+              }
+            }
+          }
+        } else if (is_blocking_heading(lines[i])) {
           block = lines[i]
           for (j = i + 1; j <= n; j++) {
             if (is_fence[j]) continue
-            if (is_heading(lines[j]) || is_top_list(lines[j]) || is_blocking_list(lines[j]) || lines[j] ~ /^審計結論(：|:)/) break
+            if (is_audit_boundary(lines[j]) || is_tagged_finding_list(lines[j]) || is_blocking_list(lines[j])) break
             block = block "\n" lines[j]
           }
           check_block_evidence("heading", i, 0, lines[i], block)
@@ -507,12 +667,11 @@ check_audit_detail() {
               j++
               continue
             }
-            if (is_heading(lines[j]) || lines[j] ~ /^審計結論(：|:)/) break
-            if (is_blocking_heading(lines[j]) || is_blocking_list(lines[j])) break
+            if (is_audit_boundary(lines[j]) || is_blocking_heading(lines[j]) || is_blocking_list(lines[j]) || is_tagged_finding_list(lines[j])) break
             if (is_blank[j]) {
               k = j + 1
               while (k <= n && (is_blank[k] || (is_fence[k] && indent[k] > base_ind))) k++
-              if (k <= n && !is_fence[k] && indent[k] > base_ind && !is_heading(lines[k]) && !is_blocking_list(lines[k]) && lines[k] !~ /^審計結論(：|:)/) {
+              if (k <= n && !is_fence[k] && indent[k] > base_ind && !is_audit_boundary(lines[k]) && !is_tagged_finding_list(lines[k]) && !is_blocking_list(lines[k])) {
                 j++
                 continue
               }
@@ -941,9 +1100,11 @@ case "$KIND" in
   review-pack)
     require_heading "## 審查範圍"
     require_heading "## 純事實清單"
+    RP_LT='<'
+    RP_SENTINEL="${RP_LT}${RP_LT}${RP_LT}審查包結束>>>"
     LAST_LINE="$(awk 'NF { line = $0 } END { print line }' "$FILE" | tr -d '\r')"
-    if [[ "$LAST_LINE" != "<<<審查包結束>>>" ]]; then
-      echo "Error: review-pack last non-empty line must be '<<<審查包結束>>>', got: '$LAST_LINE'" >&2
+    if [[ "$LAST_LINE" != "$RP_SENTINEL" ]]; then
+      echo "Error: review-pack last non-empty line must be '${RP_SENTINEL}', got: '$LAST_LINE'" >&2
       exit 1
     fi
     ;;

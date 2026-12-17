@@ -48,6 +48,7 @@ usage() {
   wf_msgln dispatch.usage.opt_tier
   wf_msgln dispatch.usage.opt_model
   wf_msgln dispatch.usage.opt_config
+  wf_msgln dispatch.usage.opt_isolation
   wf_msgln dispatch.usage.opt_rag_db
   wf_msgln dispatch.usage.opt_rag_harness_root
   wf_msgln dispatch.usage.opt_dry_run
@@ -487,6 +488,7 @@ AGENT_ARG=""
 TIER=""
 MODEL=""
 CONFIG_ARG=""
+ISOLATION_ARG=""
 RAG_DB_ARG=""
 RAG_ROOT_ARG=""
 DRY_RUN=0
@@ -531,6 +533,11 @@ while [ "$#" -gt 0 ]; do
     --config)
       require_opt_val "$1" "$#" "${2:-}"
       CONFIG_ARG="$2"
+      shift 2
+      ;;
+    --isolation)
+      require_opt_val "$1" "$#" "${2:-}"
+      ISOLATION_ARG="$2"
       shift 2
       ;;
     --rag-db)
@@ -626,6 +633,7 @@ PROMPT_FILE=$(wf_abspath "$PROMPT_FILE")
 OUTPUT=$(wf_abspath "$OUTPUT")
 
 AGENT=""
+CFG_ISOLATION=""
 CFG_RAG_ROOT=""
 CFG_RAG_DB=""
 CFG_AC_ROOT=""
@@ -639,7 +647,11 @@ if [ -n "$AGENT_ARG" ]; then
     exit 2
   fi
 else
-  CFG_FILE=$(wf_config_path "$CONFIG_ARG")
+  if [ -z "$CONFIG_ARG" ] && [ -z "${WORKFLOW_CONFIG:-}" ] && [ -z "${WORKFLOW_HOME:-}" ] && [ -f "${WORKDIR}/.workflow/roles.conf" ]; then
+    CFG_FILE="${WORKDIR}/.workflow/roles.conf"
+  else
+    CFG_FILE=$(wf_config_path "$CONFIG_ARG")
+  fi
   if [ ! -f "$CFG_FILE" ] || [ ! -r "$CFG_FILE" ]; then
     printf 'Error: config file not found: %s (run install.sh to create roles.conf, or pass --agent <id>)\n' "$CFG_FILE" >&2
     exit 2
@@ -727,6 +739,28 @@ else
 
   CFG_RAG_ROOT=$(wf_cfg_get "$CFG_FILE" "rag_harness_root" 2>/dev/null || true)
   CFG_RAG_DB=$(wf_cfg_get "$CFG_FILE" "rag_db_path" 2>/dev/null || true)
+  CFG_ISOLATION=$(wf_cfg_get "$CFG_FILE" "isolation" 2>/dev/null || true)
+fi
+
+EFFECTIVE_ISOLATION=""
+if [ -n "$ISOLATION_ARG" ]; then
+  if ! wf_valid_isolation "$ISOLATION_ARG"; then
+    printf 'Error: invalid --isolation "%s" (expected auto|external-cli|host-subtask)\n' "$ISOLATION_ARG" >&2
+    exit 1
+  fi
+  EFFECTIVE_ISOLATION="$ISOLATION_ARG"
+elif [ -n "${WORKFLOW_ISOLATION:-}" ]; then
+  if ! wf_valid_isolation "$WORKFLOW_ISOLATION"; then
+    printf 'Error: invalid WORKFLOW_ISOLATION "%s" (expected auto|external-cli|host-subtask)\n' "$WORKFLOW_ISOLATION" >&2
+    exit 1
+  fi
+  EFFECTIVE_ISOLATION="$WORKFLOW_ISOLATION"
+elif [ -n "$CFG_ISOLATION" ]; then
+  if ! wf_valid_isolation "$CFG_ISOLATION"; then
+    printf 'Error: invalid isolation "%s" in config (expected auto|external-cli|host-subtask)\n' "$CFG_ISOLATION" >&2
+    exit 2
+  fi
+  EFFECTIVE_ISOLATION="$CFG_ISOLATION"
 fi
 
 RESOLVED_RAG_ROOT=""
@@ -875,7 +909,31 @@ fi
 
 READONLY_CLI=$("agent_${AGENT}_readonly_cli" || true)
 
+USE_HOST_SUBTASK=0
 if [ "$READONLY_CLI" = "unverified" ]; then
+  if [ "$EFFECTIVE_ISOLATION" != "external-cli" ]; then
+    USE_HOST_SUBTASK=1
+  fi
+elif [ "$READONLY_CLI" = "yes" ]; then
+  case "$EFFECTIVE_ISOLATION" in
+    host-subtask)
+      USE_HOST_SUBTASK=1
+      ;;
+    auto)
+      CLI_BIN_PROBE=$("agent_${AGENT}_cli_bin" || true)
+      if [ -n "$CLI_BIN_PROBE" ] && wf_resolve_cli_bin "$CLI_BIN_PROBE" >/dev/null 2>&1; then
+        USE_HOST_SUBTASK=0
+      else
+        USE_HOST_SUBTASK=1
+      fi
+      ;;
+    ""|external-cli)
+      USE_HOST_SUBTASK=0
+      ;;
+  esac
+fi
+
+if [ "$USE_HOST_SUBTASK" -eq 1 ]; then
   if [ "$DRY_RUN" -eq 1 ]; then
     printf '[DRY-RUN] agent: %s\n' "$AGENT"
     printf '[DRY-RUN] isolation: host-subtask\n'
@@ -935,7 +993,11 @@ if [ "$READONLY_CLI" = "unverified" ]; then
       printf '[HOST-SUBTASK] ac-guidance-end\n' >&2
     fi
   fi
-  printf 'Notice: agent "%s" has no verified readonly CLI (readonly_cli=unverified). 需由 host 開獨立唯讀子任務執行（不得於同一實作對話自我審查），並將結果寫入上述 output 路徑。\n' "$AGENT" >&2
+  if [ "$READONLY_CLI" = "unverified" ]; then
+    printf 'Notice: agent "%s" has no verified readonly CLI (readonly_cli=unverified). 需由 host 開獨立唯讀子任務執行（不得於同一實作對話自我審查），並將結果寫入上述 output 路徑。\n' "$AGENT" >&2
+  else
+    printf 'Notice: isolation=%s for agent "%s". 需由 host 開獨立唯讀子任務執行（不得於同一實作對話自我審查），並將結果寫入上述 output 路徑。\n' "${EFFECTIVE_ISOLATION:-host-subtask}" "$AGENT" >&2
+  fi
   exit 5
 fi
 

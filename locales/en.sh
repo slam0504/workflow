@@ -13,6 +13,9 @@ wf_locale_lookup_en() {
     install.usage.opt_reviewer) printf '%s' '  --reviewer <id>      Optional agent ID for reviewer role (defaults to auditor)' ;;
     install.usage.opt_skills) printf '%s' '  --skills <csv>       Comma-separated skills (default: %s)' ;;
     install.usage.opt_home) printf '%s' '  --home <dir>         Override home directory for config and skills' ;;
+    install.usage.opt_project_dir) printf '%s' '  --project-dir <dir>  Install skills and roles.conf into project <dir>' ;;
+    install.usage.opt_copy) printf '%s' '  --copy               Copy self-contained workflow runtime into <project-dir>/.workflow (requires --project-dir)' ;;
+    install.usage.opt_isolation) printf '%s' '  --isolation <mode>   Default isolation mode in roles.conf (auto|external-cli|host-subtask)' ;;
     install.usage.opt_config) printf '%s' '  --config <path>      Override roles.conf path' ;;
     install.usage.opt_non_interactive) printf '%s' '  --non-interactive    Run without stdin prompts (requires --agents)' ;;
     install.usage.opt_dry_run) printf '%s' '  --dry-run            Preview planned changes without writing files' ;;
@@ -78,6 +81,7 @@ wf_locale_lookup_en() {
     uninstall.usage.desc2) printf '%s' 'Runs in preview (dry-run) mode by default until --yes is provided.' ;;
     uninstall.usage.options_title) printf '%s' 'Options:' ;;
     uninstall.usage.opt_home) printf '%s' '  --home <dir>      Override home directory for config and skills' ;;
+    uninstall.usage.opt_project_dir) printf '%s' '  --project-dir <dir>  Uninstall project-local skills and config under <dir>' ;;
     uninstall.usage.opt_config) printf '%s' '  --config <path>   Override roles.conf path' ;;
     uninstall.usage.opt_yes) printf '%s' '  --yes             Execute removal (without this flag, only previews actions)' ;;
     uninstall.usage.opt_purge_config) printf '%s' '  --purge-config    Also remove the validated roles.conf (requires --yes to execute)' ;;
@@ -95,6 +99,7 @@ wf_locale_lookup_en() {
     dispatch.usage.opt_tier) printf '%s' '  --tier <high|default|fast|lite>     Relative reasoning tier' ;;
     dispatch.usage.opt_model) printf '%s' '  --model <m>                         Explicit model override' ;;
     dispatch.usage.opt_config) printf '%s' '  --config <path>                     Override roles.conf path' ;;
+    dispatch.usage.opt_isolation) printf '%s' '  --isolation <mode>                  Isolation mode (auto|external-cli|host-subtask)' ;;
     dispatch.usage.opt_rag_db) printf '%s' '  --rag-db <path>                     Override RAG SQLite database path' ;;
     dispatch.usage.opt_rag_harness_root) printf '%s' '  --rag-harness-root <dir>            Override ai-harness root directory' ;;
     dispatch.usage.opt_dry_run) printf '%s' '  --dry-run                           Preview dispatch command without executing' ;;
@@ -128,6 +133,7 @@ wf_locale_lookup_en() {
     planner.usage.opt_workdir) printf '%s' '  --workdir <dir>                     Target working directory (required)' ;;
     planner.usage.opt_request) printf '%s' '  --request <request.md>              Request specification file (required)' ;;
     planner.usage.opt_output) printf '%s' '  --output <milestones.md>            Output milestones file (required)' ;;
+    planner.usage.opt_finalize_candidate) printf '%s' '  --finalize-candidate <file>         Normalize/verify and publish host-subtask candidate to --output' ;;
     planner.usage.opt_context) printf '%s' '  --context <context-map.md>          Optional codebase context map file' ;;
     planner.usage.opt_research) printf '%s' '  --research <research-synthesis.md> Optional pre-planning research synthesis file' ;;
     planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             Max inline prompt budget in bytes (default: 16384, 0 disables)' ;;
@@ -145,11 +151,12 @@ wf_locale_lookup_en() {
     auditor.usage.header) printf '%s' 'Usage: invoke-auditor.sh [OPTIONS]' ;;
     auditor.usage.desc) printf '%s' 'Invoke the independent read-only auditor for teamwork-workflow.' ;;
     auditor.usage.options_title) printf '%s' 'Options:' ;;
-    auditor.usage.opt_mode) printf '%s' '  --mode <milestone|final>            Audit mode (required)' ;;
+    auditor.usage.opt_mode) printf '%s' '  --mode <plan|milestone|final>       Audit mode (required)' ;;
     auditor.usage.opt_workdir) printf '%s' '  --workdir <dir>                     Target working directory (required)' ;;
     auditor.usage.opt_request) printf '%s' '  --request <request.md>              Request specification file (required)' ;;
     auditor.usage.opt_milestones) printf '%s' '  --milestones <milestones.md>        Milestones plan file (required)' ;;
     auditor.usage.opt_output) printf '%s' '  --output <audit.md>                 Output audit report file (required)' ;;
+    auditor.usage.opt_finalize_candidate) printf '%s' '  --finalize-candidate <file>         Verify and publish host-subtask candidate to --output' ;;
     auditor.usage.opt_milestone) printf '%s' '  --milestone <M1>                    Milestone ID (required for milestone mode)' ;;
     auditor.usage.opt_round) printf '%s' '  --round <1>                         Audit round (required for milestone mode)' ;;
     auditor.usage.opt_confirm_round) printf '%s' '  --confirm-round                     Enable 3C confirmation-round scope' ;;

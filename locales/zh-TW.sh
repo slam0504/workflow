@@ -13,6 +13,9 @@ wf_locale_lookup_zh_TW() {
     install.usage.opt_reviewer) printf '%s' '  --reviewer <id>      可選，指定 reviewer 角色的 Agent ID（預設同 auditor）' ;;
     install.usage.opt_skills) printf '%s' '  --skills <csv>       逗號分隔要安裝的 Skill（預設：%s）' ;;
     install.usage.opt_home) printf '%s' '  --home <dir>         覆寫設定檔與 Skill 的 home 目錄' ;;
+    install.usage.opt_project_dir) printf '%s' '  --project-dir <dir>  將 Skill 與 roles.conf 安裝至指定專案目錄 <dir>' ;;
+    install.usage.opt_copy) printf '%s' '  --copy               複製自給式 workflow 執行期至 <project-dir>/.workflow（需搭配 --project-dir）' ;;
+    install.usage.opt_isolation) printf '%s' '  --isolation <mode>   設定 roles.conf 預設隔離模式（auto|external-cli|host-subtask）' ;;
     install.usage.opt_config) printf '%s' '  --config <path>      覆寫 roles.conf 路徑' ;;
     install.usage.opt_non_interactive) printf '%s' '  --non-interactive    非互動模式，不讀取標準輸入提示（需搭配 --agents）' ;;
     install.usage.opt_dry_run) printf '%s' '  --dry-run            僅預覽預計變更，不實際寫入檔案' ;;
@@ -78,6 +81,7 @@ wf_locale_lookup_zh_TW() {
     uninstall.usage.desc2) printf '%s' '預設以預覽（dry-run）模式執行，直到傳入 --yes 才會實際移除。' ;;
     uninstall.usage.options_title) printf '%s' '選項：' ;;
     uninstall.usage.opt_home) printf '%s' '  --home <dir>      覆寫設定檔與 Skill 的 home 目錄' ;;
+    uninstall.usage.opt_project_dir) printf '%s' '  --project-dir <dir>  卸載指定專案目錄下的專案級 Skill 與設定' ;;
     uninstall.usage.opt_config) printf '%s' '  --config <path>   覆寫 roles.conf 路徑' ;;
     uninstall.usage.opt_yes) printf '%s' '  --yes             實際執行移除（未指定時僅預覽動作）' ;;
     uninstall.usage.opt_purge_config) printf '%s' '  --purge-config    一併移除已驗證的 roles.conf（需搭配 --yes 才會執行）' ;;
@@ -95,6 +99,7 @@ wf_locale_lookup_zh_TW() {
     dispatch.usage.opt_tier) printf '%s' '  --tier <high|default|fast|lite>     相對模型等級' ;;
     dispatch.usage.opt_model) printf '%s' '  --model <m>                         明確指定模型名稱' ;;
     dispatch.usage.opt_config) printf '%s' '  --config <path>                     覆寫 roles.conf 路徑' ;;
+    dispatch.usage.opt_isolation) printf '%s' '  --isolation <mode>                  隔離模式（auto|external-cli|host-subtask）' ;;
     dispatch.usage.opt_rag_db) printf '%s' '  --rag-db <path>                     覆寫 RAG SQLite 資料庫路徑' ;;
     dispatch.usage.opt_rag_harness_root) printf '%s' '  --rag-harness-root <dir>            覆寫 ai-harness 根目錄路徑' ;;
     dispatch.usage.opt_dry_run) printf '%s' '  --dry-run                           預覽調度指令而不實際執行' ;;
@@ -128,6 +133,7 @@ wf_locale_lookup_zh_TW() {
     planner.usage.opt_workdir) printf '%s' '  --workdir <dir>                     目標工作目錄（必填）' ;;
     planner.usage.opt_request) printf '%s' '  --request <request.md>              需求規格檔案（必填）' ;;
     planner.usage.opt_output) printf '%s' '  --output <milestones.md>            里程碑輸出檔案（必填）' ;;
+    planner.usage.opt_finalize_candidate) printf '%s' '  --finalize-candidate <file>         正規化／驗證 host-subtask 候選檔並發布至 --output' ;;
     planner.usage.opt_context) printf '%s' '  --context <context-map.md>          可選，程式碼庫現況盤點檔案' ;;
     planner.usage.opt_research) printf '%s' '  --research <research-synthesis.md> 可選，前置平行調研彙整報告檔案' ;;
     planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             安全內嵌檔案的位元組預算上限（預設：16384，0 表示不內嵌）' ;;
@@ -145,11 +151,12 @@ wf_locale_lookup_zh_TW() {
     auditor.usage.header) printf '%s' '用法：invoke-auditor.sh [選項]' ;;
     auditor.usage.desc) printf '%s' '呼叫 teamwork-workflow 的獨立唯讀審計者（auditor）。' ;;
     auditor.usage.options_title) printf '%s' '選項：' ;;
-    auditor.usage.opt_mode) printf '%s' '  --mode <milestone|final>            審計模式（必填）' ;;
+    auditor.usage.opt_mode) printf '%s' '  --mode <plan|milestone|final>       審計模式（必填）' ;;
     auditor.usage.opt_workdir) printf '%s' '  --workdir <dir>                     目標工作目錄（必填）' ;;
     auditor.usage.opt_request) printf '%s' '  --request <request.md>              需求規格檔案（必填）' ;;
     auditor.usage.opt_milestones) printf '%s' '  --milestones <milestones.md>        里程碑規劃檔案（必填）' ;;
     auditor.usage.opt_output) printf '%s' '  --output <audit.md>                 審計報告輸出檔案（必填）' ;;
+    auditor.usage.opt_finalize_candidate) printf '%s' '  --finalize-candidate <file>         驗證 host-subtask 候選檔並發布至 --output' ;;
     auditor.usage.opt_milestone) printf '%s' '  --milestone <M1>                    里程碑 ID（milestone 模式必填）' ;;
     auditor.usage.opt_round) printf '%s' '  --round <1>                         審計輪次（milestone 模式必填）' ;;
     auditor.usage.opt_confirm_round) printf '%s' '  --confirm-round                     啟用 3C 確認輪審計範圍' ;;

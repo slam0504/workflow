@@ -52,6 +52,7 @@ usage() {
   wf_msgln reviewer.usage.opt_tier
   wf_msgln reviewer.usage.opt_model
   wf_msgln reviewer.usage.opt_config
+  wf_msgln dispatch.usage.opt_isolation
   wf_msgln dispatch.usage.opt_rag_db
   wf_msgln dispatch.usage.opt_rag_harness_root
   wf_msgln reviewer.usage.opt_dry_run
@@ -123,6 +124,7 @@ AGENT_ARG=""
 TIER=""
 MODEL=""
 CONFIG_ARG=""
+ISOLATION=""
 RAG_DB=""
 RAG_HARNESS_ROOT=""
 DRY_RUN=0
@@ -197,6 +199,11 @@ while [ "$#" -gt 0 ]; do
     --config)
       require_opt_val "$1" "$#" "${2:-}"
       CONFIG_ARG="$2"
+      shift 2
+      ;;
+    --isolation)
+      require_opt_val "$1" "$#" "${2:-}"
+      ISOLATION="$2"
       shift 2
       ;;
     --rag-db)
@@ -344,6 +351,9 @@ append_dispatch_opts() {
   fi
   if [ -n "$CONFIG_ARG" ]; then
     DISPATCH_ARGS+=(--config "$CONFIG_ARG")
+  fi
+  if [ -n "$ISOLATION" ]; then
+    DISPATCH_ARGS+=(--isolation "$ISOLATION")
   fi
   if [ -n "$RAG_DB" ]; then
     DISPATCH_ARGS+=(--rag-db "$RAG_DB")
