@@ -81,6 +81,7 @@ wf_locale_lookup_zh_TW() {
     uninstall.usage.desc2) printf '%s' '預設以預覽（dry-run）模式執行，直到傳入 --yes 才會實際移除。' ;;
     uninstall.usage.options_title) printf '%s' '選項：' ;;
     uninstall.usage.opt_home) printf '%s' '  --home <dir>      覆寫設定檔與 Skill 的 home 目錄' ;;
+    uninstall.usage.opt_project_dir) printf '%s' '  --project-dir <dir>  卸載指定專案目錄下的專案級 Skill 與設定' ;;
     uninstall.usage.opt_config) printf '%s' '  --config <path>   覆寫 roles.conf 路徑' ;;
     uninstall.usage.opt_yes) printf '%s' '  --yes             實際執行移除（未指定時僅預覽動作）' ;;
     uninstall.usage.opt_purge_config) printf '%s' '  --purge-config    一併移除已驗證的 roles.conf（需搭配 --yes 才會執行）' ;;

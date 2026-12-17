@@ -81,6 +81,7 @@ wf_locale_lookup_en() {
     uninstall.usage.desc2) printf '%s' 'Runs in preview (dry-run) mode by default until --yes is provided.' ;;
     uninstall.usage.options_title) printf '%s' 'Options:' ;;
     uninstall.usage.opt_home) printf '%s' '  --home <dir>      Override home directory for config and skills' ;;
+    uninstall.usage.opt_project_dir) printf '%s' '  --project-dir <dir>  Uninstall project-local skills and config under <dir>' ;;
     uninstall.usage.opt_config) printf '%s' '  --config <path>   Override roles.conf path' ;;
     uninstall.usage.opt_yes) printf '%s' '  --yes             Execute removal (without this flag, only previews actions)' ;;
     uninstall.usage.opt_purge_config) printf '%s' '  --purge-config    Also remove the validated roles.conf (requires --yes to execute)' ;;
