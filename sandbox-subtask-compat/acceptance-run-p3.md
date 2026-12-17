@@ -9,10 +9,10 @@
 - 指定案例（6 個）：SBX_S03_1、SBX_S03_2、SBX_S04_1、SBX_S04_2、SBX_S04_3、SBX_S04_4
 - 必驗案例 6 個（指定共 6 個案例，核准例外 0 個；規格共 15 個案例）：通過 6 個、未通過 0 個
 - 指令：PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 bdd-acceptance/tools/junit_runner.py --out {junit_dir} --pattern 'test_sandbox_subtask_compat_p3_bdd.py' tests
-- 開始：2026-12-17T16:28:34.282+08:00
-- 結束：2026-12-17T16:28:39.888+08:00
+- 開始：2026-12-17T16:50:10.533+08:00
+- 結束：2026-12-17T16:50:16.555+08:00
 - 測試指令結束碼：0
-- HEAD：f928b908a3d5f08529174d34545bedea9029ec03
+- HEAD：4b6e4cffe55be82eb4e0fb89bc59095594feda53
 - 規格：docs/acceptance/sandbox-subtask-compat.md
 - 規格雜湊：5e12ed0224d868d4796699d4b3a45deb2e2876e8
 - 核准紀錄版本：v1
@@ -20,10 +20,10 @@
 - 作業系統：Darwin
 - ac_trace.py 路徑：/Users/eason/playground/workflow-p3/bdd-acceptance/tools/ac_trace.py
 - ac_trace.py 內容雜湊：2387219ccdf6e7a71a1372792325d8b18cc9857d
-- ac_trace.py 所在 commit：f928b908a3d5f08529174d34545bedea9029ec03
+- ac_trace.py 所在 commit：4b6e4cffe55be82eb4e0fb89bc59095594feda53
 - ac_trace.py 位於受測工作目錄之外：否
 - 執行型態：當時執行
-- 執行目錄：/Users/eason/playground/workflow-p3/.scratch/ac-runs/a024f535
+- 執行目錄：/Users/eason/playground/workflow-p3/.scratch/ac-runs/c21f3dde
 
 ## 未通過案例
 
@@ -40,7 +40,8 @@
 ### 紅燈證據綁定
 
 - 紅燈 commit 26eced83f9c9144f9e07fd961fac5cef4d37c97e 是 HEAD 的祖先；測試檔 git diff --stat（紅燈 commit 到 HEAD）：
-    無差異
+     tests/test_sandbox_subtask_compat_p3_bdd.py | 116 ++++++++++++++++++++++++++++
+     1 file changed, 116 insertions(+)
 
 ### 以 fake 通過
 
