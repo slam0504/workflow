@@ -3,7 +3,7 @@
 - **階段**：`sandbox-subtask-compat-p2-project-uninstall`（`Phase: sandbox-subtask-compat-p2`，高風險檔案移除獨立切片）
 - **Worktree**：`/Users/eason/playground/workflow-p2`
 - **分支**：`feat/sandbox-subtask-compat-p2-project-uninstall`
-- **起點**：tag `sandbox-subtask-compat-base-v2`（`79bd21549940971bf39e745916420d7524bf120c`）
+- **起點**：tag `sandbox-subtask-compat-base-v2`（`79bd2151d675ddac652d5a2a4f04eef56bfaa757`）
 - **紅燈 commit SHA**：`c487b77f39afec4cac2bcab47696a2899035244f`（紅燈報告：`/Users/eason/playground/workflow-records/sandbox-subtask-compat/red-p2.md`）
 - **最新 HEAD SHA（第 1 輪受審 SHA）**：`b71922772591bd990f97e0c012dc7c97d6bdc7d4`
 - **狀態**：已完成 `uninstall.sh --project-dir` 安全卸載實作與 BDD 轉綠，送第 1 輪獨立審查（4.4）與 Teamwork M2 審計
