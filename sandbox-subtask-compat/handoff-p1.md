@@ -5,28 +5,21 @@
 - **分支**：`feat/sandbox-subtask-compat-p1-isolation-install`
 - **起點**：tag `sandbox-subtask-compat-base-v1`（`bfd83e2315cbea108deb9b6080b1266a57b5266f`）
 - **紅燈 commit SHA**：`1a6f0aaaa97051ebade8f5f3089d3c147511975e`（`verify-trailers.sh --red-commit HEAD` 驗證通過）
-- **最新 HEAD SHA（受審 SHA）**：`1704c97929996c4857687d28d9a6bb37b8d81379`
-- **狀態**：實作與驗證完成，待獨立唯讀審查（4.4）
+- **最新 HEAD SHA（第 2 輪受審 SHA）**：`6b4385945ec69c168462e944471742dd25a8cf35`
+- **狀態**：依 r1 審查完成 2 項阻塞修正與回歸測試補強，待第 2 輪獨立審查（4.4）
 
-## 變更檔案清單（12 檔，皆於 p1 允許範圍內）
+## 第 2 輪修正摘要（回應 `review-p1-r1.md` 與 `audit-m1-r1.md`）
 
-1. `tests/test_sandbox_subtask_compat_p1_bdd.py`（新增，紅燈後零修改）：涵蓋 `SBX_S01_1..3` 與 `SBX_S02_1..3` 共 6 項 BDD 測試。
-2. `docs/acceptance/sandbox-subtask-compat.tests.md`（+6，紅燈後零修改）：登記 p1 6 列測試識別。
-3. `lib/workflow-common.sh`：新增 `wf_valid_isolation`、`wf_cfg_validate` 對 `isolation`／`inline_budget` 檢核、`wf_cfg_write_full`（16 參數，既有 14 參數 `wf_cfg_write_rag_ac` 委派空字串維持逐位元組相容）及 `wf_config_path` 於未設 `WORKFLOW_HOME`/`XDG_CONFIG_HOME` 時探測 `<REPO_ROOT>/roles.conf`。
-4. `lib/installer-lib.sh`：新增 `wf_format_cfg_content_full`（15 參數）、`wf_config_state_full`（16 參數）及相對連結計算輔助，既有 13/14 參數函式維持逐位元組相容。
-5. `lib/wf-dispatch.sh`：支援 `--isolation <auto|external-cli|host-subtask>`、`WORKFLOW_ISOLATION` 與 `roles.conf` `isolation=`（三層優先序），`host-subtask` 強制走 exit 5，`auto` 依 CLI 可用性自動降級 exit 5，並於未設 `WORKFLOW_HOME` 時自動探測 `<WORKDIR>/.workflow/roles.conf`。
-6. `install.sh`：支援 `--project-dir <dir>`、`--copy`、`--isolation <mode>`，建立沙盒內自包含 `.workflow/` 結構、相對連結與 `.workflow/roles.conf`（`--copy` 預設 `isolation=host-subtask`、`inline_budget=32768`，支援冪等重跑與衝突保護）。
-7. `teamwork-workflow/skill/scripts/invoke-planner.sh`、`invoke-auditor.sh`、`invoke-swarm.sh`、`git-branch-workflow/skill/scripts/invoke-reviewer.sh`：轉傳 `--isolation` 並補雙語 `--help`。
-8. `locales/en.sh`、`locales/zh-TW.sh`：對稱新增安裝與調度 `--isolation`/`--project-dir`/`--copy` 語系鍵。
+1. **`--copy` 目的執行檔與目錄 symlink 預檢與備份保護（`install.sh`）**：新增 `_collect_copy_runtime_plan`、`_preflight_copy_runtime_conflicts`、`_backup_copy_runtime_conflicts`；寫檔前逐一檢查 `.workflow` 及其子目錄是否為 symlink（防跨出專案邊界）並以 `cmp -s` 比對既有目的檔（相同內容維持冪等重跑 exit 0；不同內容或 symlink 未帶 `--backup` 時於預檢直接阻斷不寫入任何檔案，帶 `--backup` 時先改名備份再寫入）。
+2. **`XDG_CONFIG_HOME` 設定下維持專案設定自動探測優先序（`lib/workflow-common.sh`、`lib/wf-dispatch.sh`）**：移除 `XDG_CONFIG_HOME` 非空即停用自動探測的額外條件；當未傳 `--config`、未設 `WORKFLOW_CONFIG` 且未設 `WORKFLOW_HOME` 時，嚴格依 `<WORKDIR>/.workflow/roles.conf` → `<REPO_ROOT>/roles.conf` → `${XDG_CONFIG_HOME:-$HOME/.config}/workflow/roles.conf` 順序探測。
+3. **獨立回歸測試類別（`tests/test_sandbox_subtask_compat_p1_bdd.py`）**：原 `SandboxSubtaskCompatP1BddTests` 內 6 個 `test_SBX_*` 方法維持零修改（AST 與紅燈 commit `1a6f0aa` 完全一致）；僅於檔尾獨立類別 `SandboxSubtaskCompatP1Regressions` 新增 `test_r1_copy_runtime_conflict_and_symlink_dir_protected` 與 `test_r1_xdg_config_home_preserves_project_and_bundle_autodiscovery`（共 8/8 OK）。
 
 ## 驗證與證據結果
 
 - **逐版核對**：`ac_trace.py --verify-chain /Users/eason/playground/workflow-records/sandbox-subtask-compat/acceptance-approval-v1.md` → **exit 0、結論：通過**。
-- **紅燈證據**（`/Users/eason/playground/workflow-records/sandbox-subtask-compat/red-p1.md`）：commit `1a6f0aa` 6/6 真紅燈（exit 0、當時執行）。
-- **部分驗收轉綠**（`/Users/eason/playground/workflow-records/sandbox-subtask-compat/acceptance-run-p1.md`）：commit `1704c97` 6/6 通過（exit 3、紅燈至 HEAD 測試檔無差異、0 例外）。
-- **前置機械閘門**：`pre-audit.sh --milestone M1 --round 1` → **exit 0**。
-- **全套回歸**：20 支 shell 測試套件（含 `scan-quiet.sh`、`test-rag-config.sh` 128 項、`selftest.sh` 234 項）、兩項品質門禁與 Python 測試套件（270 + 121 項）全數通過。
+- **部分驗收轉綠**（`/Users/eason/playground/workflow-records/sandbox-subtask-compat/acceptance-run-p1.md`）：commit `6b43859` 6/6 必驗案例通過（exit 3、0 例外）。
+- **前置機械閘門**：`pre-audit.sh --milestone M1 --round 2` → **exit 0**（含 `test_sandbox_subtask_compat_p1_bdd` 8/8、`test-config-lib.sh` 144/144、`test-rag-config.sh` 128/128 完整實測 log 寫入審查包）。
 
 ## 下一步
 
-- 執行 `invoke-reviewer.sh` 與 `invoke-auditor.sh --mode milestone --milestone M1 --round 1` 送獨立唯讀審查；通過後依 4.5 squash 合併至 `feat/sandbox-subtask-compat`、執行 4.6 整合驗證並建立 `sandbox-subtask-compat-base-v2` 進入 `p2`。
+- 送第 2 輪 `invoke-reviewer.sh` 與 `invoke-auditor.sh --mode milestone --milestone M1 --round 2`；通過後依 4.5 squash 合併至 `feat/sandbox-subtask-compat`。
