@@ -15,6 +15,8 @@ description: >-
 開始前，請依你目前所處的 AI Agent 宿主查閱 [references/runtime-adapters.md](./references/runtime-adapters.md)，確認：
 - 中立模型等級（`high` / `default` / `fast` / `lite`）對應的宿主參數
 - 子任務派發、工作區隔離、主動／被動巡檢與自我接班的實際執行方式
+- **沙盒自包含與隔離**：用 `install.sh --project-dir <dir> [--copy]`（卸載 `uninstall.sh --project-dir <dir>`）建 `.workflow/`；支援 `--isolation`（`--isolation`>`WORKFLOW_ISOLATION`>`roles.conf`），無 CLI 走 `host-subtask`（exit 5）維持獨立唯讀、禁止同對話自我審查
+- **跨專案與去識別化**：多專案將 `--workdir` 指共同上層；敏感／憑證僅去識別化記行號與鍵名，不得輸出原值明文
 
 ---
 
@@ -71,7 +73,7 @@ description: >-
    - 其他非 0 失敗（未設定 `roles.conf`、缺 CLI 或護欄違反）時**停止並回報錯誤**，不得自行替代或繞過規劃。
    - 若需半號插隊（如 `M2.5`），必先補齊子任務條目並通過 `check-artifacts.sh milestones`。
 6. **規劃預審與確認（含「不審直接交」例外）**：
-   - 可彙整 `<run-dir>/review-pack.md`（經 `check-artifacts.sh review-pack` 檢核）依「重大三條件」（見 `roles.md`）預審；確認後進入 Phase 2。
+   - 可彙整 `<run-dir>/review-pack.md`（`check-artifacts.sh review-pack`）以 `invoke-auditor.sh --mode plan --review-pack ...` 依「重大三條件」（見 `roles.md`）預審；確認後進 Phase 2。
    - 僅當已有合法 `milestones.md` 但規劃預審第 3 輪／確認輪仍未過或預審 CLI 失敗時，交由使用者三選一：**修訂重審 / 停下 / 明示「不審直接交」**。
    - 使用者明示「不審直接交」時，須於 `milestones.md` 頂部與 `progress.md` 標記 `Plan-Audit-Status: unreviewed (user-override)` 並列出未解除風險；**不可由 Agent 自決**，且**嚴禁**偽造為 Phase 2 `audit-*.md` 通過。
 

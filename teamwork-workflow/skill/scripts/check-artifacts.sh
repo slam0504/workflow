@@ -1100,9 +1100,11 @@ case "$KIND" in
   review-pack)
     require_heading "## 審查範圍"
     require_heading "## 純事實清單"
+    RP_LT='<'
+    RP_SENTINEL="${RP_LT}${RP_LT}${RP_LT}審查包結束>>>"
     LAST_LINE="$(awk 'NF { line = $0 } END { print line }' "$FILE" | tr -d '\r')"
-    if [[ "$LAST_LINE" != "<<<審查包結束>>>" ]]; then
-      echo "Error: review-pack last non-empty line must be '<<<審查包結束>>>', got: '$LAST_LINE'" >&2
+    if [[ "$LAST_LINE" != "$RP_SENTINEL" ]]; then
+      echo "Error: review-pack last non-empty line must be '${RP_SENTINEL}', got: '$LAST_LINE'" >&2
       exit 1
     fi
     ;;

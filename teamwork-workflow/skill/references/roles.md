@@ -55,7 +55,7 @@
 - **讀檔節制與退回機制**（見 [proactive-review.md](./proactive-review.md)）：>300 行先 `Grep` 再局部讀（≤ 150 行）；缺關鍵領域前提時首個非空行輸出 `Need-Clarification: yes` 接 `## 缺漏項`、`## 建議問題`（`invoke-planner.sh` exit `6`，跳過里程碑檢核，補問上限 1 輪）。
 
 ### 規劃預審「重大三條件」與純事實審查包（Plan Audit）
-- 規劃書產出後送預審前，彙整 `<run-dir>/review-pack.md`（含 `## 審查範圍`、`## 純事實清單`，最後非空行嚴格為 `<<<審查包結束>>>`），並經 `check-artifacts.sh review-pack` 檢核。
+- 規劃書產出後送預審前，彙整 `<run-dir>/review-pack.md`（含 `## 審查範圍`、`## 純事實清單`，最後非空行嚴格為 `<<<審查包結束>>>`），並經 `check-artifacts.sh review-pack` 檢核後送 `invoke-auditor.sh --mode plan`。
 - 規劃預審僅在問題**同時滿足重大三條件**時列為 `[阻塞]`：
   1. **常走的路（或高風險路徑）**：主流程、高頻路徑，或金流／權限／批次刪資料；
   2. **照做會壞／錯／跳過使用者決定**：依該規劃必然實作錯誤、違約或擅跳須使用者拍板之決策；
@@ -112,7 +112,7 @@ Run 目錄：<run-dir>
 
 ## 5. Auditor（獨立唯讀程序或 `host-subtask` 隔離）
 
-由 `scripts/invoke-auditor.sh` 封裝呼叫（依 `roles.conf` 解析 `role.auditor` 並經 `lib/wf-dispatch.sh` 強制獨立唯讀與反續接護欄；即使與 Host 同為單一 Agent 亦禁止同對話自我審查；若回傳 exit 5 `host-subtask` 則由 Host 開全新獨立唯讀子任務後補跑 `check-artifacts.sh audit`），支援 `--slice`、`--review-pack`、`--prev-audit`、`--inline-budget`，分為 `milestone`（支援 `--confirm-round` 單次確認輪 `3C`）與 `final` 兩種模式（單一非 skip 里程碑合併直接跑 `--mode final`），並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目、讀檔舉證（`<檔案路徑>:<行號>` 或實測輸出）、對抗查證與雙層阻塞判定。
+由 `scripts/invoke-auditor.sh` 封裝呼叫（依 `roles.conf` 解析 `role.auditor` 並經 `lib/wf-dispatch.sh` 強制獨立唯讀與反續接護欄；即使與 Host 同為單一 Agent 亦禁止同對話自我審查；若回傳 exit 5 `host-subtask` 則由 Host 開全新獨立唯讀子任務後補跑 `check-artifacts.sh audit`），支援 `--slice`、`--review-pack`、`--prev-audit`、`--inline-budget`、`--isolation`，分為 `milestone`（支援 `--confirm-round` 單次確認輪 `3C`）、`final` 與 `plan`（純規劃預審，必帶 `--review-pack`）三種模式（單一非 skip 里程碑合併直接跑 `--mode final`；沙盒 `--isolation` 與專案級安裝見 [runtime-adapters.md](./runtime-adapters.md)），並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目、讀檔舉證（`<檔案路徑>:<行號>` 或實測輸出）、對抗查證與雙層阻塞判定。
 
 - **可選知識庫查核**：若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），審計前先呼叫 `tw_adapter.py auditor`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），依 [audit-checklist.md](./audit-checklist.md) 反查 diff 觸及之 `approved` 裁示與 `SOURCE_HASH_MISMATCH`。
 - **領域盲點檢查**：依 [proactive-review.md](./proactive-review.md) 與 [audit-checklist.md](./audit-checklist.md) 檢查領域盲點；已標 `[非目標]`／`[略過]`／`豁免：` 者不得列 `[阻塞]`。

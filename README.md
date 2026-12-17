@@ -44,7 +44,7 @@ cd workflow
 /bin/bash install.sh
 ```
 
-完成互動選單後終端會印出 `[OK] Wrote config:` 並於已選 Agent 的 skills 目錄建立 symlink；本工具集僅支援透過 `cd -P` 解析實體路徑的 symlink 安裝，不支援複製檔案安裝。
+完成互動選單後終端會印出 `[OK] Wrote config:` 並於已選 Agent 的 skills 目錄建立 symlink；若處於僅允許寫入專案工作區的沙盒環境，可改用 `install.sh --project-dir <dir> --copy` 於專案內建立 `.workflow/` 自包含執行目錄與相對路徑 symlink（並可搭配 `uninstall.sh --project-dir <dir>` 安全卸載）。
 
 ### 執行測試
 
@@ -63,10 +63,12 @@ cd workflow
 ```bash
 /bin/bash install.sh
 /bin/bash install.sh --non-interactive --agents <csv>
+/bin/bash install.sh --non-interactive --project-dir <dir> --copy --agents <csv> --isolation host-subtask
 /bin/bash install.sh --status
 /bin/bash uninstall.sh
 /bin/bash uninstall.sh --yes
 /bin/bash uninstall.sh --yes --purge-config
+/bin/bash uninstall.sh --project-dir <dir> --yes --purge-config
 ```
 
 `install.sh` 常用旗標：
@@ -78,6 +80,9 @@ cd workflow
 | `--reviewer <id>` | 可選，覆寫送審角色 `reviewer`（省略時預設同 `auditor`） |
 | `--skills <csv>` | 逗號分隔要安裝的 Skill（預設 `teamwork-workflow,git-branch-workflow,bdd-acceptance`） |
 | `--home <dir>` | 覆寫 home 目錄基準（影響預設 `roles.conf` 路徑與各 Agent skills 目錄） |
+| `--project-dir <dir>` | 於專案目錄建立 `<dir>/.workflow/`（含 `roles.conf`）與 `<dir>/<agent_skills_subdir>` 相對連結，並支援免 `--config` 自動探測（不可與 `--home` 混用） |
+| `--copy` | 搭配 `--project-dir` 使用，複製 `lib/`、`agents.d/`、`locales/` 與所選 skills 至 `<dir>/.workflow/`（預設寫入 `isolation=host-subtask`、`inline_budget=32768`） |
+| `--isolation <mode>` | 指定隔離模式（`auto`｜`external-cli`｜`host-subtask`），寫入 `roles.conf` 或覆寫調度預設 |
 | `--config <path>` | 覆寫本機 `roles.conf` 檔案路徑 |
 | `--non-interactive` | 非互動模式，不讀取 stdin 提示 |
 | `--dry-run` | 預覽預計寫入的設定與 symlink 變更，不實際寫檔 |
@@ -85,7 +90,7 @@ cd workflow
 | `--status` | 讀取 `roles.conf` 並逐項檢查目標 symlink 狀態 |
 
 - **衝突拒絕與備份保護**：目標若已指向本 repo 同一 `skill` 目錄會冪等略過；若為實體檔案／目錄或指向外部位置的 symlink，預設於預檢階段拒絕寫入並回傳非 0，僅在明確加上 `--backup` 時改名為 `<target>.bak.<epoch>`。
-- **安全卸載規則**：`uninstall.sh` 僅移除確實指向本 repo `<skill>/skill` 的 symlink，實體檔案、目錄或外部 symlink 一律保留並回報，且絕不遞迴刪除目錄（支援 `--dry-run`、`--home <dir>` 與 `--config <path>`）。
+- **安全卸載規則**：`uninstall.sh` 僅移除確實指向本 repo `<skill>/skill` 或 `<dir>/.workflow/<skill>/skill` 的 symlink，實體檔案、目錄（含 `<dir>/.workflow/`）或外部 symlink 一律保留並回報，且絕不遞迴刪除目錄（支援 `--dry-run`、`--home <dir>`、`--project-dir <dir>`、`--config <path>` 與 `--purge-config`）。
 
 ### CLI 多語系（i18n）
 
@@ -121,17 +126,25 @@ cd workflow
 ```bash
 /bin/bash install.sh --non-interactive --agents agy,claude,codex
 /bin/bash install.sh --non-interactive --agents claude
+/bin/bash install.sh --non-interactive --project-dir <proj> --copy --agents claude
 ```
 
 > **目前內建支援範圍聲明**：本 repo 目前僅內建 `agy`、`claude`、`codex` 三個 adapter（`agents.d/agy.sh`、`agents.d/claude.sh`、`agents.d/codex.sh`），**尚未內建支援** Cursor、OpenCode 或 Copilot 等其他 Agent。
 <!-- neutrality-allow:end -->
 
-### 1-Agent 防自我審查機制
+### 1-Agent 防自我審查與沙盒調度機制
 
-即使 `planner`、`auditor` 或 `reviewer` 與 `host` 為同一 Agent（1-Agent 或部分 2-Agent 配置），仍嚴禁在同一個對話 session 內進行自我規劃或自我審查。通用調度器 [`lib/wf-dispatch.sh`](lib/wf-dispatch.sh) 依目標 Agent 的 `readonly_cli` 能力強制實施兩種隔離模式：
+即使 `planner`、`auditor` 或 `reviewer` 與 `host` 為同一 Agent（1-Agent 或部分 2-Agent 配置），仍維持嚴格**唯讀**邊界並**禁止於同一對話（session）自我審查**或自我規劃。通用調度器 [`lib/wf-dispatch.sh`](lib/wf-dispatch.sh) 依 `--isolation` > `WORKFLOW_ISOLATION` > `roles.conf` `isolation=` > `readonly_cli` 優先序實施隔離模式（支援 `auto`｜`external-cli`｜`host-subtask`）：
 
-1. **`external-cli`（`readonly_cli=yes`）**：以該 Agent 嚴格唯讀參數組啟動全新無頭程序；護欄層禁止 `--resume`、`--continue`、`-c`、`--session` 等續接旗標與任何可寫／越權旗標，違規即回傳 **exit 4** 中止。
-2. **`host-subtask`（`readonly_cli=unverified`）**：當目標 Agent 尚無已驗證的無頭唯讀 CLI 時，調度器保留完整 prompt 檔案並印出指引後回傳 **exit 5**，由 `host` 另行開啟全新獨立唯讀子任務完成輸出。
+1. **`external-cli`（`readonly_cli=yes`）**：以該 Agent 嚴格唯讀參數組啟動全新無頭程序；護欄層禁止 `--resume`、`--continue`、`-c`、`--session` 等續接旗標與任何可寫／越權旗標，違規即回傳 **exit 4** 中止（無可用 CLI 維持 **exit 3**）。
+2. **`auto`（沙盒自適應）**：`PATH` 具備目標 CLI 且 `readonly_cli=yes` 時走 `external-cli`；沙盒缺外部 CLI 時自動降級走 `host-subtask`（**exit 5**）；若 CLI 存在但沙盒封鎖網路，請明確指定 `host-subtask`。
+3. **`host-subtask`（`readonly_cli=unverified` 或顯式指定）**：當目標 Agent 尚無已驗證的無頭唯讀 CLI 或受限於沙盒環境時，調度器保留完整 prompt 檔案並印出指引後回傳 **exit 5**，由 `host` 另行開啟全新獨立唯讀子任務完成輸出。
+
+#### 純規劃審計、跨專案 `--workdir` 與敏感掃描規範
+
+- **純規劃／架構評估審計**：執行 `invoke-auditor.sh --mode plan`（必填 `--review-pack`，不可混用 `--confirm-round`），專注審查規劃完整性與風險揭露而不檢查尚未開始的程式碼實作。
+- **跨專案共同上層 `--workdir`**：跨多專案或兄弟 repo 盤點與審計時，可將 `--workdir` 指向各專案的**共同上層**目錄，並可透過 `WORKFLOW_INLINE_BUDGET` 或 `roles.conf` `inline_budget=` 控制內嵌上限。
+- **敏感掃描去識別化原則**：盤點或審計觸及**敏感**／**機密**／**憑證**設定時，僅能以**去識別化**方式記錄檔案行號與**鍵名**，**不得輸出憑證原值或明文**。
 
 ### 擴充其他 Agent
 
@@ -163,8 +176,10 @@ cd workflow
 
 | 名稱 | 必填 | 用途 | 去哪裡拿 |
 |---|---|---|---|
-| `WORKFLOW_CONFIG` | 否 | 覆寫 `roles.conf` 檔案路徑（優先序：`--config` > `WORKFLOW_CONFIG` > `--home`／`WORKFLOW_HOME`） | 使用者自行指定本機路徑 |
-| `WORKFLOW_HOME` | 否 | 覆寫預設 home 目錄基準（影響預設 `roles.conf` 與 skills 目錄） | 使用者自行指定本機目錄 |
+| `WORKFLOW_CONFIG` | 否 | 覆寫 `roles.conf` 檔案路徑（優先序：`--config` > `WORKFLOW_CONFIG` > 自動探測 `.workflow/roles.conf` > `--home`／`WORKFLOW_HOME`） | 使用者自行指定本機路徑 |
+| `WORKFLOW_HOME` | 否 | 覆寫預設 home 目錄基準（影響預設 `roles.conf` 與 skills 目錄；設定時停用專案 `.workflow/roles.conf` 自動探測） | 使用者自行指定本機目錄 |
+| `WORKFLOW_ISOLATION` | 否 | 指定調度隔離模式（`auto`｜`external-cli`｜`host-subtask`；優先序：`--isolation` > `WORKFLOW_ISOLATION` > `roles.conf` `isolation=`） | 依沙盒或本機執行環境設定 |
+| `WORKFLOW_INLINE_BUDGET` | 否 | 覆寫 `invoke-planner.sh`／`invoke-auditor.sh` 檔案內嵌上限（預設分別為 `16384`／`8192`；優先序：`--inline-budget` > `WORKFLOW_INLINE_BUDGET` > `roles.conf` `inline_budget=`） | 依專案文件體積調整整數位元組上限 |
 | `WORKFLOW_SKILLS_DIR_<AGENT>` | 否 | 依大寫 Agent ID 覆寫該 Agent 的 skills 目錄 | 使用者依本機 Agent 設定指定 |
 | `WORKFLOW_LANG` | 否 | 指定 CLI `--help` 與互動導引語系（最高優先序，預設 `en`） | 填入 `zh-TW`、`en` 或自訂語系代碼 |
 | `WORKFLOW_LOCALES_DIR` | 否 | 覆寫外部語系檔目錄（載入 `<lang>.sh`，未翻譯鍵回退 `en`） | 使用者自行指定含 `<lang>.sh` 的目錄 |
