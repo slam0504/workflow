@@ -6,21 +6,21 @@
 
 - 必驗案例 15 個（規格共 15 個案例，核准例外 0 個）：通過 15 個、未通過 0 個
 - 指令：PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 bdd-acceptance/tools/junit_runner.py --out {junit_dir} --pattern 'test_sandbox_subtask_compat_*_bdd.py' tests
-- 開始：2026-12-17T17:40:26.746+08:00
-- 結束：2026-12-17T17:42:50.530+08:00
+- 開始：2026-12-17T18:08:48.240+08:00
+- 結束：2026-12-17T18:11:06.796+08:00
 - 測試指令結束碼：0
-- HEAD：2b832a7fbeb1224f643655f8efa42bd03eede82d
+- HEAD：719a284261472d46933bea5ec4582162fe04fb49
 - 規格：docs/acceptance/sandbox-subtask-compat.md
 - 規格雜湊：5e12ed0224d868d4796699d4b3a45deb2e2876e8
 - 核准紀錄版本：v1
 - Python 版本：3.9.6
 - 作業系統：Darwin
-- ac_trace.py 路徑：/private/var/folders/g7/mwrh_j4n30b_xvx_dn62ydw80000gn/T/preaudit-sandbox.5QdMq8/verify-sandbox/bdd-acceptance/tools/ac_trace.py
+- ac_trace.py 路徑：/Users/eason/playground/workflow-p4/bdd-acceptance/tools/ac_trace.py
 - ac_trace.py 內容雜湊：2387219ccdf6e7a71a1372792325d8b18cc9857d
-- ac_trace.py 所在 commit：2b832a7fbeb1224f643655f8efa42bd03eede82d
+- ac_trace.py 所在 commit：719a284261472d46933bea5ec4582162fe04fb49
 - ac_trace.py 位於受測工作目錄之外：否
 - 執行型態：當時執行
-- 執行目錄：/private/var/folders/g7/mwrh_j4n30b_xvx_dn62ydw80000gn/T/preaudit-sandbox.5QdMq8/verify-sandbox/.scratch/ac-runs/f8731587
+- 執行目錄：/Users/eason/playground/workflow-p4/.scratch/ac-runs/99c0dc5e
 
 ## 未通過案例
 
@@ -40,7 +40,8 @@
 - 紅燈 commit c487b77f39afec4cac2bcab47696a2899035244f 不是 HEAD 的祖先；經 squash commit d5174bf6887f27ee5715bb3f426bcad07a92b6c4（Phase sandbox-subtask-compat-p2、Reviewed-SHA 751b944b458db618dfb9f01903d87a7b43e15b47）追溯，測試檔在 Reviewed-SHA 與 HEAD 相同
 - 紅燈 commit 26eced83f9c9144f9e07fd961fac5cef4d37c97e 不是 HEAD 的祖先；經 squash commit 0436652ce0a81902d9d7a1d9b075ba66b024e9eb（Phase sandbox-subtask-compat-p3、Reviewed-SHA 4b6e4cffe55be82eb4e0fb89bc59095594feda53）追溯，測試檔在 Reviewed-SHA 與 HEAD 相同
 - 紅燈 commit 76e74654607d6c7e4f847bd893636038779f2ca9 是 HEAD 的祖先；測試檔 git diff --stat（紅燈 commit 到 HEAD）：
-    無差異
+     tests/test_sandbox_subtask_compat_p4_bdd.py | 58 ++++++++++++++++++-----------
+     1 file changed, 36 insertions(+), 22 deletions(-)
 
 ### 以 fake 通過
 
@@ -83,11 +84,11 @@
 - SBX_S04_4｜通過｜預期：Planner prompt 明確包含 `# Milestones:` 首行範例與禁止將四個 `##` 章節升為 `#` 之規則；當 mock Planner 輸出四個單井號 `# 規劃總覽`／`# 介面契約與共用規範`／`# 里程碑清單`／`# 平行工作軌與風險控管` 與 `## M1:`（程式碼區塊內含 `# comment`）時，`invoke-planner.sh` 自動正規化標題層級（程式碼區塊與內文不變）並通過 `check-artifacts.sh milestones` 回傳 `0`；若缺任一固定章節仍回傳非 `0` 並保留 `${OUTPUT}.rejected`｜關鍵斷言：tests/test_sandbox_subtask_compat_p3_bdd.py:907 # AC-ASSERT: SBX_S04_4 Planner prompt 應包含 # Milestones: 骨架範例並禁止將四個 ## 章節升為單井號 #｜紅燈證據：/Users/eason/playground/workflow-records/sandbox-subtask-compat/red-p3.md｜紅燈 commit 26eced83f9c9144f9e07fd961fac5cef4d37c97e｜規格雜湊 5e12ed0224d868d4796699d4b3a45deb2e2876e8｜規格資料計畫：fake｜實際資料模式：fake
     - 紅燈失敗訊息：test_sandbox_subtask_compat_p3_bdd.SandboxSubtaskCompatP3BddTests::test_SBX_S04_4_planner_prompt_h1_header_and_pure_h1_to_h2_normalization｜AssertionError｜'# Milestones:' not found in '你是 Teamwork 工作流的資深技術架構師（Planner，嚴格唯讀）。\n請閱讀以下檔案，並在目標工作目錄（/var/folders/g7/mwrh_j4n30b_xvx_dn62ydw80000gn/T/tmpx15kxy6z/workdir）內唯讀查…
     - 測試 test_sandbox_subtask_compat_p3_bdd.SandboxSubtaskCompatP3BddTests::test_SBX_S04_4_planner_prompt_h1_header_and_pure_h1_to_h2_normalization｜tests/test_sandbox_subtask_compat_p3_bdd.py:833｜通過｜資料模式：fake
-- SBX_S05_1｜通過｜預期：`teamwork-workflow/skill/SKILL.md`、`teamwork-workflow/skill/references/runtime-adapters.md`、`teamwork-workflow/teamwork-spec.md` 與 `README.md` 一致記載上述機制與敏感掃描僅輸出鍵名位置（不印憑證原值）原則，且明確保留獨立唯讀、禁止同對話自審護欄｜關鍵斷言：tests/test_sandbox_subtask_compat_p4_bdd.py:83 # AC-ASSERT: SBX_S05_1 (a) each core doc documents --isolation and host-subtask sandbox flags｜紅燈證據：/Users/eason/playground/workflow-records/sandbox-subtask-compat/red-p4.md｜紅燈 commit 76e74654607d6c7e4f847bd893636038779f2ca9｜規格雜湊 5e12ed0224d868d4796699d4b3a45deb2e2876e8｜規格資料計畫：fake｜實際資料模式：fake
+- SBX_S05_1｜通過｜預期：`teamwork-workflow/skill/SKILL.md`、`teamwork-workflow/skill/references/runtime-adapters.md`、`teamwork-workflow/teamwork-spec.md` 與 `README.md` 一致記載上述機制與敏感掃描僅輸出鍵名位置（不印憑證原值）原則，且明確保留獨立唯讀、禁止同對話自審護欄｜關鍵斷言：tests/test_sandbox_subtask_compat_p4_bdd.py:80 # AC-ASSERT: SBX_S05_1 (a) each core doc documents --isolation and host-subtask sandbox flags｜紅燈證據：/Users/eason/playground/workflow-records/sandbox-subtask-compat/red-p4.md｜紅燈 commit 76e74654607d6c7e4f847bd893636038779f2ca9｜規格雜湊 5e12ed0224d868d4796699d4b3a45deb2e2876e8｜規格資料計畫：fake｜實際資料模式：fake
     - 紅燈失敗訊息：test_sandbox_subtask_compat_p4_bdd.SandboxSubtaskCompatP4BddTests::test_SBX_S05_1_core_docs_sync_sandbox_subtask_copy_plan_workdir_and_redaction｜AssertionError｜Lists differ: [] != ['teamwork-workflow/skill/SKILL.md: missin[1699 chars]ail']
-    - 測試 test_sandbox_subtask_compat_p4_bdd.SandboxSubtaskCompatP4BddTests::test_SBX_S05_1_core_docs_sync_sandbox_subtask_copy_plan_workdir_and_redaction｜tests/test_sandbox_subtask_compat_p4_bdd.py:63｜通過｜資料模式：fake
-- SBX_S05_2｜通過｜預期：全部受影響 `.sh` 腳本不含 `<<` 且通過 `/bin/bash -n`；`workflow-qa/doc-size-gate.sh --ci`、`workflow-qa/check-agent-neutrality.sh --ci`、`teamwork-workflow/tests/test-entries.sh`、`teamwork-workflow/tests/selftest.sh`、`tests/test-installer.sh` 與 `tests/test-uninstall.sh` 皆回傳結束碼 `0`｜關鍵斷言：tests/test_sandbox_subtask_compat_p4_bdd.py:172 # AC-ASSERT: SBX_S05_2 every affected .sh script passes /bin/bash -n syntax check｜紅燈證據：既有案例，免填｜規格資料計畫：fake｜實際資料模式：fake
-    - 測試 test_sandbox_subtask_compat_p4_bdd.SandboxSubtaskCompatP4BddTests::test_SBX_S05_2_static_no_heredoc_doc_gates_and_core_suites_green｜tests/test_sandbox_subtask_compat_p4_bdd.py:157｜通過｜資料模式：fake
+    - 測試 test_sandbox_subtask_compat_p4_bdd.SandboxSubtaskCompatP4BddTests::test_SBX_S05_1_core_docs_sync_sandbox_subtask_copy_plan_workdir_and_redaction｜tests/test_sandbox_subtask_compat_p4_bdd.py:60｜通過｜資料模式：fake
+- SBX_S05_2｜通過｜預期：全部受影響 `.sh` 腳本不含 `<<` 且通過 `/bin/bash -n`；`workflow-qa/doc-size-gate.sh --ci`、`workflow-qa/check-agent-neutrality.sh --ci`、`teamwork-workflow/tests/test-entries.sh`、`teamwork-workflow/tests/selftest.sh`、`tests/test-installer.sh` 與 `tests/test-uninstall.sh` 皆回傳結束碼 `0`｜關鍵斷言：tests/test_sandbox_subtask_compat_p4_bdd.py:169 # AC-ASSERT: SBX_S05_2 every affected .sh script passes /bin/bash -n syntax check｜紅燈證據：既有案例，免填｜規格資料計畫：fake｜實際資料模式：fake
+    - 測試 test_sandbox_subtask_compat_p4_bdd.SandboxSubtaskCompatP4BddTests::test_SBX_S05_2_static_no_heredoc_doc_gates_and_core_suites_green｜tests/test_sandbox_subtask_compat_p4_bdd.py:154｜通過｜資料模式：fake
 
 ### 以 sandbox／real 通過
 
