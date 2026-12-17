@@ -6,10 +6,10 @@
 
 - 必驗案例 15 個（規格共 15 個案例，核准例外 0 個）：通過 15 個、未通過 0 個
 - 指令：PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 bdd-acceptance/tools/junit_runner.py --out {junit_dir} --pattern 'test_sandbox_subtask_compat_*_bdd.py' tests
-- 開始：2026-12-17T19:43:04.546+08:00
-- 結束：2026-12-17T19:45:25.836+08:00
+- 開始：2026-12-17T20:10:33.125+08:00
+- 結束：2026-12-17T20:13:04.630+08:00
 - 測試指令結束碼：0
-- HEAD：4079ee93886c20a6fe17cf6a015047ac3f5bf10d
+- HEAD：42b8f6585feb889a0f81309ea2a33a547fb43db5
 - 規格：docs/acceptance/sandbox-subtask-compat.md
 - 規格雜湊：5e12ed0224d868d4796699d4b3a45deb2e2876e8
 - 核准紀錄版本：v1
@@ -17,10 +17,10 @@
 - 作業系統：Darwin
 - ac_trace.py 路徑：/Users/eason/playground/workflow-p5/bdd-acceptance/tools/ac_trace.py
 - ac_trace.py 內容雜湊：2387219ccdf6e7a71a1372792325d8b18cc9857d
-- ac_trace.py 所在 commit：4079ee93886c20a6fe17cf6a015047ac3f5bf10d
+- ac_trace.py 所在 commit：42b8f6585feb889a0f81309ea2a33a547fb43db5
 - ac_trace.py 位於受測工作目錄之外：否
 - 執行型態：當時執行
-- 執行目錄：/Users/eason/playground/workflow-p5/.scratch/ac-runs/bd269d38
+- 執行目錄：/Users/eason/playground/workflow-p5/.scratch/ac-runs/bc15daa7
 
 ## 未通過案例
 
