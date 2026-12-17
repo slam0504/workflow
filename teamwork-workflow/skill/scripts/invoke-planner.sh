@@ -42,6 +42,7 @@ ISOLATION=""
 RAG_DB=""
 RAG_HARNESS_ROOT=""
 INLINE_BUDGET="16384"
+HAS_INLINE_BUDGET_OPT=0
 DRY_RUN=0
 
 usage() {
@@ -105,6 +106,7 @@ while [ "$#" -gt 0 ]; do
     --inline-budget)
       require_opt_val "$1" "$#" "${2:-}"
       INLINE_BUDGET="$2"
+      HAS_INLINE_BUDGET_OPT=1
       shift 2
       ;;
     --output)
@@ -203,12 +205,6 @@ if [ -n "$RESEARCH" ] && [ ! -f "$RESEARCH" ]; then
   printf 'Error: research synthesis file not found: %s\n' "$RESEARCH" >&2
   exit 1
 fi
-case "$INLINE_BUDGET" in
-  ""|*[!0-9]*)
-    printf 'Error: --inline-budget must be a non-negative integer (got "%s")\n' "$INLINE_BUDGET" >&2
-    exit 1
-    ;;
-esac
 
 abspath() {
   local p
@@ -301,12 +297,38 @@ if [ -n "$RESEARCH" ]; then
 fi
 OUTPUT=$(abspath "$OUTPUT")
 
+if [ "$HAS_INLINE_BUDGET_OPT" -eq 0 ]; then
+  if [ -n "${WORKFLOW_INLINE_BUDGET:-}" ]; then
+    INLINE_BUDGET="$WORKFLOW_INLINE_BUDGET"
+  else
+    _eff_cfg=""
+    if [ -z "$CONFIG" ] && [ -z "${WORKFLOW_CONFIG:-}" ] && [ -z "${WORKFLOW_HOME:-}" ] && [ -f "${WORKDIR}/.workflow/roles.conf" ]; then
+      _eff_cfg="${WORKDIR}/.workflow/roles.conf"
+    else
+      _eff_cfg=$(wf_config_path "$CONFIG")
+    fi
+    if [ -f "$_eff_cfg" ] && [ -r "$_eff_cfg" ]; then
+      _cfg_ib=$(wf_cfg_get "$_eff_cfg" inline_budget 2>/dev/null || true)
+      if [ -n "$_cfg_ib" ]; then
+        INLINE_BUDGET="$_cfg_ib"
+      fi
+    fi
+  fi
+fi
+
+case "$INLINE_BUDGET" in
+  ""|*[!0-9]*)
+    printf 'Error: --inline-budget must be a non-negative integer (got "%s")\n' "$INLINE_BUDGET" >&2
+    exit 1
+    ;;
+esac
+
 if [ ! -x "$DISPATCH" ]; then
   printf 'Error: dispatcher not found or not executable: %s\n' "$DISPATCH" >&2
   exit 2
 fi
 
-DISPATCH_ARGS=(--role planner --workdir "$WORKDIR" --output "$OUTPUT")
+DISPATCH_ARGS=(--role planner --workdir "$WORKDIR")
 if [ -n "$AGENT" ]; then
   DISPATCH_ARGS+=(--agent "$AGENT")
 fi
@@ -331,7 +353,7 @@ fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
   rc=0
-  dispatch_out=$("$DISPATCH" "${DISPATCH_ARGS[@]}" --prompt-file "$REQUEST" --dry-run) || rc=$?
+  dispatch_out=$("$DISPATCH" "${DISPATCH_ARGS[@]}" --output "$OUTPUT" --prompt-file "$REQUEST" --dry-run) || rc=$?
   if [ "$rc" -ne 0 ]; then
     exit "$rc"
   fi
@@ -411,6 +433,7 @@ write_planner_prompt() {
     fi
     printf '%s\n' \
       "" \
+      '輸出骨架第一行請使用頂層標題 `# Milestones: <主題>`，並禁止將四個 `## ` 固定章節升為單井號 `# `。' \
       "輸出必須嚴格包含以下固定章節標題（不可省略）：" \
       "## 規劃總覽" \
       "## 介面契約與共用規範" \
@@ -483,25 +506,157 @@ has_heading() {
   ' "$file"
 }
 
+normalize_pure_h1_milestones() {
+  local target="$1"
+  local dest="$2"
+  local rc_norm=0
+  if [ ! -f "$target" ]; then
+    return 2
+  fi
+  LC_ALL=C awk '
+    function fence_prefix_len(s, ch,    tmp, flen) {
+      tmp = s
+      sub(/^[[:space:]]*/, "", tmp)
+      flen = 0
+      while (substr(tmp, flen + 1, 1) == ch) flen++
+      return flen
+    }
+    {
+      sub(/\r$/, "")
+      lines[NR] = $0
+    }
+    END {
+      n = NR
+      in_fence = 0
+      fence_ch = ""
+      fence_len = 0
+      for (i = 1; i <= n; i++) {
+        s = lines[i]
+        if (!in_fence) {
+          if (s ~ /^[[:space:]]*```/) {
+            in_fence = 1; fence_ch = "`"; fence_len = fence_prefix_len(s, "`"); is_fence[i] = 1
+          } else if (s ~ /^[[:space:]]*~~~/) {
+            in_fence = 1; fence_ch = "~"; fence_len = fence_prefix_len(s, "~"); is_fence[i] = 1
+          } else {
+            is_fence[i] = 0
+          }
+        } else {
+          is_fence[i] = 1
+          tmp = s; sub(/^[[:space:]]*/, "", tmp); sub(/[[:space:]]+$/, "", tmp)
+          if (length(tmp) >= fence_len) {
+            only_ch = 1
+            for (k = 1; k <= length(tmp); k++) {
+              if (substr(tmp, k, 1) != fence_ch) { only_ch = 0; break }
+            }
+            if (only_ch) {
+              in_fence = 0; fence_ch = ""; fence_len = 0
+            }
+          }
+        }
+        if (!is_fence[i]) {
+          t = s
+          sub(/[[:space:]]+$/, "", t)
+          if (t == "## 規劃總覽") has_h2_overview = 1
+          if (t == "# 規劃總覽") has_h1_overview = 1
+          if (t == "# 介面契約與共用規範") has_h1_contract = 1
+          if (t == "# 里程碑清單") has_h1_milestones = 1
+          if (t == "# 平行工作軌與風險控管") has_h1_risk = 1
+        }
+      }
+      do_norm = (!has_h2_overview && has_h1_overview && has_h1_contract && has_h1_milestones && has_h1_risk)
+      if (!do_norm) {
+        exit 2
+      }
+      has_top_h1 = 0
+      for (i = 1; i <= n; i++) {
+        if (!is_fence[i] && lines[i] ~ /^(#####|####|###|##|#)[[:space:]]+/) {
+          lines[i] = "#" lines[i]
+        }
+        if (!is_fence[i] && lines[i] ~ /^#[[:space:]]+/) {
+          has_top_h1 = 1
+        }
+      }
+      if (!has_top_h1) {
+        print "# Milestones"
+        print ""
+      }
+      for (i = 1; i <= n; i++) {
+        print lines[i]
+      }
+    }
+  ' "$target" > "$dest" || rc_norm=$?
+  return "$rc_norm"
+}
+
+CANDIDATE=""
+NORM_CANDIDATE=""
+trap 'rm -f "$CANDIDATE" "$NORM_CANDIDATE" "$PROMPT_FILE"' EXIT
+if [ -d "$OUTPUT" ]; then
+  printf 'Error: output is a directory: %s\n' "$OUTPUT" >&2
+  exit 1
+fi
+CANDIDATE=$(mktemp "${OUTPUT}.pending.XXXXXX")
 rc=0
-"$DISPATCH" "${DISPATCH_ARGS[@]}" --prompt-file "$PROMPT_FILE" || rc=$?
+"$DISPATCH" "${DISPATCH_ARGS[@]}" --output "$CANDIDATE" --prompt-file "$PROMPT_FILE" || rc=$?
 
 if [ "$rc" -eq 0 ]; then
-  rm -f "$PROMPT_FILE"
-  if [ -f "$OUTPUT" ] && [ "$(first_nonempty_line "$OUTPUT")" = "Need-Clarification: yes" ]; then
-    if ! has_heading "## 缺漏項" "$OUTPUT" || ! has_heading "## 建議問題" "$OUTPUT"; then
-      printf 'Error: Need-Clarification output missing required headings (## 缺漏項 / ## 建議問題): %s\n' "$OUTPUT" >&2
+  if [ -f "$CANDIDATE" ] && [ "$(first_nonempty_line "$CANDIDATE")" = "Need-Clarification: yes" ]; then
+    if ! has_heading "## 缺漏項" "$CANDIDATE" || ! has_heading "## 建議問題" "$CANDIDATE"; then
+      mv "$CANDIDATE" "${OUTPUT}.rejected"
+      CANDIDATE=""
+      printf 'Error: Need-Clarification output missing required headings (## 缺漏項 / ## 建議問題); rejected candidate saved to: %s\n' "${OUTPUT}.rejected" >&2
       exit 1
     fi
+    mv "$CANDIDATE" "$OUTPUT"
+    CANDIDATE=""
     printf 'Planner requested clarification (Need-Clarification: yes): %s\n' "$OUTPUT"
     exit 6
   fi
-  bash "$CHECK_ARTIFACTS" milestones "$OUTPUT"
+  NORM_CANDIDATE=$(mktemp "${OUTPUT}.norm.XXXXXX")
+  norm_rc=0
+  normalize_pure_h1_milestones "$CANDIDATE" "$NORM_CANDIDATE" || norm_rc=$?
+  if [ "$norm_rc" -eq 0 ]; then
+    if ! bash "$CHECK_ARTIFACTS" milestones "$NORM_CANDIDATE"; then
+      rm -f "$NORM_CANDIDATE"
+      NORM_CANDIDATE=""
+      mv "$CANDIDATE" "${OUTPUT}.rejected"
+      CANDIDATE=""
+      printf 'Error: milestones validation failed; rejected candidate saved to: %s\n' "${OUTPUT}.rejected" >&2
+      exit 1
+    fi
+    rm -f "$CANDIDATE"
+    CANDIDATE=""
+    mv "$NORM_CANDIDATE" "$OUTPUT"
+    NORM_CANDIDATE=""
+    printf 'Milestones plan generated and verified: %s\n' "$OUTPUT"
+    exit 0
+  elif [ "$norm_rc" -ne 2 ]; then
+    rm -f "$NORM_CANDIDATE"
+    NORM_CANDIDATE=""
+    mv "$CANDIDATE" "${OUTPUT}.rejected"
+    CANDIDATE=""
+    printf 'Error: milestones normalization failed; rejected candidate saved to: %s\n' "${OUTPUT}.rejected" >&2
+    exit 1
+  fi
+  rm -f "$NORM_CANDIDATE"
+  NORM_CANDIDATE=""
+  if ! bash "$CHECK_ARTIFACTS" milestones "$CANDIDATE"; then
+    mv "$CANDIDATE" "${OUTPUT}.rejected"
+    CANDIDATE=""
+    printf 'Error: milestones validation failed; rejected candidate saved to: %s\n' "${OUTPUT}.rejected" >&2
+    exit 1
+  fi
+  mv "$CANDIDATE" "$OUTPUT"
+  CANDIDATE=""
   printf 'Milestones plan generated and verified: %s\n' "$OUTPUT"
   exit 0
 fi
 
 if [ "$rc" -eq 5 ]; then
+  rm -f "$CANDIDATE" "$NORM_CANDIDATE"
+  CANDIDATE=""
+  NORM_CANDIDATE=""
+  trap - EXIT
   printf '[HOST-SUBTASK] Planner prompt retained at: %s\n' "$PROMPT_FILE" >&2
   printf '[HOST-SUBTASK] Target milestones output: %s\n' "$OUTPUT" >&2
   printf '[HOST-SUBTASK] After host runs the independent readonly subtask and writes %s, verify with:\n' "$OUTPUT" >&2
@@ -509,5 +664,4 @@ if [ "$rc" -eq 5 ]; then
   exit 5
 fi
 
-rm -f "$PROMPT_FILE"
 exit "$rc"

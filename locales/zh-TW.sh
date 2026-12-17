@@ -150,7 +150,7 @@ wf_locale_lookup_zh_TW() {
     auditor.usage.header) printf '%s' '用法：invoke-auditor.sh [選項]' ;;
     auditor.usage.desc) printf '%s' '呼叫 teamwork-workflow 的獨立唯讀審計者（auditor）。' ;;
     auditor.usage.options_title) printf '%s' '選項：' ;;
-    auditor.usage.opt_mode) printf '%s' '  --mode <milestone|final>            審計模式（必填）' ;;
+    auditor.usage.opt_mode) printf '%s' '  --mode <plan|milestone|final>       審計模式（必填）' ;;
     auditor.usage.opt_workdir) printf '%s' '  --workdir <dir>                     目標工作目錄（必填）' ;;
     auditor.usage.opt_request) printf '%s' '  --request <request.md>              需求規格檔案（必填）' ;;
     auditor.usage.opt_milestones) printf '%s' '  --milestones <milestones.md>        里程碑規劃檔案（必填）' ;;

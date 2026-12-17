@@ -54,6 +54,9 @@ SLICE=""
 REVIEW_PACK=""
 PREV_AUDIT=""
 INLINE_BUDGET="8192"
+HAS_INLINE_BUDGET_OPT=0
+INLINE_BUDGET_CONFIGURED=0
+HAS_CHECKLIST_OPT=0
 DRY_RUN=0
 
 usage() {
@@ -136,6 +139,7 @@ while [ "$#" -gt 0 ]; do
     --checklist)
       require_opt_val "$1" "$#" "${2:-}"
       CHECKLIST="$2"
+      HAS_CHECKLIST_OPT=1
       shift 2
       ;;
     --slice)
@@ -156,6 +160,8 @@ while [ "$#" -gt 0 ]; do
     --inline-budget)
       require_opt_val "$1" "$#" "${2:-}"
       INLINE_BUDGET="$2"
+      HAS_INLINE_BUDGET_OPT=1
+      INLINE_BUDGET_CONFIGURED=1
       shift 2
       ;;
     --output)
@@ -236,13 +242,25 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-if [ "$MODE" != "milestone" ] && [ "$MODE" != "final" ]; then
+if [ "$MODE" != "plan" ] && [ "$MODE" != "milestone" ] && [ "$MODE" != "final" ]; then
   usage >&2
   exit 1
 fi
 if [ -z "$WORKDIR" ] || [ -z "$REQUEST" ] || [ -z "$MILESTONES" ] || [ -z "$OUTPUT" ]; then
   usage >&2
   exit 1
+fi
+if [ "$MODE" = "plan" ] && [ -z "$REVIEW_PACK" ]; then
+  printf 'Error: --review-pack is required for --mode plan\n' >&2
+  exit 1
+fi
+if [ "$MODE" = "plan" ] && [ -n "$ROUND" ]; then
+  case "$ROUND" in
+    ""|0|0*|*[!0-9]*)
+      printf 'Error: --round must be a positive integer (got "%s")\n' "$ROUND" >&2
+      exit 1
+      ;;
+  esac
 fi
 if [ "$MODE" = "milestone" ] && { [ -z "$MILESTONE" ] || [ -z "$ROUND" ]; }; then
   printf 'Error: --milestone and --round are required for --mode milestone\n' >&2
@@ -336,12 +354,6 @@ if [ -n "$PROGRESS" ] && [ ! -f "$PROGRESS" ]; then
   printf 'Error: progress file not found: %s\n' "$PROGRESS" >&2
   exit 1
 fi
-case "$INLINE_BUDGET" in
-  ""|*[!0-9]*)
-    printf 'Error: --inline-budget must be a non-negative integer (got "%s")\n' "$INLINE_BUDGET" >&2
-    exit 1
-    ;;
-esac
 
 abspath() {
   local p
@@ -426,6 +438,7 @@ abspath_phys() {
 }
 
 WORKDIR=$(cd "$WORKDIR" && pwd)
+WORKDIR_PHYS=$(cd -P "$WORKDIR" && pwd)
 REQUEST=$(abspath "$REQUEST")
 MILESTONES=$(abspath "$MILESTONES")
 CHECKLIST=$(abspath "$CHECKLIST")
@@ -442,6 +455,34 @@ if [ -n "$PROGRESS" ]; then
   PROGRESS=$(abspath "$PROGRESS")
 fi
 OUTPUT=$(abspath "$OUTPUT")
+
+if [ "$HAS_INLINE_BUDGET_OPT" -eq 0 ]; then
+  if [ -n "${WORKFLOW_INLINE_BUDGET:-}" ]; then
+    INLINE_BUDGET="$WORKFLOW_INLINE_BUDGET"
+    INLINE_BUDGET_CONFIGURED=1
+  else
+    _eff_cfg=""
+    if [ -z "$CONFIG" ] && [ -z "${WORKFLOW_CONFIG:-}" ] && [ -z "${WORKFLOW_HOME:-}" ] && [ -f "${WORKDIR}/.workflow/roles.conf" ]; then
+      _eff_cfg="${WORKDIR}/.workflow/roles.conf"
+    else
+      _eff_cfg=$(wf_config_path "$CONFIG")
+    fi
+    if [ -f "$_eff_cfg" ] && [ -r "$_eff_cfg" ]; then
+      _cfg_ib=$(wf_cfg_get "$_eff_cfg" inline_budget 2>/dev/null || true)
+      if [ -n "$_cfg_ib" ]; then
+        INLINE_BUDGET="$_cfg_ib"
+        INLINE_BUDGET_CONFIGURED=1
+      fi
+    fi
+  fi
+fi
+
+case "$INLINE_BUDGET" in
+  ""|*[!0-9]*)
+    printf 'Error: --inline-budget must be a non-negative integer (got "%s")\n' "$INLINE_BUDGET" >&2
+    exit 1
+    ;;
+esac
 
 if [ "$MODE" = "milestone" ] && [ -n "$PROGRESS" ]; then
   if [ ! -f "$STATE_GATE" ]; then
@@ -564,7 +605,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
-if [ "$MODE" = "milestone" ]; then
+if [ "$MODE" = "plan" ]; then
+  SCOPE_DESC="規劃與架構評估審計（Plan Audit，第 ${ROUND:-1} 輪）"
+elif [ "$MODE" = "milestone" ]; then
   if [ "$CONFIRM_ROUND" -eq 1 ]; then
     SCOPE_DESC="里程碑 ${MILESTONE}（第 ${ROUND} 輪，確認輪 3C）Milestone Audit"
   else
@@ -582,22 +625,41 @@ count_bytes() {
   LC_ALL=C awk '{ b += length($0) + 1 } END { print b + 0 }' "$1"
 }
 
+warn_external_if_outside() {
+  local label="$1"
+  local fpath="$2"
+  local fbytes="$3"
+  if [ "$WORKDIR_PHYS" = "/" ]; then
+    return 0
+  fi
+  case "$fpath" in
+    "$WORKDIR_PHYS"|"${WORKDIR_PHYS%/}/"*) return 0 ;;
+    *)
+      printf 'Warning: %s (%s, %s bytes) is outside --workdir (%s) and exceeded --inline-budget (%s); consider raising inline_budget or setting a common parent --workdir\n' \
+        "$label" "$fpath" "$fbytes" "$WORKDIR_PHYS" "$INLINE_BUDGET" >&2
+      ;;
+  esac
+}
+
 INLINE_USED=0
 append_inline_if_fits() {
   local label="$1"
   local fpath="$2"
   local flines="$3"
   local fbytes=0 next_used=0
+  fbytes=$(count_bytes "$fpath")
   if [ "$INLINE_BUDGET" -le 0 ]; then
+    warn_external_if_outside "$label" "$fpath" "$fbytes"
     return 0
   fi
-  fbytes=$(count_bytes "$fpath")
   next_used=$((INLINE_USED + fbytes))
   if [ "$next_used" -le "$INLINE_BUDGET" ]; then
     INLINE_USED="$next_used"
     printf '\n--- BEGIN %s: %s (%s 行) ---\n' "$label" "$fpath" "$flines"
     cat "$fpath"
     printf '\n--- END %s ---\n' "$label"
+  else
+    warn_external_if_outside "$label" "$fpath" "$fbytes"
   fi
 }
 
@@ -605,6 +667,7 @@ write_auditor_prompt() {
   local prompt_file="$1"
   local req_p ms_p chk_p slc_p rp_p prev_p
   local req_lines ms_lines chk_lines slice_lines rp_lines prev_lines
+  local audit_intro
   req_p=$(abspath_phys "$REQUEST")
   ms_p=$(abspath_phys "$MILESTONES")
   chk_p=$(abspath_phys "$CHECKLIST")
@@ -629,6 +692,11 @@ write_auditor_prompt() {
     prev_p=$(abspath_phys "$PREV_AUDIT")
     prev_lines=$(count_lines "$PREV_AUDIT")
   fi
+  if [ "$MODE" = "plan" ]; then
+    audit_intro="請閱讀下列依據後，對規劃文件進行純規劃／架構評估審計（檔案路徑皆附總行數，未內嵌者請依路徑分段讀完全文）："
+  else
+    audit_intro="請閱讀下列依據後，對目標工作目錄的程式碼、測試與執行結果進行獨立審計（檔案路徑皆附總行數，未內嵌者請依路徑分段讀完全文）："
+  fi
   INLINE_USED=0
   {
     printf '%s\n' \
@@ -636,7 +704,7 @@ write_auditor_prompt() {
       "本次審計範圍：${SCOPE_DESC}" \
       "目標工作目錄：${WORKDIR}" \
       "" \
-      "請閱讀下列依據後，對目標工作目錄的程式碼、測試與執行結果進行獨立審計（檔案路徑皆附總行數，未內嵌者請依路徑分段讀完全文）：" \
+      "${audit_intro}" \
       "- 需求規格：${req_p} (${req_lines} 行)" \
       "- 里程碑規劃：${ms_p} (${ms_lines} 行)" \
       "- 反偷懶檢查清單：${chk_p} (${chk_lines} 行)"
@@ -665,6 +733,14 @@ write_auditor_prompt() {
       "- 尊重已決策項目：已在 request.md 標示 [非目標]、[略過] 或「豁免：」的項目不得列為 [阻塞]。" \
       "- 未決策高風險盲點：若發現未決策且同時符合重大三條件（常走的路或高風險路徑／照做必壞或跳過使用者決定／錯了不報錯且後續關卡抓不到）的高風險領域盲點，可列為 [阻塞]（須附結構化證據）。" \
       "- 其餘領域常識盲點：未達重大三條件之領域盲點或落地提醒，一律標記 [領域提醒]（不要求證據格式，須上報使用者，避免靜默放行）。"
+    if [ "$MODE" = "plan" ]; then
+      printf '%s\n' \
+        "" \
+        "Plan Audit 規劃審計規則：" \
+        "- 本次為純規劃與架構評估審計（Plan Audit），不檢查程式碼實作完成度（尚未開始程式碼實作，切勿以程式碼或測試尚未實作為由列為 [阻塞]）。" \
+        "- 請交叉核對 request.md、milestones.md 與 review-pack.md 的驗收標準覆蓋、介面契約、檔案邊界及高風險獨立切片。" \
+        "- 請依「重大三條件」與「領域盲點」規則判定規劃阻塞與 [領域提醒]，並核對因唯讀／沙盒限制無法驗證的外部路徑是否已於「未驗證項目與原因」誠實揭露。"
+    fi
     if [ "$CONFIRM_ROUND" -eq 1 ]; then
       printf '%s\n' \
         "" \
@@ -688,6 +764,9 @@ write_auditor_prompt() {
     append_inline_if_fits "REQUEST" "$req_p" "$req_lines"
     if [ -z "$SLICE" ]; then
       append_inline_if_fits "MILESTONES" "$ms_p" "$ms_lines"
+    fi
+    if [ "$INLINE_BUDGET_CONFIGURED" -eq 1 ] || [ "$HAS_CHECKLIST_OPT" -eq 1 ]; then
+      append_inline_if_fits "CHECKLIST" "$chk_p" "$chk_lines"
     fi
   } > "$prompt_file"
 }
@@ -714,9 +793,15 @@ rc=0
 "$DISPATCH" "${DISPATCH_ARGS[@]}" --output "$CANDIDATE" --prompt-file "$PROMPT_FILE" || rc=$?
 
 if [ "$rc" -eq 0 ]; then
-  bash "$CHECK_ARTIFACTS" audit "$CANDIDATE"
+  if ! bash "$CHECK_ARTIFACTS" audit "$CANDIDATE"; then
+    mv "$CANDIDATE" "${OUTPUT}.rejected"
+    CANDIDATE=""
+    printf 'Error: audit report validation failed; rejected candidate saved to: %s\n' "${OUTPUT}.rejected" >&2
+    exit 1
+  fi
   verdict=$(awk '{ sub(/\r$/, "") } NF { line = $0 } END { print line }' "$CANDIDATE")
   mv "$CANDIDATE" "$OUTPUT"
+  CANDIDATE=""
   printf 'Audit report verified: %s (%s)\n' "$OUTPUT" "$verdict"
   exit 0
 fi

@@ -150,7 +150,7 @@ wf_locale_lookup_en() {
     auditor.usage.header) printf '%s' 'Usage: invoke-auditor.sh [OPTIONS]' ;;
     auditor.usage.desc) printf '%s' 'Invoke the independent read-only auditor for teamwork-workflow.' ;;
     auditor.usage.options_title) printf '%s' 'Options:' ;;
-    auditor.usage.opt_mode) printf '%s' '  --mode <milestone|final>            Audit mode (required)' ;;
+    auditor.usage.opt_mode) printf '%s' '  --mode <plan|milestone|final>       Audit mode (required)' ;;
     auditor.usage.opt_workdir) printf '%s' '  --workdir <dir>                     Target working directory (required)' ;;
     auditor.usage.opt_request) printf '%s' '  --request <request.md>              Request specification file (required)' ;;
     auditor.usage.opt_milestones) printf '%s' '  --milestones <milestones.md>        Milestones plan file (required)' ;;
