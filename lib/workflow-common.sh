@@ -185,9 +185,16 @@ wf_resolve_cli_bin() {
   return 1
 }
 
+wf_valid_isolation() {
+  case "${1:-}" in
+    auto|external-cli|host-subtask) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 wf_config_path() {
   local override="${1:-}"
-  local effective_home base_cfg_dir
+  local effective_home base_cfg_dir local_root
 
   if [ -n "$override" ]; then
     printf '%s\n' "$override"
@@ -196,6 +203,13 @@ wf_config_path() {
   if [ -n "${WORKFLOW_CONFIG:-}" ]; then
     printf '%s\n' "$WORKFLOW_CONFIG"
     return 0
+  fi
+  if [ -z "${WORKFLOW_HOME:-}" ]; then
+    local_root=$(wf_repo_root 2>/dev/null || true)
+    if [ -n "$local_root" ] && [ -f "${local_root%/}/roles.conf" ]; then
+      printf '%s/roles.conf\n' "${local_root%/}"
+      return 0
+    fi
   fi
   effective_home="${WORKFLOW_HOME:-${HOME:-}}"
   effective_home="${effective_home%/}"
@@ -483,6 +497,7 @@ wf_cfg_validate() {
   local role_host="" role_planner="" role_auditor="" role_reviewer=""
   local rag_harness_root="" rag_db_path=""
   local ac_root="" ac_python="" ac_config_dir="" ac_local_config=""
+  local isolation="" inline_budget=""
   local has_reviewer=0
   local agent_id
 
@@ -524,6 +539,8 @@ wf_cfg_validate() {
         role_reviewer="$v"
         ;;
       skills) ;;
+      isolation) isolation="$v" ;;
+      inline_budget) inline_budget="$v" ;;
       rag_harness_root) rag_harness_root="$v" ;;
       rag_db_path) rag_db_path="$v" ;;
       ac_root) ac_root="$v" ;;
@@ -667,10 +684,26 @@ wf_cfg_validate() {
     _wf_ac_path_is_valid "ac_local_config" "$ac_local_config" || return 2
   fi
 
+  if [ -n "$isolation" ]; then
+    if ! wf_valid_isolation "$isolation"; then
+      printf 'Error: invalid isolation "%s" in %s (expected auto|external-cli|host-subtask)\n' "$isolation" "$file" >&2
+      return 2
+    fi
+  fi
+
+  if [ -n "$inline_budget" ]; then
+    case "$inline_budget" in
+      *[!0-9]*)
+        printf 'Error: invalid inline_budget "%s" in %s (expected non-negative integer)\n' "$inline_budget" "$file" >&2
+        return 2
+        ;;
+    esac
+  fi
+
   return 0
 }
 
-wf_cfg_write_rag_ac() {
+wf_cfg_write_full() {
   local file="${1:-}"
   local repo_root="${2:-}"
   local agents_csv="${3:-}"
@@ -685,19 +718,21 @@ wf_cfg_write_rag_ac() {
   local ac_python="${12:-}"
   local ac_config_dir="${13:-}"
   local ac_local_config="${14:-}"
+  local isolation="${15:-}"
+  local inline_budget="${16:-}"
   local cfg_dir tmp_file val
 
-  if [ "$#" -ne 14 ]; then
-    printf 'Usage: wf_cfg_write_rag_ac <file> <repo_root> <agents_csv> <host> <planner> <auditor> <reviewer> <skills_csv> <rag_root> <rag_db> <ac_root> <ac_python> <ac_config_dir> <ac_local_config>\n' >&2
+  if [ "$#" -ne 16 ]; then
+    printf 'Usage: wf_cfg_write_full <file> <repo_root> <agents_csv> <host> <planner> <auditor> <reviewer> <skills_csv> <rag_root> <rag_db> <ac_root> <ac_python> <ac_config_dir> <ac_local_config> <isolation> <inline_budget>\n' >&2
     return 1
   fi
 
   if [ -z "$file" ] || [ -z "$repo_root" ] || [ -z "$agents_csv" ] || [ -z "$host" ] || [ -z "$planner" ] || [ -z "$auditor" ]; then
-    printf 'Error: wf_cfg_write_rag_ac missing required non-empty argument\n' >&2
+    printf 'Error: wf_cfg_write_full missing required non-empty argument\n' >&2
     return 2
   fi
 
-  for val in "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config"; do
+  for val in "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$isolation" "$inline_budget"; do
     if ! _wf_value_is_safe "$val"; then
       printf 'Error: unsafe character (newline, $, or backtick) in config value\n' >&2
       return 2
@@ -724,6 +759,12 @@ wf_cfg_write_rag_ac() {
       printf 'role.reviewer=%s\n' "$reviewer"
     fi
     printf 'skills=%s\n' "$skills_csv"
+    if [ -n "$isolation" ]; then
+      printf 'isolation=%s\n' "$isolation"
+    fi
+    if [ -n "$inline_budget" ]; then
+      printf 'inline_budget=%s\n' "$inline_budget"
+    fi
     if [ -n "$rag_root" ]; then
       printf 'rag_harness_root=%s\n' "$rag_root"
     fi
@@ -756,6 +797,17 @@ wf_cfg_write_rag_ac() {
     rm -f "$tmp_file"
     return 1
   fi
+}
+
+wf_cfg_write_rag_ac() {
+  if [ "$#" -ne 14 ]; then
+    printf 'Usage: wf_cfg_write_rag_ac <file> <repo_root> <agents_csv> <host> <planner> <auditor> <reviewer> <skills_csv> <rag_root> <rag_db> <ac_root> <ac_python> <ac_config_dir> <ac_local_config>\n' >&2
+    return 1
+  fi
+
+  wf_cfg_write_full \
+    "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" \
+    "$9" "${10}" "${11}" "${12}" "${13}" "${14}" "" ""
 }
 
 wf_cfg_write_rag() {

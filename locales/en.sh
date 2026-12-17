@@ -13,6 +13,9 @@ wf_locale_lookup_en() {
     install.usage.opt_reviewer) printf '%s' '  --reviewer <id>      Optional agent ID for reviewer role (defaults to auditor)' ;;
     install.usage.opt_skills) printf '%s' '  --skills <csv>       Comma-separated skills (default: %s)' ;;
     install.usage.opt_home) printf '%s' '  --home <dir>         Override home directory for config and skills' ;;
+    install.usage.opt_project_dir) printf '%s' '  --project-dir <dir>  Install skills and roles.conf into project <dir>' ;;
+    install.usage.opt_copy) printf '%s' '  --copy               Copy self-contained workflow runtime into <project-dir>/.workflow (requires --project-dir)' ;;
+    install.usage.opt_isolation) printf '%s' '  --isolation <mode>   Default isolation mode in roles.conf (auto|external-cli|host-subtask)' ;;
     install.usage.opt_config) printf '%s' '  --config <path>      Override roles.conf path' ;;
     install.usage.opt_non_interactive) printf '%s' '  --non-interactive    Run without stdin prompts (requires --agents)' ;;
     install.usage.opt_dry_run) printf '%s' '  --dry-run            Preview planned changes without writing files' ;;
@@ -95,6 +98,7 @@ wf_locale_lookup_en() {
     dispatch.usage.opt_tier) printf '%s' '  --tier <high|default|fast|lite>     Relative reasoning tier' ;;
     dispatch.usage.opt_model) printf '%s' '  --model <m>                         Explicit model override' ;;
     dispatch.usage.opt_config) printf '%s' '  --config <path>                     Override roles.conf path' ;;
+    dispatch.usage.opt_isolation) printf '%s' '  --isolation <mode>                  Isolation mode (auto|external-cli|host-subtask)' ;;
     dispatch.usage.opt_rag_db) printf '%s' '  --rag-db <path>                     Override RAG SQLite database path' ;;
     dispatch.usage.opt_rag_harness_root) printf '%s' '  --rag-harness-root <dir>            Override ai-harness root directory' ;;
     dispatch.usage.opt_dry_run) printf '%s' '  --dry-run                           Preview dispatch command without executing' ;;

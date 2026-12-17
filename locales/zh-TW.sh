@@ -13,6 +13,9 @@ wf_locale_lookup_zh_TW() {
     install.usage.opt_reviewer) printf '%s' '  --reviewer <id>      可選，指定 reviewer 角色的 Agent ID（預設同 auditor）' ;;
     install.usage.opt_skills) printf '%s' '  --skills <csv>       逗號分隔要安裝的 Skill（預設：%s）' ;;
     install.usage.opt_home) printf '%s' '  --home <dir>         覆寫設定檔與 Skill 的 home 目錄' ;;
+    install.usage.opt_project_dir) printf '%s' '  --project-dir <dir>  將 Skill 與 roles.conf 安裝至指定專案目錄 <dir>' ;;
+    install.usage.opt_copy) printf '%s' '  --copy               複製自給式 workflow 執行期至 <project-dir>/.workflow（需搭配 --project-dir）' ;;
+    install.usage.opt_isolation) printf '%s' '  --isolation <mode>   設定 roles.conf 預設隔離模式（auto|external-cli|host-subtask）' ;;
     install.usage.opt_config) printf '%s' '  --config <path>      覆寫 roles.conf 路徑' ;;
     install.usage.opt_non_interactive) printf '%s' '  --non-interactive    非互動模式，不讀取標準輸入提示（需搭配 --agents）' ;;
     install.usage.opt_dry_run) printf '%s' '  --dry-run            僅預覽預計變更，不實際寫入檔案' ;;
@@ -95,6 +98,7 @@ wf_locale_lookup_zh_TW() {
     dispatch.usage.opt_tier) printf '%s' '  --tier <high|default|fast|lite>     相對模型等級' ;;
     dispatch.usage.opt_model) printf '%s' '  --model <m>                         明確指定模型名稱' ;;
     dispatch.usage.opt_config) printf '%s' '  --config <path>                     覆寫 roles.conf 路徑' ;;
+    dispatch.usage.opt_isolation) printf '%s' '  --isolation <mode>                  隔離模式（auto|external-cli|host-subtask）' ;;
     dispatch.usage.opt_rag_db) printf '%s' '  --rag-db <path>                     覆寫 RAG SQLite 資料庫路徑' ;;
     dispatch.usage.opt_rag_harness_root) printf '%s' '  --rag-harness-root <dir>            覆寫 ai-harness 根目錄路徑' ;;
     dispatch.usage.opt_dry_run) printf '%s' '  --dry-run                           預覽調度指令而不實際執行' ;;

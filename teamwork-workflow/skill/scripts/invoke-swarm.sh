@@ -41,6 +41,7 @@ ROLE="planner"
 AGENT=""
 MODEL=""
 CONFIG=""
+ISOLATION=""
 RAG_DB=""
 RAG_HARNESS_ROOT=""
 SYNTHESIZE_ONLY=0
@@ -62,6 +63,7 @@ usage() {
   wf_msgln swarm.usage.opt_agent
   wf_msgln swarm.usage.opt_model
   wf_msgln swarm.usage.opt_config
+  wf_msgln dispatch.usage.opt_isolation
   wf_msgln swarm.usage.opt_rag_db
   wf_msgln swarm.usage.opt_rag_harness_root
   wf_msgln swarm.usage.opt_synthesize_only
@@ -151,6 +153,11 @@ while [ "$#" -gt 0 ]; do
     --config)
       require_opt_val "$1" "$#" "${2:-}"
       CONFIG="$2"
+      shift 2
+      ;;
+    --isolation)
+      require_opt_val "$1" "$#" "${2:-}"
+      ISOLATION="$2"
       shift 2
       ;;
     --rag-db)
@@ -670,6 +677,9 @@ if [ -n "$MODEL" ]; then
 fi
 if [ -n "$CONFIG" ]; then
   DISPATCH_ARGS+=(--config "$CONFIG")
+fi
+if [ -n "$ISOLATION" ]; then
+  DISPATCH_ARGS+=(--isolation "$ISOLATION")
 fi
 if [ -n "$RAG_DB" ]; then
   DISPATCH_ARGS+=(--rag-db "$RAG_DB")

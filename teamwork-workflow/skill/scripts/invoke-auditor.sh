@@ -42,6 +42,7 @@ MODEL=""
 AGENT=""
 TIER=""
 CONFIG=""
+ISOLATION=""
 RAG_DB=""
 RAG_HARNESS_ROOT=""
 CONFIRM_ROUND=0
@@ -83,6 +84,7 @@ usage() {
   wf_msgln auditor.usage.opt_agent
   wf_msgln auditor.usage.opt_tier
   wf_msgln auditor.usage.opt_config
+  wf_msgln dispatch.usage.opt_isolation
   wf_msgln auditor.usage.opt_rag_db
   wf_msgln auditor.usage.opt_rag_harness_root
   wf_msgln auditor.usage.opt_dry_run
@@ -179,6 +181,11 @@ while [ "$#" -gt 0 ]; do
     --config)
       require_opt_val "$1" "$#" "${2:-}"
       CONFIG="$2"
+      shift 2
+      ;;
+    --isolation)
+      require_opt_val "$1" "$#" "${2:-}"
+      ISOLATION="$2"
       shift 2
       ;;
     --rag-db)
@@ -516,6 +523,9 @@ if [ -n "$MODEL" ]; then
 fi
 if [ -n "$CONFIG" ]; then
   DISPATCH_ARGS+=(--config "$CONFIG")
+fi
+if [ -n "$ISOLATION" ]; then
+  DISPATCH_ARGS+=(--isolation "$ISOLATION")
 fi
 if [ -n "$RAG_DB" ]; then
   DISPATCH_ARGS+=(--rag-db "$RAG_DB")

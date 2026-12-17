@@ -55,6 +55,9 @@ usage() {
   wf_msgln install.usage.opt_reviewer
   wf_msgln install.usage.opt_skills "$WF_ALL_SKILLS"
   wf_msgln install.usage.opt_home
+  wf_msgln install.usage.opt_project_dir
+  wf_msgln install.usage.opt_copy
+  wf_msgln install.usage.opt_isolation
   wf_msgln install.usage.opt_config
   wf_msgln install.usage.opt_non_interactive
   wf_msgln install.usage.opt_dry_run
@@ -107,12 +110,17 @@ _csv_has() {
 _resolve_cfg_path() {
   local opt_config="${1:-}"
   local opt_home="${2:-}"
+  local proj_phys="${3:-}"
   if [ -n "$opt_config" ]; then
     printf '%s\n' "$opt_config"
     return 0
   fi
   if [ -n "${WORKFLOW_CONFIG:-}" ]; then
     printf '%s\n' "$WORKFLOW_CONFIG"
+    return 0
+  fi
+  if [ -n "$proj_phys" ]; then
+    printf '%s/.workflow/roles.conf\n' "${proj_phys%/}"
     return 0
   fi
   if [ -n "$opt_home" ]; then
@@ -371,11 +379,13 @@ _dir_is_empty() {
 run_status() {
   local cfg_path="$1"
   local opt_home="$2"
+  local proj_phys="${3:-}"
   local cfg_repo_root cfg_agents cfg_host cfg_planner cfg_auditor cfg_reviewer cfg_skills
+  local cfg_isolation cfg_inline_budget
   local cfg_rag_root cfg_rag_db harness_state rag_mode mcp_state mcp_rc mcp_cfg_path
   local cfg_ac_root cfg_ac_python cfg_ac_config_dir cfg_ac_local_config
   local ac_mcp_state ac_mcp_rc ac_mcp_cfg_path ac_doc_raw ac_doc_state ac_doc_detail
-  local rest_agents agent rest_skills skill skills_dir src_dir target_path state
+  local rest_agents agent rest_skills skill skills_dir agent_subdir src_dir target_path state
 
   if [ ! -f "$cfg_path" ]; then
     printf 'Status: not installed (config file missing: %s)\n' "$cfg_path" >&2
@@ -391,6 +401,8 @@ run_status() {
   cfg_auditor=$(wf_cfg_get "$cfg_path" role.auditor) || return 2
   cfg_reviewer=$(wf_cfg_get "$cfg_path" role.reviewer || true)
   cfg_skills=$(wf_cfg_get "$cfg_path" skills || true)
+  cfg_isolation=$(wf_cfg_get "$cfg_path" isolation || true)
+  cfg_inline_budget=$(wf_cfg_get "$cfg_path" inline_budget || true)
   cfg_rag_root=$(wf_cfg_get "$cfg_path" rag_harness_root || true)
   cfg_rag_db=$(wf_cfg_get "$cfg_path" rag_db_path || true)
   cfg_ac_root=$(wf_cfg_get "$cfg_path" ac_root || true)
@@ -410,6 +422,12 @@ run_status() {
     printf 'role.reviewer: %s (default: same as auditor)\n' "$cfg_auditor"
   fi
   printf 'skills: %s\n' "${cfg_skills:-<none>}"
+  if [ -n "$cfg_isolation" ]; then
+    printf 'isolation: %s\n' "$cfg_isolation"
+  fi
+  if [ -n "$cfg_inline_budget" ]; then
+    printf 'inline_budget: %s\n' "$cfg_inline_budget"
+  fi
   printf 'Symlinks:\n'
 
   if [ -n "$cfg_skills" ]; then
@@ -418,7 +436,15 @@ run_status() {
       agent="${rest_agents%%,*}"
       rest_agents="${rest_agents#*,}"
       [ -n "$agent" ] || continue
-      skills_dir=$(wf_agent_skills_dir "$agent" "$opt_home") || return 2
+      if [ -n "$proj_phys" ]; then
+        wf_load_agent "$agent" || return 2
+        agent_subdir=$("agent_${agent}_skills_subdir") || return 2
+        agent_subdir="${agent_subdir#/}"
+        agent_subdir=$(_wf_strip_trailing_slash "$agent_subdir")
+        skills_dir="${proj_phys%/}/${agent_subdir}"
+      else
+        skills_dir=$(wf_agent_skills_dir "$agent" "$opt_home") || return 2
+      fi
       rest_skills="${cfg_skills},"
       while [ -n "$rest_skills" ]; do
         skill="${rest_skills%%,*}"
@@ -547,6 +573,9 @@ opt_auditor=""
 opt_reviewer=""
 opt_skills=""
 opt_home=""
+opt_project_dir=""
+opt_copy=0
+opt_isolation=""
 opt_config=""
 opt_with_rag=""
 opt_rag_db=""
@@ -555,6 +584,9 @@ opt_ac_root=""
 opt_ac_python=""
 opt_ac_config_dir=""
 opt_ac_local_config=""
+has_opt_home=0
+has_opt_project_dir=0
+has_opt_isolation=0
 has_opt_with_rag=0
 has_opt_rag_db=0
 has_opt_rag_repo_url=0
@@ -601,7 +633,24 @@ while [ "$#" -gt 0 ]; do
       ;;
     --home)
       [ "$#" -ge 2 ] || { printf 'Error: --home requires a value\n' >&2; exit 1; }
+      has_opt_home=1
       opt_home=$(_wf_norm_win_drive_path "$2")
+      shift 2
+      ;;
+    --project-dir)
+      [ "$#" -ge 2 ] || { printf 'Error: --project-dir requires a value\n' >&2; exit 2; }
+      has_opt_project_dir=1
+      opt_project_dir=$(_wf_norm_win_drive_path "$2")
+      shift 2
+      ;;
+    --copy)
+      opt_copy=1
+      shift
+      ;;
+    --isolation)
+      [ "$#" -ge 2 ] || { printf 'Error: --isolation requires a value\n' >&2; exit 2; }
+      has_opt_isolation=1
+      opt_isolation="$2"
       shift 2
       ;;
     --config)
@@ -679,13 +728,64 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-cfg_path=$(_resolve_cfg_path "$opt_config" "$opt_home")
+if [ "$opt_copy" -eq 1 ] && [ "$has_opt_project_dir" -eq 0 ]; then
+  printf 'Error: --copy requires --project-dir <dir>\n' >&2
+  exit 2
+fi
+
+if [ "$has_opt_project_dir" -eq 1 ] && [ "$has_opt_home" -eq 1 ]; then
+  printf 'Error: --project-dir cannot be used together with --home\n' >&2
+  exit 2
+fi
+
+if [ "$has_opt_isolation" -eq 1 ]; then
+  if [ -z "$opt_isolation" ] || ! wf_valid_isolation "$opt_isolation"; then
+    printf 'Error: invalid --isolation "%s" (expected auto|external-cli|host-subtask)\n' "$opt_isolation" >&2
+    exit 2
+  fi
+fi
+
+proj_phys=""
+if [ "$has_opt_project_dir" -eq 1 ]; then
+  if [ -z "$opt_project_dir" ]; then
+    printf 'Error: --project-dir cannot be empty\n' >&2
+    exit 2
+  fi
+  if ! _wf_value_is_safe "$opt_project_dir"; then
+    printf 'Error: unsafe character ($ or backtick or CR) in --project-dir\n' >&2
+    exit 2
+  fi
+  case "$opt_project_dir" in
+    *\"*|*\\*|*[[:cntrl:]]*)
+      printf 'Error: --project-dir contains disallowed characters\n' >&2
+      exit 2
+      ;;
+  esac
+  if [ "$opt_dry_run" -eq 0 ] && [ "$opt_status" -eq 0 ]; then
+    if [ ! -e "$opt_project_dir" ] && [ ! -L "$opt_project_dir" ]; then
+      mkdir -p "$opt_project_dir" || exit 1
+    elif [ ! -d "$opt_project_dir" ]; then
+      printf 'Error: --project-dir is not a directory: %s\n' "$opt_project_dir" >&2
+      exit 2
+    fi
+  fi
+  proj_phys=$(_wf_resolve_dir_phys "$opt_project_dir") || {
+    printf 'Error: failed to resolve --project-dir "%s"\n' "$opt_project_dir" >&2
+    exit 2
+  }
+  if [ -e "$proj_phys" ] && [ ! -d "$proj_phys" ]; then
+    printf 'Error: --project-dir is not a directory: %s\n' "$opt_project_dir" >&2
+    exit 2
+  fi
+fi
+
+cfg_path=$(_resolve_cfg_path "$opt_config" "$opt_home" "$proj_phys")
 if [ -n "$cfg_path" ]; then
   cfg_path=$(_wf_strip_trailing_slash "$cfg_path")
 fi
 
 if [ "$opt_status" -eq 1 ]; then
-  run_status "$cfg_path" "$opt_home"
+  run_status "$cfg_path" "$opt_home" "$proj_phys"
   exit $?
 fi
 
@@ -1000,9 +1100,55 @@ if [ -n "$reviewer" ]; then
   _validate_role_in_agents "reviewer" "$reviewer" "$agents_csv" || exit $?
 fi
 
+target_repo_root="$REPO_ROOT"
+effective_isolation="${opt_isolation:-}"
+effective_inline_budget=""
+if [ "$has_opt_project_dir" -eq 1 ] && [ "$opt_copy" -eq 1 ]; then
+  target_repo_root="${proj_phys%/}/.workflow"
+  effective_isolation="${opt_isolation:-host-subtask}"
+  effective_inline_budget="32768"
+fi
+
+_check_project_rel_dir_safe() {
+  local base_dir="${1%/}"
+  local rel_subdir="${2:-}"
+  local cur rest part
+
+  rel_subdir="${rel_subdir#/}"
+  rel_subdir=$(_wf_strip_trailing_slash "$rel_subdir")
+  if [ -z "$rel_subdir" ] || [ "$rel_subdir" = "." ]; then
+    return 0
+  fi
+
+  cur="$base_dir"
+  rest="${rel_subdir}/"
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    rest="${rest#*/}"
+    [ -n "$part" ] || continue
+    case "$part" in
+      .|..)
+        printf 'Error: unsafe relative path segment "%s" in project path "%s"\n' "$part" "${base_dir}/${rel_subdir}" >&2
+        return 2
+        ;;
+    esac
+    cur="${cur}/${part}"
+    if [ -L "$cur" ]; then
+      printf 'Error: unsafe symlink component in project path: %s\n' "$cur" >&2
+      return 2
+    fi
+    if [ -e "$cur" ] && [ ! -d "$cur" ]; then
+      printf 'Error: non-directory component blocks project path: %s\n' "$cur" >&2
+      return 2
+    fi
+  done
+  return 0
+}
+
 # Build install plan and run full pre-flight check before any writes
 plan_sources=()
 plan_targets=()
+plan_link_targets=()
 plan_count=0
 protected_skills_dirs_nl=""
 
@@ -1011,7 +1157,21 @@ while [ -n "$rest_agents" ]; do
   agent="${rest_agents%%,*}"
   rest_agents="${rest_agents#*,}"
   [ -n "$agent" ] || continue
-  skills_dir=$(wf_agent_skills_dir "$agent" "$opt_home") || exit 2
+  agent_subdir=""
+  if [ "$has_opt_project_dir" -eq 1 ]; then
+    wf_load_agent "$agent" || exit 2
+    agent_subdir=$("agent_${agent}_skills_subdir") || exit 2
+    agent_subdir="${agent_subdir#/}"
+    agent_subdir=$(_wf_strip_trailing_slash "$agent_subdir")
+    _check_project_rel_dir_safe "$proj_phys" "$agent_subdir" || exit 2
+    skills_dir="${proj_phys%/}/${agent_subdir}"
+    if ! wf_path_within_dir "$proj_phys" "$skills_dir"; then
+      printf 'Error: skills directory escapes project directory: %s\n' "$skills_dir" >&2
+      exit 2
+    fi
+  else
+    skills_dir=$(wf_agent_skills_dir "$agent" "$opt_home") || exit 2
+  fi
   if [ -z "$protected_skills_dirs_nl" ]; then
     protected_skills_dirs_nl="$skills_dir"
   else
@@ -1023,26 +1183,82 @@ while [ -n "$rest_agents" ]; do
     skill="${rest_skills%%,*}"
     rest_skills="${rest_skills#*,}"
     [ -n "$skill" ] || continue
-    src_dir=$(wf_skill_source_dir "$REPO_ROOT" "$skill") || exit 2
+    repo_src_dir=$(wf_skill_source_dir "$REPO_ROOT" "$skill") || exit 2
     target_path="${skills_dir%/}/${skill}"
     if ! wf_path_within_dir "$skills_dir" "$target_path"; then
       printf 'Error: target path escapes skills directory: %s\n' "$target_path" >&2
       exit 2
     fi
+    if [ "$has_opt_project_dir" -eq 1 ]; then
+      if ! wf_path_within_dir "$proj_phys" "$skills_dir" || ! wf_path_within_dir "$proj_phys" "$target_path"; then
+        printf 'Error: target path escapes project directory: %s\n' "$target_path" >&2
+        exit 2
+      fi
+    fi
+    if [ "$has_opt_project_dir" -eq 1 ] && [ "$opt_copy" -eq 1 ]; then
+      src_dir="${target_repo_root}/${skill}/skill"
+      rel_target=$(wf_rel_workflow_skill_target "$agent_subdir" "$skill")
+    else
+      src_dir="$repo_src_dir"
+      rel_target=""
+    fi
     plan_sources[$plan_count]="$src_dir"
     plan_targets[$plan_count]="$target_path"
+    plan_link_targets[$plan_count]="$rel_target"
     plan_count=$((plan_count + 1))
   done
 done
 
+if [ "$has_opt_project_dir" -eq 1 ] && [ "$opt_copy" -eq 0 ] && [ -n "$cfg_path" ]; then
+  case "$cfg_path" in
+    /*) cfg_abs="$cfg_path" ;;
+    *) cfg_abs="${PWD%/}/${cfg_path}" ;;
+  esac
+  cfg_abs=$(_wf_lex_norm_path "$cfg_abs")
+  cfg_parent_dir=$(dirname "$cfg_abs")
+  cfg_rel_parent=""
+  case "$cfg_parent_dir" in
+    "${proj_phys%/}")
+      cfg_rel_parent="."
+      ;;
+    "${proj_phys%/}/"*)
+      cfg_rel_parent="${cfg_parent_dir#"${proj_phys%/}/"}"
+      ;;
+    *)
+      case "$opt_project_dir" in
+        /*) opt_proj_abs="$opt_project_dir" ;;
+        *) opt_proj_abs="${PWD%/}/${opt_project_dir}" ;;
+      esac
+      opt_proj_norm=$(_wf_lex_norm_path "$opt_proj_abs")
+      case "$cfg_parent_dir" in
+        "${opt_proj_norm%/}")
+          cfg_rel_parent="."
+          ;;
+        "${opt_proj_norm%/}/"*)
+          cfg_rel_parent="${cfg_parent_dir#"${opt_proj_norm%/}/"}"
+          ;;
+      esac
+      ;;
+  esac
+  if [ -n "$cfg_rel_parent" ] && [ "$cfg_rel_parent" != "." ]; then
+    _check_project_rel_dir_safe "$proj_phys" "$cfg_rel_parent" || exit 2
+  fi
+  if [ -n "$cfg_rel_parent" ] && ! wf_path_within_dir "$proj_phys" "$cfg_abs"; then
+    printf 'Error: config path escapes project directory: %s\n' "$cfg_path" >&2
+    exit 2
+  fi
+fi
+
 # Deduplicate plan entries by target_path (keep first occurrence; Bash 3.2 compatible)
 dedup_sources=()
 dedup_targets=()
+dedup_link_targets=()
 dedup_count=0
 idx=0
 while [ "$idx" -lt "$plan_count" ]; do
   cand_target="${plan_targets[$idx]}"
   cand_source="${plan_sources[$idx]}"
+  cand_link_target="${plan_link_targets[$idx]}"
   is_dup=0
   dup_idx=0
   while [ "$dup_idx" -lt "$dedup_count" ]; do
@@ -1055,6 +1271,7 @@ while [ "$idx" -lt "$plan_count" ]; do
   if [ "$is_dup" -eq 0 ]; then
     dedup_sources[$dedup_count]="$cand_source"
     dedup_targets[$dedup_count]="$cand_target"
+    dedup_link_targets[$dedup_count]="$cand_link_target"
     dedup_count=$((dedup_count + 1))
   fi
   idx=$((idx + 1))
@@ -1062,9 +1279,11 @@ done
 if [ "$dedup_count" -gt 0 ]; then
   plan_sources=("${dedup_sources[@]}")
   plan_targets=("${dedup_targets[@]}")
+  plan_link_targets=("${dedup_link_targets[@]}")
 else
   plan_sources=()
   plan_targets=()
+  plan_link_targets=()
 fi
 plan_count="$dedup_count"
 
@@ -1072,7 +1291,7 @@ _print_dry_run_config() {
   printf '[DRY-RUN] Config path: %s\n' "$cfg_path"
   printf '[DRY-RUN] Config contents:\n'
   printf '  version=1\n'
-  printf '  repo_root=%s\n' "$REPO_ROOT"
+  printf '  repo_root=%s\n' "$target_repo_root"
   printf '  agents=%s\n' "$agents_csv"
   printf '  role.host=%s\n' "$host"
   printf '  role.planner=%s\n' "$planner"
@@ -1081,6 +1300,12 @@ _print_dry_run_config() {
     printf '  role.reviewer=%s\n' "$reviewer"
   fi
   printf '  skills=%s\n' "$skills_csv"
+  if [ -n "$effective_isolation" ]; then
+    printf '  isolation=%s\n' "$effective_isolation"
+  fi
+  if [ -n "$effective_inline_budget" ]; then
+    printf '  inline_budget=%s\n' "$effective_inline_budget"
+  fi
   if [ -n "$rag_harness_root" ]; then
     printf '  rag_harness_root=%s\n' "$rag_harness_root"
   fi
@@ -1102,7 +1327,326 @@ _print_dry_run_config() {
 }
 
 _write_resolved_cfg() {
-  wf_cfg_write_rag_ac "$cfg_path" "$REPO_ROOT" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config"
+  wf_cfg_write_full "$cfg_path" "$target_repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$effective_isolation" "$effective_inline_budget"
+}
+
+_collect_tree_items() {
+  local src_dir="$1"
+  local dst_dir="$2"
+  local entry name
+
+  copy_dirs[$copy_dir_count]="$dst_dir"
+  copy_dir_count=$((copy_dir_count + 1))
+
+  for entry in "${src_dir}/"* "${src_dir}/".*; do
+    [ -e "$entry" ] || continue
+    name=$(basename "$entry")
+    case "$name" in
+      .|..|__pycache__|*.pyc) continue ;;
+    esac
+    if [ -d "$entry" ]; then
+      _collect_tree_items "$entry" "${dst_dir}/${name}"
+    elif [ -f "$entry" ]; then
+      copy_src_files[$copy_file_count]="$entry"
+      copy_dst_files[$copy_file_count]="${dst_dir}/${name}"
+      copy_file_count=$((copy_file_count + 1))
+    fi
+  done
+}
+
+_collect_copy_runtime_plan() {
+  local dst_root="$1"
+  local selected_skills="$2"
+  local f base rest_s s
+
+  copy_dirs=()
+  copy_dir_count=0
+  copy_src_files=()
+  copy_dst_files=()
+  copy_file_count=0
+
+  if wf_paths_equivalent "$REPO_ROOT" "$dst_root"; then
+    return 0
+  fi
+
+  copy_dirs[$copy_dir_count]="${dst_root}"
+  copy_dir_count=$((copy_dir_count + 1))
+  copy_dirs[$copy_dir_count]="${dst_root}/lib"
+  copy_dir_count=$((copy_dir_count + 1))
+  copy_dirs[$copy_dir_count]="${dst_root}/agents.d"
+  copy_dir_count=$((copy_dir_count + 1))
+  copy_dirs[$copy_dir_count]="${dst_root}/locales"
+  copy_dir_count=$((copy_dir_count + 1))
+
+  for f in "${REPO_ROOT}/lib/"*; do
+    [ -f "$f" ] || continue
+    base=$(basename "$f")
+    case "$base" in
+      __pycache__|*.pyc) continue ;;
+    esac
+    copy_src_files[$copy_file_count]="$f"
+    copy_dst_files[$copy_file_count]="${dst_root}/lib/${base}"
+    copy_file_count=$((copy_file_count + 1))
+  done
+  for f in "${REPO_ROOT}/agents.d/"*.sh; do
+    [ -f "$f" ] || continue
+    base=$(basename "$f")
+    copy_src_files[$copy_file_count]="$f"
+    copy_dst_files[$copy_file_count]="${dst_root}/agents.d/${base}"
+    copy_file_count=$((copy_file_count + 1))
+  done
+  for f in "${REPO_ROOT}/locales/"*.sh; do
+    [ -f "$f" ] || continue
+    base=$(basename "$f")
+    copy_src_files[$copy_file_count]="$f"
+    copy_dst_files[$copy_file_count]="${dst_root}/locales/${base}"
+    copy_file_count=$((copy_file_count + 1))
+  done
+  if [ -f "${REPO_ROOT}/install.sh" ]; then
+    copy_src_files[$copy_file_count]="${REPO_ROOT}/install.sh"
+    copy_dst_files[$copy_file_count]="${dst_root}/install.sh"
+    copy_file_count=$((copy_file_count + 1))
+  fi
+  if [ -f "${REPO_ROOT}/uninstall.sh" ]; then
+    copy_src_files[$copy_file_count]="${REPO_ROOT}/uninstall.sh"
+    copy_dst_files[$copy_file_count]="${dst_root}/uninstall.sh"
+    copy_file_count=$((copy_file_count + 1))
+  fi
+
+  rest_s="${selected_skills},"
+  while [ -n "$rest_s" ]; do
+    s="${rest_s%%,*}"
+    rest_s="${rest_s#*,}"
+    [ -n "$s" ] || continue
+    case "$s" in
+      teamwork-workflow)
+        copy_dirs[$copy_dir_count]="${dst_root}/teamwork-workflow"
+        copy_dir_count=$((copy_dir_count + 1))
+        _collect_tree_items "${REPO_ROOT}/teamwork-workflow/skill" "${dst_root}/teamwork-workflow/skill"
+        if [ -f "${REPO_ROOT}/teamwork-workflow/teamwork-spec.md" ]; then
+          copy_src_files[$copy_file_count]="${REPO_ROOT}/teamwork-workflow/teamwork-spec.md"
+          copy_dst_files[$copy_file_count]="${dst_root}/teamwork-workflow/teamwork-spec.md"
+          copy_file_count=$((copy_file_count + 1))
+        fi
+        if [ -f "${REPO_ROOT}/teamwork-workflow/README.md" ]; then
+          copy_src_files[$copy_file_count]="${REPO_ROOT}/teamwork-workflow/README.md"
+          copy_dst_files[$copy_file_count]="${dst_root}/teamwork-workflow/README.md"
+          copy_file_count=$((copy_file_count + 1))
+        fi
+        ;;
+      git-branch-workflow)
+        copy_dirs[$copy_dir_count]="${dst_root}/git-branch-workflow"
+        copy_dir_count=$((copy_dir_count + 1))
+        _collect_tree_items "${REPO_ROOT}/git-branch-workflow/skill" "${dst_root}/git-branch-workflow/skill"
+        if [ -f "${REPO_ROOT}/git-branch-workflow/git-branch-workflow-draft.md" ]; then
+          copy_src_files[$copy_file_count]="${REPO_ROOT}/git-branch-workflow/git-branch-workflow-draft.md"
+          copy_dst_files[$copy_file_count]="${dst_root}/git-branch-workflow/git-branch-workflow-draft.md"
+          copy_file_count=$((copy_file_count + 1))
+        fi
+        if [ -f "${REPO_ROOT}/git-branch-workflow/trial-templates.md" ]; then
+          copy_src_files[$copy_file_count]="${REPO_ROOT}/git-branch-workflow/trial-templates.md"
+          copy_dst_files[$copy_file_count]="${dst_root}/git-branch-workflow/trial-templates.md"
+          copy_file_count=$((copy_file_count + 1))
+        fi
+        ;;
+      bdd-acceptance)
+        copy_dirs[$copy_dir_count]="${dst_root}/bdd-acceptance"
+        copy_dir_count=$((copy_dir_count + 1))
+        _collect_tree_items "${REPO_ROOT}/bdd-acceptance/skill" "${dst_root}/bdd-acceptance/skill"
+        _collect_tree_items "${REPO_ROOT}/bdd-acceptance/templates" "${dst_root}/bdd-acceptance/templates"
+        copy_dirs[$copy_dir_count]="${dst_root}/bdd-acceptance/tools"
+        copy_dir_count=$((copy_dir_count + 1))
+        for f in "${REPO_ROOT}/bdd-acceptance/tools/"*.py "${REPO_ROOT}/bdd-acceptance/tools/"*.md; do
+          [ -f "$f" ] || continue
+          base=$(basename "$f")
+          copy_src_files[$copy_file_count]="$f"
+          copy_dst_files[$copy_file_count]="${dst_root}/bdd-acceptance/tools/${base}"
+          copy_file_count=$((copy_file_count + 1))
+        done
+        ;;
+    esac
+  done
+  return 0
+}
+
+_is_under_copy_dir_conflict() {
+  local p="$1"
+  local i=0 cdir
+  while [ "$i" -lt "$copy_dir_conflict_count" ]; do
+    cdir="${copy_dir_conflict_paths[$i]}"
+    case "$p" in
+      "$cdir"|"${cdir%/}/"*) return 0 ;;
+    esac
+    i=$((i + 1))
+  done
+  return 1
+}
+
+_wf_copy_check_dir() {
+  local d="$1"
+  local norm_d cur="" part rest
+  if [ -L "$d" ]; then
+    printf 'conflict-foreign-link|%s\n' "$d"
+    return 0
+  fi
+  if [ -e "$d" ] && [ ! -d "$d" ]; then
+    printf 'conflict-file|%s\n' "$d"
+    return 0
+  fi
+  if wf_path_has_unsafe_symlink_component "$d"; then
+    norm_d=$(_wf_lex_norm_path "$d")
+    rest="${norm_d#/}"
+    while [ -n "$rest" ]; do
+      case "$rest" in
+        */*)
+          part="${rest%%/*}"
+          rest="${rest#*/}"
+          ;;
+        *)
+          part="$rest"
+          rest=""
+          ;;
+      esac
+      [ -n "$part" ] || continue
+      cur="${cur}/${part}"
+      if [ -L "$cur" ] && ! _wf_is_macos_system_symlink "$cur"; then
+        printf 'conflict-foreign-link|%s\n' "$cur"
+        return 0
+      fi
+    done
+    printf 'conflict-foreign-link|%s\n' "$d"
+    return 0
+  fi
+  return 1
+}
+
+_preflight_copy_runtime_conflicts() {
+  local dst_root="$1"
+  local selected_skills="$2"
+  local idx d check_res cstate cpath src_f dst_f fstate
+
+  copy_dir_conflict_paths=()
+  copy_dir_conflict_states=()
+  copy_dir_conflict_count=0
+  copy_file_conflict_paths=()
+  copy_file_conflict_states=()
+  copy_file_conflict_count=0
+  copy_dst_root_conflict=0
+
+  _collect_copy_runtime_plan "$dst_root" "$selected_skills" || return 1
+
+  idx=0
+  while [ "$idx" -lt "$copy_dir_count" ]; do
+    d="${copy_dirs[$idx]}"
+    idx=$((idx + 1))
+    if _is_under_copy_dir_conflict "$d"; then
+      continue
+    fi
+    if check_res=$(_wf_copy_check_dir "$d"); then
+      cstate="${check_res%%|*}"
+      cpath="${check_res#*|}"
+      copy_dir_conflict_paths[$copy_dir_conflict_count]="$cpath"
+      copy_dir_conflict_states[$copy_dir_conflict_count]="$cstate"
+      copy_dir_conflict_count=$((copy_dir_conflict_count + 1))
+      if [ "$cpath" = "$dst_root" ] || [ "$d" = "$dst_root" ]; then
+        copy_dst_root_conflict=1
+      fi
+    fi
+  done
+
+  idx=0
+  while [ "$idx" -lt "$copy_file_count" ]; do
+    src_f="${copy_src_files[$idx]}"
+    dst_f="${copy_dst_files[$idx]}"
+    idx=$((idx + 1))
+    if _is_under_copy_dir_conflict "$dst_f"; then
+      continue
+    fi
+    fstate=""
+    if [ -L "$dst_f" ]; then
+      fstate="conflict-foreign-link"
+    elif [ -d "$dst_f" ]; then
+      fstate="conflict-file"
+    elif [ -e "$dst_f" ]; then
+      if ! cmp -s "$src_f" "$dst_f"; then
+        fstate="conflict-file"
+      fi
+    fi
+    if [ -n "$fstate" ]; then
+      copy_file_conflict_paths[$copy_file_conflict_count]="$dst_f"
+      copy_file_conflict_states[$copy_file_conflict_count]="$fstate"
+      copy_file_conflict_count=$((copy_file_conflict_count + 1))
+    fi
+  done
+  return 0
+}
+
+_backup_copy_runtime_conflicts() {
+  local dry_run="$1"
+  local idx cpath bak
+
+  idx=0
+  while [ "$idx" -lt "$copy_dir_conflict_count" ]; do
+    cpath="${copy_dir_conflict_paths[$idx]}"
+    if [ "$dry_run" -eq 1 ]; then
+      bak=$(wf_next_backup_path "$cpath") || return 1
+      printf '[DRY-RUN] mv %s %s\n' "$cpath" "$bak"
+    elif [ -e "$cpath" ] || [ -L "$cpath" ]; then
+      bak=$(wf_backup_path "$cpath") || return 1
+      printf '[BACKUP] mv %s %s\n' "$cpath" "$bak"
+    fi
+    idx=$((idx + 1))
+  done
+
+  idx=0
+  while [ "$idx" -lt "$copy_file_conflict_count" ]; do
+    cpath="${copy_file_conflict_paths[$idx]}"
+    if [ "$dry_run" -eq 1 ]; then
+      bak=$(wf_next_backup_path "$cpath") || return 1
+      printf '[DRY-RUN] mv %s %s\n' "$cpath" "$bak"
+    elif [ -e "$cpath" ] || [ -L "$cpath" ]; then
+      bak=$(wf_backup_path "$cpath") || return 1
+      printf '[BACKUP] mv %s %s\n' "$cpath" "$bak"
+    fi
+    idx=$((idx + 1))
+  done
+  return 0
+}
+
+_copy_workflow_runtime() {
+  local dst_root="$1"
+  local selected_skills="$2"
+  local idx d src_f dst_f
+
+  if wf_paths_equivalent "$REPO_ROOT" "$dst_root"; then
+    return 0
+  fi
+
+  _collect_copy_runtime_plan "$dst_root" "$selected_skills" || return 1
+
+  idx=0
+  while [ "$idx" -lt "$copy_dir_count" ]; do
+    d="${copy_dirs[$idx]}"
+    mkdir -p "$d" || return 1
+    idx=$((idx + 1))
+  done
+
+  idx=0
+  while [ "$idx" -lt "$copy_file_count" ]; do
+    src_f="${copy_src_files[$idx]}"
+    dst_f="${copy_dst_files[$idx]}"
+    if [ -f "$dst_f" ] && [ ! -L "$dst_f" ] && cmp -s "$src_f" "$dst_f"; then
+      idx=$((idx + 1))
+      continue
+    fi
+    cp -p "$src_f" "$dst_f" || return 1
+    idx=$((idx + 1))
+  done
+
+  find "${dst_root}" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+  find "${dst_root}" -name '*.pyc' -type f -delete 2>/dev/null || true
+  chmod +x "${dst_root}/install.sh" "${dst_root}/uninstall.sh" "${dst_root}/lib/wf-dispatch.sh" 2>/dev/null || true
+  return 0
 }
 
 _build_rerun_cmd() {
@@ -1119,6 +1663,15 @@ _build_rerun_cmd() {
   cmd="${cmd} --skills $(_shell_quote "$skills_csv")"
   if [ -n "$opt_home" ]; then
     cmd="${cmd} --home $(_shell_quote "$opt_home")"
+  fi
+  if [ "$has_opt_project_dir" -eq 1 ] && [ -n "$opt_project_dir" ]; then
+    cmd="${cmd} --project-dir $(_shell_quote "$opt_project_dir")"
+  fi
+  if [ "$opt_copy" -eq 1 ]; then
+    cmd="${cmd} --copy"
+  fi
+  if [ "$has_opt_isolation" -eq 1 ] && [ -n "$opt_isolation" ]; then
+    cmd="${cmd} --isolation $(_shell_quote "$opt_isolation")"
   fi
   if [ -n "$opt_config" ]; then
     cmd="${cmd} --config $(_shell_quote "$opt_config")"
@@ -1333,7 +1886,11 @@ fi
 has_conflict=0
 idx=0
 while [ "$idx" -lt "$plan_count" ]; do
-  st=$(wf_symlink_state "${plan_targets[$idx]}" "${plan_sources[$idx]}")
+  check_src="${plan_sources[$idx]}"
+  if [ -n "${plan_link_targets[$idx]:-}" ] && [ ! -d "$check_src" ]; then
+    check_src="${plan_link_targets[$idx]}"
+  fi
+  st=$(wf_symlink_state "${plan_targets[$idx]}" "$check_src")
   if [ "$st" = "conflict-file" ] || [ "$st" = "conflict-foreign-link" ]; then
     if [ "$opt_backup" -ne 1 ]; then
       printf 'Error: conflict (%s) at %s\n' "$st" "${plan_targets[$idx]}" >&2
@@ -1343,7 +1900,43 @@ while [ "$idx" -lt "$plan_count" ]; do
   idx=$((idx + 1))
 done
 
-cfg_state=$(wf_config_state_ac "$cfg_path" "$REPO_ROOT" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config")
+copy_dir_conflict_paths=()
+copy_dir_conflict_states=()
+copy_dir_conflict_count=0
+copy_file_conflict_paths=()
+copy_file_conflict_states=()
+copy_file_conflict_count=0
+copy_dst_root_conflict=0
+if [ "$has_opt_project_dir" -eq 1 ] && [ "$opt_copy" -eq 1 ]; then
+  _preflight_copy_runtime_conflicts "$target_repo_root" "$skills_csv" || exit 1
+  if [ "$opt_backup" -ne 1 ]; then
+    idx=0
+    while [ "$idx" -lt "$copy_dir_conflict_count" ]; do
+      printf 'Error: conflict (%s) at %s\n' "${copy_dir_conflict_states[$idx]}" "${copy_dir_conflict_paths[$idx]}" >&2
+      has_conflict=1
+      idx=$((idx + 1))
+    done
+    idx=0
+    while [ "$idx" -lt "$copy_file_conflict_count" ]; do
+      printf 'Error: conflict (%s) at %s\n' "${copy_file_conflict_states[$idx]}" "${copy_file_conflict_paths[$idx]}" >&2
+      has_conflict=1
+      idx=$((idx + 1))
+    done
+  fi
+fi
+
+if [ "$copy_dst_root_conflict" -eq 1 ]; then
+  case "$cfg_path" in
+    "${target_repo_root%/}"|"${target_repo_root%/}/"*)
+      cfg_state="missing"
+      ;;
+    *)
+      cfg_state=$(wf_config_state_full "$cfg_path" "$target_repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$effective_isolation" "$effective_inline_budget")
+      ;;
+  esac
+else
+  cfg_state=$(wf_config_state_full "$cfg_path" "$target_repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$effective_isolation" "$effective_inline_budget")
+fi
 if [ "$cfg_state" = "conflict-file" ] || [ "$cfg_state" = "conflict-foreign-link" ]; then
   if [ "$opt_backup" -ne 1 ]; then
     printf 'Error: conflict (%s) at %s\n' "$cfg_state" "$cfg_path" >&2
@@ -1396,13 +1989,20 @@ if [ "$opt_dry_run" -eq 1 ]; then
     exit 1
   fi
 
+  if [ "$has_opt_project_dir" -eq 1 ] && [ "$opt_copy" -eq 1 ]; then
+    if [ "$opt_backup" -eq 1 ]; then
+      _backup_copy_runtime_conflicts 1 || exit 1
+    fi
+    printf '[DRY-RUN] copy workflow runtime to %s\n' "$target_repo_root"
+  fi
+
   idx=0
   while [ "$idx" -lt "$plan_count" ]; do
-    wf_install_skill_link "${plan_sources[$idx]}" "${plan_targets[$idx]}" 1 "$opt_backup" || exit 1
+    wf_install_skill_link "${plan_sources[$idx]}" "${plan_targets[$idx]}" 1 "$opt_backup" "${plan_link_targets[$idx]}" || exit 1
     idx=$((idx + 1))
   done
 
-  if _csv_has "$agents_csv" "agy"; then
+  if [ "$has_opt_project_dir" -eq 0 ] && _csv_has "$agents_csv" "agy"; then
     wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" 1 0 "$WF_ALL_SKILLS" "$protected_skills_dirs_nl" || exit 1
   fi
 
@@ -1432,9 +2032,17 @@ if [ "$need_rag_clone" -eq 1 ]; then
   fi
 fi
 
+if [ "$has_opt_project_dir" -eq 1 ] && [ "$opt_copy" -eq 1 ]; then
+  if [ "$opt_backup" -eq 1 ]; then
+    _backup_copy_runtime_conflicts 0 || exit 1
+  fi
+  _copy_workflow_runtime "$target_repo_root" "$skills_csv" || exit 1
+  printf '[OK] Copied workflow runtime: %s\n' "$target_repo_root"
+fi
+
 idx=0
 while [ "$idx" -lt "$plan_count" ]; do
-  wf_install_skill_link "${plan_sources[$idx]}" "${plan_targets[$idx]}" 0 "$opt_backup" || exit 1
+  wf_install_skill_link "${plan_sources[$idx]}" "${plan_targets[$idx]}" 0 "$opt_backup" "${plan_link_targets[$idx]}" || exit 1
   idx=$((idx + 1))
 done
 
@@ -1452,7 +2060,7 @@ else
   exit 1
 fi
 
-if _csv_has "$agents_csv" "agy"; then
+if [ "$has_opt_project_dir" -eq 0 ] && _csv_has "$agents_csv" "agy"; then
   wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" 0 0 "$WF_ALL_SKILLS" "$protected_skills_dirs_nl" || exit 1
 fi
 

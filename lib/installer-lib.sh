@@ -704,10 +704,29 @@ wf_validate_skills_csv() {
   return 0
 }
 
+wf_rel_workflow_skill_target() {
+  local subdir="${1:-}"
+  local skill="${2:-}"
+  local clean prefix="" rest part
+
+  clean="${subdir#/}"
+  clean=$(_wf_strip_trailing_slash "$clean")
+  if [ -n "$clean" ] && [ "$clean" != "." ]; then
+    rest="${clean}/"
+    while [ -n "$rest" ]; do
+      part="${rest%%/*}"
+      rest="${rest#*/}"
+      [ -n "$part" ] || continue
+      prefix="${prefix}../"
+    done
+  fi
+  printf '%s.workflow/%s/skill\n' "$prefix" "$skill"
+}
+
 wf_symlink_state() {
   local target_path="${1:-}"
   local expected_source="${2:-}"
-  local actual_phys expected_phys
+  local actual_phys="" expected_phys="" actual_link="" target_parent=""
 
   target_path=$(_wf_strip_trailing_slash "$target_path")
   expected_source=$(_wf_strip_trailing_slash "$expected_source")
@@ -718,8 +737,23 @@ wf_symlink_state() {
   fi
 
   if [ -L "$target_path" ]; then
+    case "$expected_source" in
+      ""|/*|[A-Za-z]:/*|[A-Za-z]:\\*)
+        expected_phys=$(_wf_resolve_phys_path "$expected_source" || true)
+        ;;
+      *)
+        actual_link=$(readlink "$target_path" 2>/dev/null || true)
+        if [ -n "$actual_link" ] && [ "$actual_link" = "$expected_source" ]; then
+          printf '%s\n' "ok"
+          return 0
+        fi
+        target_parent=$(_wf_resolve_dir_phys "$(dirname "$target_path")" 2>/dev/null || true)
+        if [ -n "$target_parent" ]; then
+          expected_phys=$(_wf_resolve_phys_path "${target_parent%/}/${expected_source}" || true)
+        fi
+        ;;
+    esac
     actual_phys=$(_wf_resolve_phys_path "$target_path" || true)
-    expected_phys=$(_wf_resolve_phys_path "$expected_source" || true)
     if [ -n "$actual_phys" ] && [ -n "$expected_phys" ] && [ "$actual_phys" = "$expected_phys" ]; then
       printf '%s\n' "ok"
     else
@@ -780,12 +814,22 @@ wf_install_skill_link() {
   local target_path="${2:-}"
   local dry_run="${3:-0}"
   local backup="${4:-0}"
-  local state parent_dir bak_dest
+  local link_target="${5:-}"
+  local state parent_dir bak_dest effective_target check_source
 
   target_path=$(_wf_strip_trailing_slash "$target_path")
   source_dir=$(_wf_strip_trailing_slash "$source_dir")
+  if [ -n "$link_target" ]; then
+    link_target=$(_wf_strip_trailing_slash "$link_target")
+  fi
+  effective_target="${link_target:-$source_dir}"
 
-  if [ -z "$source_dir" ] || [ ! -d "$source_dir" ]; then
+  if [ "$dry_run" -eq 1 ] && [ -n "$link_target" ]; then
+    if [ -z "$source_dir" ]; then
+      printf 'Error: skill source directory not found: %s\n' "${source_dir:-<empty>}" >&2
+      return 1
+    fi
+  elif [ -z "$source_dir" ] || [ ! -d "$source_dir" ]; then
     printf 'Error: skill source directory not found: %s\n' "${source_dir:-<empty>}" >&2
     return 1
   fi
@@ -794,21 +838,27 @@ wf_install_skill_link() {
     return 1
   fi
 
-  state=$(wf_symlink_state "$target_path" "$source_dir")
+  if [ -d "$source_dir" ]; then
+    check_source="$source_dir"
+  else
+    check_source="$effective_target"
+  fi
+
+  state=$(wf_symlink_state "$target_path" "$check_source")
   case "$state" in
     ok)
-      printf '[OK] (unchanged) %s -> %s\n' "$target_path" "$source_dir"
+      printf '[OK] (unchanged) %s -> %s\n' "$target_path" "$effective_target"
       return 0
       ;;
     missing)
       if [ "$dry_run" -eq 1 ]; then
-        printf '[DRY-RUN] ln -s %s %s\n' "$source_dir" "$target_path"
+        printf '[DRY-RUN] ln -s %s %s\n' "$effective_target" "$target_path"
         return 0
       fi
       parent_dir=$(dirname "$target_path")
       mkdir -p "$parent_dir" || return 1
-      wf_create_dir_link "$source_dir" "$target_path" || return 1
-      printf '[OK] ln -s %s %s\n' "$source_dir" "$target_path"
+      wf_create_dir_link "$effective_target" "$target_path" || return 1
+      printf '[OK] ln -s %s %s\n' "$effective_target" "$target_path"
       return 0
       ;;
     conflict-file|conflict-foreign-link)
@@ -819,15 +869,15 @@ wf_install_skill_link() {
       if [ "$dry_run" -eq 1 ]; then
         bak_dest=$(wf_next_backup_path "$target_path") || return 1
         printf '[DRY-RUN] mv %s %s\n' "$target_path" "$bak_dest"
-        printf '[DRY-RUN] ln -s %s %s\n' "$source_dir" "$target_path"
+        printf '[DRY-RUN] ln -s %s %s\n' "$effective_target" "$target_path"
         return 0
       fi
       bak_dest=$(wf_backup_path "$target_path") || return 1
       printf '[BACKUP] mv %s %s\n' "$target_path" "$bak_dest"
       parent_dir=$(dirname "$target_path")
       mkdir -p "$parent_dir" || return 1
-      wf_create_dir_link "$source_dir" "$target_path" || return 1
-      printf '[OK] ln -s %s %s\n' "$source_dir" "$target_path"
+      wf_create_dir_link "$effective_target" "$target_path" || return 1
+      printf '[OK] ln -s %s %s\n' "$effective_target" "$target_path"
       return 0
       ;;
     *)
@@ -837,7 +887,7 @@ wf_install_skill_link() {
   esac
 }
 
-wf_format_cfg_content_ac() {
+wf_format_cfg_content_full() {
   local repo_root="${1:-}"
   local agents_csv="${2:-}"
   local host="${3:-}"
@@ -851,6 +901,8 @@ wf_format_cfg_content_ac() {
   local ac_python="${11:-}"
   local ac_config_dir="${12:-}"
   local ac_local_config="${13:-}"
+  local isolation="${14:-}"
+  local inline_budget="${15:-}"
 
   printf '# workflow roles configuration\n'
   printf 'version=1\n'
@@ -863,6 +915,12 @@ wf_format_cfg_content_ac() {
     printf 'role.reviewer=%s\n' "$reviewer"
   fi
   printf 'skills=%s\n' "$skills_csv"
+  if [ -n "$isolation" ]; then
+    printf 'isolation=%s\n' "$isolation"
+  fi
+  if [ -n "$inline_budget" ]; then
+    printf 'inline_budget=%s\n' "$inline_budget"
+  fi
   if [ -n "$rag_root" ]; then
     printf 'rag_harness_root=%s\n' "$rag_root"
   fi
@@ -883,13 +941,19 @@ wf_format_cfg_content_ac() {
   fi
 }
 
+wf_format_cfg_content_ac() {
+  wf_format_cfg_content_full \
+    "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" \
+    "${8:-}" "${9:-}" "${10:-}" "${11:-}" "${12:-}" "${13:-}" "" ""
+}
+
 wf_format_cfg_content() {
   wf_format_cfg_content_ac \
     "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" \
     "${8:-}" "${9:-}" "" "" "" ""
 }
 
-wf_config_state_ac() {
+wf_config_state_full() {
   local cfg_path="${1:-}"
   local repo_root="${2:-}"
   local agents_csv="${3:-}"
@@ -904,6 +968,8 @@ wf_config_state_ac() {
   local ac_python="${12:-}"
   local ac_config_dir="${13:-}"
   local ac_local_config="${14:-}"
+  local isolation="${15:-}"
+  local inline_budget="${16:-}"
   local expected_content actual_content
 
   cfg_path=$(_wf_strip_trailing_slash "$cfg_path")
@@ -927,7 +993,7 @@ wf_config_state_ac() {
     return 0
   fi
 
-  if expected_content=$(wf_format_cfg_content_ac "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" && printf 'X') \
+  if expected_content=$(wf_format_cfg_content_full "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$isolation" "$inline_budget" && printf 'X') \
     && actual_content=$(tr -d '\r' < "$cfg_path" && printf 'X') \
     && [ "$expected_content" = "$actual_content" ] \
     && wf_cfg_validate "$cfg_path" >/dev/null 2>&1; then
@@ -936,6 +1002,12 @@ wf_config_state_ac() {
     printf '%s\n' "conflict-file"
   fi
   return 0
+}
+
+wf_config_state_ac() {
+  wf_config_state_full \
+    "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" "${8:-}" \
+    "${9:-}" "${10:-}" "${11:-}" "${12:-}" "${13:-}" "${14:-}" "" ""
 }
 
 wf_config_state() {
