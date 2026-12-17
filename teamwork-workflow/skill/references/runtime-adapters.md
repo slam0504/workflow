@@ -48,7 +48,7 @@
    - `PATH` 具備該 Agent 唯讀 CLI 且 `readonly_cli=yes` 時走 `external-cli`；沙盒缺外部 CLI 時自動降級為 `host-subtask`（exit 5）；CLI 存在但網路受限時請明確指定 `host-subtask`。
 3. **`host-subtask`（`readonly_cli=unverified` 如 `agy`，或顯式指定）**：
    - 不得降級放行非唯讀命令，而是輸出保留的 prompt 檔路徑與候選輸出路徑並回傳 **exit 5**。
-   - Host 必須依輸出指引開啟**全新獨立唯讀子任務**（維持嚴格**唯讀**，**禁止於同一對話（session）自我審查**），產出結果後執行提示的 `check-artifacts.sh` 完成驗證。
+   - Host 必須依輸出指引開啟**全新獨立唯讀子任務**（維持嚴格**唯讀**，**禁止於同一對話（session）自我審查**）寫入保留的 `.pending.*`，再執行印出的 `--finalize-candidate` 完成正規化／`check-artifacts.sh` 驗證與發布（失敗留 `.rejected`）。
 
 > 舊有固定入口腳本已收斂為固定 `--agent` 的向後相容 wrapper（不依賴 `roles.conf`），新流程請一律使用 `invoke-planner.sh` 與 `invoke-auditor.sh`。
 

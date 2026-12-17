@@ -58,6 +58,7 @@ HAS_INLINE_BUDGET_OPT=0
 INLINE_BUDGET_CONFIGURED=0
 HAS_CHECKLIST_OPT=0
 DRY_RUN=0
+FINALIZE_CANDIDATE=""
 
 usage() {
   wf_msgln auditor.usage.header
@@ -70,6 +71,7 @@ usage() {
   wf_msgln auditor.usage.opt_request
   wf_msgln auditor.usage.opt_milestones
   wf_msgln auditor.usage.opt_output
+  wf_msgln auditor.usage.opt_finalize_candidate
   wf_msgln auditor.usage.opt_milestone
   wf_msgln auditor.usage.opt_round
   wf_msgln auditor.usage.opt_confirm_round
@@ -169,6 +171,11 @@ while [ "$#" -gt 0 ]; do
       OUTPUT="$2"
       shift 2
       ;;
+    --finalize-candidate)
+      require_opt_val "$1" "$#" "${2:-}"
+      FINALIZE_CANDIDATE="$2"
+      shift 2
+      ;;
     --model)
       require_opt_val "$1" "$#" "${2:-}"
       MODEL="$2"
@@ -241,6 +248,99 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+abspath() {
+  local p
+  local dir base prefix=""
+  p=$(wf_norm_path "$1")
+  if [ "$p" = "/" ]; then
+    printf '/\n'
+    return 0
+  fi
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do
+    p="${p%/}"
+  done
+  case "$p" in
+    /*) ;;
+    *) p="${PWD}/${p}" ;;
+  esac
+  dir=$(dirname "$p")
+  base=$(basename "$p")
+  if [ -d "$dir" ]; then
+    prefix=$(cd "$dir" && pwd)
+  else
+    prefix=$(abspath "$dir")
+  fi
+  case "$base" in
+    .|"") printf '%s\n' "$prefix" ;;
+    ..)
+      if [ "$prefix" = "/" ]; then
+        printf '/\n'
+      else
+        dirname "$prefix"
+      fi
+      ;;
+    *)
+      if [ "$prefix" = "/" ]; then
+        printf '/%s\n' "$base"
+      else
+        printf '%s/%s\n' "$prefix" "$base"
+      fi
+      ;;
+  esac
+}
+
+finalize_auditor_candidate() {
+  local cand="$1"
+  local out="$2"
+  local verdict=""
+
+  if ! bash "$CHECK_ARTIFACTS" audit "$cand"; then
+    if ! mv -f "$cand" "${out}.rejected"; then
+      printf 'Error: audit report validation failed and failed to save rejected candidate to: %s (retained at: %s)\n' "${out}.rejected" "$cand" >&2
+      return 1
+    fi
+    printf 'Error: audit report validation failed; rejected candidate saved to: %s\n' "${out}.rejected" >&2
+    return 1
+  fi
+  verdict=$(awk '{ sub(/\r$/, "") } NF { line = $0 } END { print line }' "$cand")
+  if [ "$cand" != "$out" ]; then
+    if ! mv -f "$cand" "$out"; then
+      printf 'Error: failed to publish audit report to: %s (candidate retained at: %s)\n' "$out" "$cand" >&2
+      return 1
+    fi
+  fi
+  printf 'Audit report verified: %s (%s)\n' "$out" "$verdict"
+  return 0
+}
+
+if [ -n "$FINALIZE_CANDIDATE" ]; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf 'Error: --dry-run is not supported with --finalize-candidate\n' >&2
+    exit 1
+  fi
+  if [ -z "$OUTPUT" ]; then
+    printf 'Error: --output is required with --finalize-candidate\n' >&2
+    exit 1
+  fi
+  FINALIZE_CANDIDATE=$(abspath "$FINALIZE_CANDIDATE")
+  OUTPUT=$(abspath "$OUTPUT")
+  if [ ! -f "$FINALIZE_CANDIDATE" ]; then
+    printf 'Error: candidate file not found: %s\n' "$FINALIZE_CANDIDATE" >&2
+    exit 1
+  fi
+  if [ -d "$OUTPUT" ]; then
+    printf 'Error: output is a directory: %s\n' "$OUTPUT" >&2
+    exit 1
+  fi
+  if ! mkdir -p "$(dirname "$OUTPUT")"; then
+    printf 'Error: failed to create output directory: %s\n' "$(dirname "$OUTPUT")" >&2
+    exit 1
+  fi
+  fin_rc=0
+  finalize_auditor_candidate "$FINALIZE_CANDIDATE" "$OUTPUT" || fin_rc=$?
+  exit "$fin_rc"
+fi
 
 if [ "$MODE" != "plan" ] && [ "$MODE" != "milestone" ] && [ "$MODE" != "final" ]; then
   usage >&2
@@ -354,47 +454,6 @@ if [ -n "$PROGRESS" ] && [ ! -f "$PROGRESS" ]; then
   printf 'Error: progress file not found: %s\n' "$PROGRESS" >&2
   exit 1
 fi
-
-abspath() {
-  local p
-  local dir base prefix=""
-  p=$(wf_norm_path "$1")
-  if [ "$p" = "/" ]; then
-    printf '/\n'
-    return 0
-  fi
-  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do
-    p="${p%/}"
-  done
-  case "$p" in
-    /*) ;;
-    *) p="${PWD}/${p}" ;;
-  esac
-  dir=$(dirname "$p")
-  base=$(basename "$p")
-  if [ -d "$dir" ]; then
-    prefix=$(cd "$dir" && pwd)
-  else
-    prefix=$(abspath "$dir")
-  fi
-  case "$base" in
-    .|"") printf '%s\n' "$prefix" ;;
-    ..)
-      if [ "$prefix" = "/" ]; then
-        printf '/\n'
-      else
-        dirname "$prefix"
-      fi
-      ;;
-    *)
-      if [ "$prefix" = "/" ]; then
-        printf '/%s\n' "$base"
-      else
-        printf '%s/%s\n' "$prefix" "$base"
-      fi
-      ;;
-  esac
-}
 
 abspath_phys() {
   local p
@@ -793,25 +852,19 @@ rc=0
 "$DISPATCH" "${DISPATCH_ARGS[@]}" --output "$CANDIDATE" --prompt-file "$PROMPT_FILE" || rc=$?
 
 if [ "$rc" -eq 0 ]; then
-  if ! bash "$CHECK_ARTIFACTS" audit "$CANDIDATE"; then
-    mv "$CANDIDATE" "${OUTPUT}.rejected"
-    CANDIDATE=""
-    printf 'Error: audit report validation failed; rejected candidate saved to: %s\n' "${OUTPUT}.rejected" >&2
-    exit 1
-  fi
-  verdict=$(awk '{ sub(/\r$/, "") } NF { line = $0 } END { print line }' "$CANDIDATE")
-  mv "$CANDIDATE" "$OUTPUT"
+  fin_rc=0
+  finalize_auditor_candidate "$CANDIDATE" "$OUTPUT" || fin_rc=$?
   CANDIDATE=""
-  printf 'Audit report verified: %s (%s)\n' "$OUTPUT" "$verdict"
-  exit 0
+  exit "$fin_rc"
 fi
 
 if [ "$rc" -eq 5 ]; then
   trap - EXIT
   printf '[HOST-SUBTASK] Auditor prompt retained at: %s\n' "$PROMPT_FILE" >&2
   printf '[HOST-SUBTASK] Target audit output: %s\n' "$CANDIDATE" >&2
-  printf '[HOST-SUBTASK] After host runs the independent readonly subtask and writes %s, verify with:\n' "$CANDIDATE" >&2
-  printf '  bash %q audit %q && mv %q %q\n' "$CHECK_ARTIFACTS" "$CANDIDATE" "$CANDIDATE" "$OUTPUT" >&2
+  printf '[HOST-SUBTASK] Final audit output: %s\n' "$OUTPUT" >&2
+  printf '[HOST-SUBTASK] After host runs the independent readonly subtask and writes %s, verify (via %s audit) and publish with:\n' "$CANDIDATE" "$CHECK_ARTIFACTS" >&2
+  printf '  bash %q --finalize-candidate %q --output %q\n' "${SCRIPT_DIR}/invoke-auditor.sh" "$CANDIDATE" "$OUTPUT" >&2
   exit 5
 fi
 

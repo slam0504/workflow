@@ -1643,8 +1643,6 @@ _copy_workflow_runtime() {
     idx=$((idx + 1))
   done
 
-  find "${dst_root}" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
-  find "${dst_root}" -name '*.pyc' -type f -delete 2>/dev/null || true
   chmod +x "${dst_root}/install.sh" "${dst_root}/uninstall.sh" "${dst_root}/lib/wf-dispatch.sh" 2>/dev/null || true
   return 0
 }

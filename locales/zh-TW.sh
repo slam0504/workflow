@@ -133,6 +133,7 @@ wf_locale_lookup_zh_TW() {
     planner.usage.opt_workdir) printf '%s' '  --workdir <dir>                     目標工作目錄（必填）' ;;
     planner.usage.opt_request) printf '%s' '  --request <request.md>              需求規格檔案（必填）' ;;
     planner.usage.opt_output) printf '%s' '  --output <milestones.md>            里程碑輸出檔案（必填）' ;;
+    planner.usage.opt_finalize_candidate) printf '%s' '  --finalize-candidate <file>         正規化／驗證 host-subtask 候選檔並發布至 --output' ;;
     planner.usage.opt_context) printf '%s' '  --context <context-map.md>          可選，程式碼庫現況盤點檔案' ;;
     planner.usage.opt_research) printf '%s' '  --research <research-synthesis.md> 可選，前置平行調研彙整報告檔案' ;;
     planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             安全內嵌檔案的位元組預算上限（預設：16384，0 表示不內嵌）' ;;
@@ -155,6 +156,7 @@ wf_locale_lookup_zh_TW() {
     auditor.usage.opt_request) printf '%s' '  --request <request.md>              需求規格檔案（必填）' ;;
     auditor.usage.opt_milestones) printf '%s' '  --milestones <milestones.md>        里程碑規劃檔案（必填）' ;;
     auditor.usage.opt_output) printf '%s' '  --output <audit.md>                 審計報告輸出檔案（必填）' ;;
+    auditor.usage.opt_finalize_candidate) printf '%s' '  --finalize-candidate <file>         驗證 host-subtask 候選檔並發布至 --output' ;;
     auditor.usage.opt_milestone) printf '%s' '  --milestone <M1>                    里程碑 ID（milestone 模式必填）' ;;
     auditor.usage.opt_round) printf '%s' '  --round <1>                         審計輪次（milestone 模式必填）' ;;
     auditor.usage.opt_confirm_round) printf '%s' '  --confirm-round                     啟用 3C 確認輪審計範圍' ;;

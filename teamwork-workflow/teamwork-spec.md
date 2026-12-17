@@ -41,7 +41,7 @@
 2. **隔離模式與 `--isolation` 切換（由 `--isolation` > `WORKFLOW_ISOLATION` > `roles.conf` `isolation=` > `agents.d/<id>.sh` `readonly_cli` 決定）**：
    - **`external-cli`（`readonly_cli=yes`）**：`lib/wf-dispatch.sh` 強制以全新無頭程序呼叫該 Agent 的唯讀參數組，並於護欄中檢查不得包含 `--resume`、`--continue`、`-c`、`--session` 等續接旗標或可寫／越權旗標（違反即 exit 4 阻斷）；無可用 CLI 維持 exit 3。
    - **`auto`**：`PATH` 含該 Agent CLI 且 `readonly_cli=yes` 時走 `external-cli`；沙盒缺外部 CLI 時自動降級為 `host-subtask`（exit 5）；若 CLI 存在但沙盒封鎖網路，請明確指定 `host-subtask`。
-   - **`host-subtask`（`readonly_cli=unverified` 或顯式指定）**：`wf-dispatch.sh` 不得降級放行非唯讀命令，而是保留提示檔路徑並回傳 **exit 5**；Host 必須開啟**全新獨立唯讀子任務**執行審計或規劃並寫出目標檔，完成後再補跑 `check-artifacts.sh milestones|audit` 檢核（驗證失敗時保留 `${OUTPUT}.rejected` 除錯檔且不覆寫既有正式輸出）。
+   - **`host-subtask`（`readonly_cli=unverified` 或顯式指定）**：`wf-dispatch.sh` 不得降級放行非唯讀命令，而是保留提示檔與 `.pending.*` 候選路徑並回傳 **exit 5**；Host 必須開啟**全新獨立唯讀子任務**執行審計或規劃並寫入該 `.pending.*` 候選檔，完成後執行印出的 `--finalize-candidate` 完成正規化／`check-artifacts.sh` 驗證與發布（失敗保留 `${OUTPUT}.rejected` 且不覆寫既有正式輸出，Planner 遇合法 `Need-Clarification` 仍回傳 exit 6）。
 3. **禁止未經授權略過**：若未設置 `roles.conf`（exit 2）、CLI 不存在（exit 3）或護欄失敗（exit 4），一律停止並上報，嚴禁私自降級為同對話自審。
 
 ### 主動提醒與領域盲點檢查（四段協同契約）
@@ -64,7 +64,7 @@
 4b. **前置平行探勘（Swarm Research，可選；發散調研 → 收斂規劃）**：
    - 當任務需跨多模組同時查證客觀現況與比較可行技術選項時，透過 `invoke-swarm.sh` 讀取純文字（1–3 欄）或 JSON（陣列或 `{"tasks":[...]}`）任務清單，在受控並行上限（`--max-parallel`，預設 `3`）與嚴格唯讀模式下派發子任務（預設 `--tier fast`，支援 `--tier lite` 覆寫），產出獨立 `task-<id>.md` 並彙整為 `research-synthesis.md`（經 `check-artifacts.sh research-synthesis` 驗證）。
    - **絕對唯讀與防自我審查邊界**：入口層與 `lib/wf-dispatch.sh` 統一封鎖可寫／續接旗標（exit 4）；遇 `readonly_cli=unverified`（exit 5）時保留各子任務獨立唯一 prompt 並由 Host 開全新唯讀子任務產出子報告，再以 `--synthesize-only` 彙整。產出僅提供客觀事實與方案選項，最終架構決策與里程碑切分仍須交由獨立 Planner 透過 `invoke-planner.sh --research <research-synthesis.md>` 裁定。
-5. **技術規劃（Planner）**：執行 `invoke-planner.sh`（依 `roles.conf` 解析 `role.planner`；若有前置調研彙整報告則附加 `--research <run-dir>/research-synthesis.md`）產出 `milestones.md`（自動跑 `check-artifacts.sh milestones`；高風險操作獨立成里程碑；半號插隊如 `M2.5` 必先補齊子任務條目）。遇 `host-subtask`（exit 5）時，由 Host 開全新獨立唯讀子任務產出並補跑 `check-artifacts.sh milestones`；遇 `Need-Clarification`（exit 6）時，由 Sentinel 補問更新 `request.md` 後重跑（上限 1 輪）。
+5. **技術規劃（Planner）**：執行 `invoke-planner.sh`（依 `roles.conf` 解析 `role.planner`；若有前置調研彙整報告則附加 `--research <run-dir>/research-synthesis.md`）產出 `milestones.md`（自動跑 `check-artifacts.sh milestones`；高風險操作獨立成里程碑；半號插隊如 `M2.5` 必先補齊子任務條目）。遇 `host-subtask`（exit 5）時，由 Host 開全新獨立唯讀子任務寫入保留的 `.pending.*` 後執行印出的 `--finalize-candidate` 完成正規化／`check-artifacts.sh milestones` 驗證與發布（失敗保留 `.rejected`）；遇 `Need-Clarification`（exit 6）時，由 Sentinel 補問更新 `request.md` 後重跑（上限 1 輪）。
    - **Planner 失敗仍必停止上報**，禁止自行替代或繞過規劃。
 6. **規劃預審與核准（含 `--mode plan` 與「不審直接交」例外）**：
    - 依 `review-pack.md`（結尾含哨兵 `<<<審查包結束>>>`）執行 `invoke-auditor.sh --mode plan --review-pack <run-dir>/review-pack.md`（必填 `--review-pack`，不可混用 `--confirm-round`）進行純規劃／架構評估獨立唯讀審計（不檢查尚未開始的程式碼實作進度），規劃預審僅於同時滿足「重大三條件」（常走的路或高風險／照做必壞或跳過使用者決定／錯了不報錯且後續關卡抓不到）時阻塞退回。
@@ -85,7 +85,7 @@
      - 跳審時必產出 `<run-dir>/audit-m<N>-skip.md`（含跳過理由、變更檔案清單、自核證據）並通過 `check-artifacts.sh skip`，`progress.md` 記 `skipped-audit`。**Final Success Audit 不可免除**。
    - **單里程碑審計合併與里程碑審計（雙層阻塞＋確認輪 `3C`）**：
      - 若全程僅 **1 個非 skip 里程碑**，免跑重複的 Milestone Audit，於 `pre-audit.sh` 通過後直接執行 `invoke-auditor.sh --mode final`（附 `--slice` 與 `--review-pack`）。
-     - 多里程碑時，每個非 skip 里程碑完成後執行 `invoke-auditor.sh --mode milestone`（附 `--slice`、`--review-pack`，僅修正輪次 `R >= 2` 且已有前輪報告時帶入 `--prev-audit`；遇 `host-subtask` exit 5 時由 Host 開全新獨立唯讀子任務並補跑 `check-artifacts.sh audit`），審查者強制讀檔舉證，接獲批評採對抗查證（預設批評可能是錯的、不表決）。
+     - 多里程碑時，每個非 skip 里程碑完成後執行 `invoke-auditor.sh --mode milestone`（附 `--slice`、`--review-pack`，僅修正輪次 `R >= 2` 且已有前輪報告時帶入 `--prev-audit`；遇 `host-subtask` exit 5 時由 Host 開全新獨立唯讀子任務寫入保留的 `.pending.*` 後執行印出的 `--finalize-candidate` 完成 `check-artifacts.sh audit` 驗證與發布（失敗保留 `.rejected`）），審查者強制讀檔舉證，接獲批評採對抗查證（預設批評可能是錯的、不表決）。
      - **第一層硬阻塞**（測試／驗證失敗、AC 未達、假測試／mock 承重支／刪改既有測試、越界修改、未實作 stub、安全／權限／資料損毀）一律 `審計結論：需修正`。
      - **第二層發現**僅同時滿足重大三條件列 `[阻塞]`，其餘歸 `[建議]`；領域盲點依 `proactive-review.md` 區分 `[阻塞]` 與 `[領域提醒]`（已標 `[非目標]`／`[略過]`／`豁免：` 者不得列 `[阻塞]`）。
      - 連續第 3 輪修正仍未過且**已無第一層硬阻塞**時，使用者可選進入單次確認輪 `--confirm-round`（`3C`，僅審第 3 輪修正 diff；若引入第一層硬阻塞仍必 `需修正`）。
@@ -96,7 +96,7 @@
      - **支援自動接班的宿主**：由 Sentinel 關閉舊 Orchestrator，啟動全新 Orchestrator 讀取 `request.md` + `milestones.md` + `handover.md` 續跑。
      - **單一 session 宿主**：停止當前迴圈，向使用者回報 `handover.md` 路徑，請使用者開啟新對話／執行 `/compact` 後帶入 `handover.md` 接手。
 4. **Final Success Audit & Closeout（最終審計與結案，不可免除）**：
-   - 全部里程碑完成（含 `skipped-audit`）後，**必須**執行 `invoke-auditor.sh --mode final`（可附 `--review-pack`）逐條核對 `request.md`（遇 `host-subtask` exit 5 時由 Host 開全新獨立唯讀子任務並補跑 `check-artifacts.sh audit`）。
+   - 全部里程碑完成（含 `skipped-audit`）後，**必須**執行 `invoke-auditor.sh --mode final`（可附 `--review-pack`）逐條核對 `request.md`（遇 `host-subtask` exit 5 時由 Host 開全新獨立唯讀子任務寫入保留的 `.pending.*` 後執行印出的 `--finalize-candidate` 完成 `check-artifacts.sh audit` 驗證與發布（失敗保留 `.rejected`））。
    - 僅在結尾為 `審計結論：通過` 時取消未觸發的防呆計時器或巡檢、清理暫存 worktree 並回報結案。
 
 ---

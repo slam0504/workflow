@@ -133,6 +133,7 @@ wf_locale_lookup_en() {
     planner.usage.opt_workdir) printf '%s' '  --workdir <dir>                     Target working directory (required)' ;;
     planner.usage.opt_request) printf '%s' '  --request <request.md>              Request specification file (required)' ;;
     planner.usage.opt_output) printf '%s' '  --output <milestones.md>            Output milestones file (required)' ;;
+    planner.usage.opt_finalize_candidate) printf '%s' '  --finalize-candidate <file>         Normalize/verify and publish host-subtask candidate to --output' ;;
     planner.usage.opt_context) printf '%s' '  --context <context-map.md>          Optional codebase context map file' ;;
     planner.usage.opt_research) printf '%s' '  --research <research-synthesis.md> Optional pre-planning research synthesis file' ;;
     planner.usage.opt_inline_budget) printf '%s' '  --inline-budget <bytes>             Max inline prompt budget in bytes (default: 16384, 0 disables)' ;;
@@ -155,6 +156,7 @@ wf_locale_lookup_en() {
     auditor.usage.opt_request) printf '%s' '  --request <request.md>              Request specification file (required)' ;;
     auditor.usage.opt_milestones) printf '%s' '  --milestones <milestones.md>        Milestones plan file (required)' ;;
     auditor.usage.opt_output) printf '%s' '  --output <audit.md>                 Output audit report file (required)' ;;
+    auditor.usage.opt_finalize_candidate) printf '%s' '  --finalize-candidate <file>         Verify and publish host-subtask candidate to --output' ;;
     auditor.usage.opt_milestone) printf '%s' '  --milestone <M1>                    Milestone ID (required for milestone mode)' ;;
     auditor.usage.opt_round) printf '%s' '  --round <1>                         Audit round (required for milestone mode)' ;;
     auditor.usage.opt_confirm_round) printf '%s' '  --confirm-round                     Enable 3C confirmation-round scope' ;;

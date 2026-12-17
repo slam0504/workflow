@@ -15,7 +15,7 @@ description: >-
 開始前，請依你目前所處的 AI Agent 宿主查閱 [references/runtime-adapters.md](./references/runtime-adapters.md)，確認：
 - 中立模型等級（`high` / `default` / `fast` / `lite`）對應的宿主參數
 - 子任務派發、工作區隔離、主動／被動巡檢與自我接班的實際執行方式
-- **沙盒自包含與隔離**：用 `install.sh --project-dir <dir> [--copy]`（卸載 `uninstall.sh --project-dir <dir>`）建 `.workflow/`；支援 `--isolation`（`--isolation`>`WORKFLOW_ISOLATION`>`roles.conf`），無 CLI 走 `host-subtask`（exit 5）維持獨立唯讀、禁止同對話自我審查
+- **沙盒自包含與隔離**：用 `install.sh --project-dir <dir> [--copy]`（卸載 `uninstall.sh --project-dir <dir>`）建 `.workflow/`；支援 `--isolation`（`--isolation`>`WORKFLOW_ISOLATION`>`roles.conf`），`auto` 缺外部 CLI 走 `host-subtask`（exit 5）維持獨立唯讀、禁止同對話自我審查
 - **跨專案與去識別化**：多專案將 `--workdir` 指共同上層；敏感／憑證僅去識別化記行號與鍵名，不得輸出原值明文
 
 ---
@@ -68,7 +68,7 @@ description: >-
      --context <run-dir>/context-map.md \
      --output <run-dir>/milestones.md
    ```
-   - 若 `invoke-planner.sh` 回傳 **exit 5**（`host-subtask` 隔離模式），由 Host 依印出的提示檔開**全新獨立唯讀子任務**（禁止沿用現有對話或續接參數）寫出 `<run-dir>/milestones.md`，再補跑 `bash ./scripts/check-artifacts.sh milestones <run-dir>/milestones.md`。
+   - 若 `invoke-planner.sh` 回傳 **exit 5**（`host-subtask`），由 Host 開**全新獨立唯讀子任務**（禁續接）寫入保留的 `.pending.*`，再跑印出的 `--finalize-candidate` 驗證發布。
    - 若回傳 **exit 6**（`Need-Clarification: yes` 需求缺漏退回），依缺漏項與建議問題補問使用者、更新 `request.md` 後重跑一次（上限 **1 輪**，跳過該次 `check-artifacts.sh milestones`）。
    - 其他非 0 失敗（未設定 `roles.conf`、缺 CLI 或護欄違反）時**停止並回報錯誤**，不得自行替代或繞過規劃。
    - 若需半號插隊（如 `M2.5`），必先補齊子任務條目並通過 `check-artifacts.sh milestones`。
@@ -121,7 +121,7 @@ description: >-
      --output <run-dir>/audit-m<N>-r<R>.md
    ```
    - 僅修正輪次（`R >= 2`）且已有前輪審計報告時，才帶入 `--prev-audit <run-dir>/audit-m<N>-r<R-1>.md`（首輪 `R = 1` 不得傳入不存在的 `r0`）。
-   - 若回傳 **exit 5**（`host-subtask` 隔離模式），由 Host 依印出的提示檔開**全新獨立唯讀子任務**寫入本輪印出的 `.pending.*`，執行印出的 `bash ./scripts/check-artifacts.sh audit ... && mv ...`。失敗時保留前份報告，不能當成本輪證據。
+   - 若回傳 **exit 5**（`host-subtask`），由 Host 開**全新獨立唯讀子任務**寫入 `.pending.*`，執行印出的 `--finalize-candidate` 驗證發布（失敗留 `.rejected`、不覆前報告）。
 6. **依雙層阻塞與審計結論決策**（細節見 [references/audit-checklist.md](./references/audit-checklist.md)）：
    - 第一層硬阻塞（測試／AC 失敗、假測試、越界修改、stub、安全／權限／資料損毀）必判 `需修正`；第二層發現僅同時滿足重大三條件列 `[阻塞]`。
    - **領域盲點攔截**（詳見 [references/proactive-review.md](./references/proactive-review.md)）：已標 `[非目標]`／`[略過]`／`豁免：` 者不得列 `[阻塞]`；未決策且符重大三條件之高風險盲點可列 `[阻塞]`（附證據），其餘標 `[領域提醒]` 上報使用者。
@@ -144,7 +144,7 @@ description: >-
    - **單一 session 宿主**：回報 `handover.md` 路徑，請使用者開新對話續跑。
 
 ### 4. Final Success Audit 與結案（Sentinel，不可免除）
-1. 全部里程碑完成（含 `skipped-audit`）後，**必須**執行最終審計（遇 exit 5 時同樣由 Host 開全新獨立唯讀子任務並依印出的 `check-artifacts.sh audit` 及 `mv` 指令驗證、發布）：
+1. 全部里程碑完成（含 `skipped-audit`）後，**必須**執行最終審計（遇 exit 5 同樣開全新獨立唯讀子任務寫入 `.pending.*` 並跑印出的 `--finalize-candidate` 驗證發布）：
    ```bash
    bash ./scripts/invoke-auditor.sh \
      --mode final \

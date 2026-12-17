@@ -46,7 +46,7 @@
 
 ## 2. Planner（獨立唯讀程序或 `host-subtask` 隔離）
 
-由 `scripts/invoke-planner.sh` 封裝呼叫（依 `roles.conf` 解析 `role.planner` 並經 `lib/wf-dispatch.sh` 強制唯讀與反續接護欄；若回傳 exit 5 `host-subtask` 則由 Host 開全新獨立唯讀子任務後補跑 `check-artifacts.sh milestones`），固定要求輸出以下章節：
+由 `scripts/invoke-planner.sh` 封裝呼叫（依 `roles.conf` 解析 `role.planner` 並經 `lib/wf-dispatch.sh` 強制唯讀與反續接護欄；若回傳 exit 5 `host-subtask` 則由 Host 開全新獨立唯讀子任務寫入 `.pending.*` 後執行 `--finalize-candidate` 收尾），固定要求輸出以下章節：
 - `## 規劃總覽`
 - `## 介面契約與共用規範`
 - `## 里程碑清單`（每項使用 `### M<N>: <名稱>`，高風險操作如金流／權限／批次刪資料獨立成里程碑；含 `- **子任務**`、建議等級、檔案邊界與自動化驗收指令；半號插隊如 `M2.5` 必先補齊子任務條目）
@@ -77,7 +77,7 @@ Run 目錄：<run-dir>
 
 職責：
 1. 依 milestones.md 依序或平行派發 Builder（預設等級 fast；多 slice 寫檔必做 worktree 隔離；里程碑數 <= 2 且無平行軌時由 Sentinel 兼任編排，不另開獨立 Orchestrator）。派工前先執行 scripts/slice-milestone.sh（啟用約束快取時加 --constraints <run-dir>/constraints.md）切出 <run-dir>/slice-m<N>.md，顯式附上路徑與總行數。
-2. 每完成一個里程碑，先確認已宣告允許修改檔案，執行 scripts/pre-audit.sh --verify-cmd "<cmd>"（若 Builder 已 commit 變更須傳入 --base-ref <milestone-base-sha>，否則預設僅比對 HEAD 未提交變動；啟用約束快取時加 --constraints <run-dir>/constraints.md）產出 <run-dir>/review-pack.md（結尾含 <<<審查包結束>>>；exit 2 直接退回 Builder 不送審）；若僅 1 個非 skip 里程碑則直接送 scripts/invoke-auditor.sh --mode final（附 --slice 與 --review-pack），否則執行 Milestone Audit（附 --slice、--review-pack，僅修正輪次 R >= 2 且已有前輪報告時帶入 --prev-audit；遇 exit 5 host-subtask 則由 Host 開全新獨立唯讀子任務寫入本輪暫存檔，依印出的 check-artifacts.sh audit 與 mv 指令驗證後發布）。
+2. 每完成一個里程碑，先確認已宣告允許修改檔案，執行 scripts/pre-audit.sh --verify-cmd "<cmd>"（若 Builder 已 commit 變更須傳入 --base-ref <milestone-base-sha>，否則預設僅比對 HEAD 未提交變動；啟用約束快取時加 --constraints <run-dir>/constraints.md）產出 <run-dir>/review-pack.md（結尾含 <<<審查包結束>>>；exit 2 直接退回 Builder 不送審）；若僅 1 個非 skip 里程碑則直接送 scripts/invoke-auditor.sh --mode final（附 --slice 與 --review-pack），否則執行 Milestone Audit（附 --slice、--review-pack，僅修正輪次 R >= 2 且已有前輪報告時帶入 --prev-audit；遇 exit 5 host-subtask 則由 Host 開全新獨立唯讀子任務寫入 .pending.* 後執行印出的 --finalize-candidate 驗證發布）。
    - 若屬白名單純文件／微改動（純文件、註解、無邏輯設定檔或已被機械檢查完全覆蓋之微改動；排除程式碼／腳本／測試與引用他處行號／函式／指令語意之規範檔；禁以改動行數少跳過程式碼審查），可用 scripts/scaffold-artifact.sh --type skip 產生 <run-dir>/audit-m<N>-skip.md 並通過 check-artifacts.sh skip 檢核，將 progress.md 標為 skipped-audit。Final Success Audit 不可免除。
 3. 審計結論為「需修正」時，先對照檔案與命令實測對抗查證（預設批評也可能是錯的，不表決），確認後開新 Builder 附上審計報告路徑修正；同一里程碑連續 2 輪未過時，自動升級 Builder 等級（fast -> default -> high）；第 3 輪仍未過且無第一層硬阻塞時，呈報使用者決定是否進入單次確認輪 --confirm-round（3C）。
 4. 每次狀態變化都更新 <run-dir>/progress.md（含 Updated-At 時間戳）。
@@ -112,7 +112,7 @@ Run 目錄：<run-dir>
 
 ## 5. Auditor（獨立唯讀程序或 `host-subtask` 隔離）
 
-由 `scripts/invoke-auditor.sh` 封裝呼叫（依 `roles.conf` 解析 `role.auditor` 並經 `lib/wf-dispatch.sh` 強制獨立唯讀與反續接護欄；即使與 Host 同為單一 Agent 亦禁止同對話自我審查；若回傳 exit 5 `host-subtask` 則由 Host 開全新獨立唯讀子任務後補跑 `check-artifacts.sh audit`），支援 `--slice`、`--review-pack`、`--prev-audit`、`--inline-budget`、`--isolation`，分為 `milestone`（支援 `--confirm-round` 單次確認輪 `3C`）、`final` 與 `plan`（純規劃預審，必帶 `--review-pack`）三種模式（單一非 skip 里程碑合併直接跑 `--mode final`；沙盒 `--isolation` 與專案級安裝見 [runtime-adapters.md](./runtime-adapters.md)），並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目、讀檔舉證（`<檔案路徑>:<行號>` 或實測輸出）、對抗查證與雙層阻塞判定。
+由 `scripts/invoke-auditor.sh` 封裝呼叫（依 `roles.conf` 解析 `role.auditor` 並經 `lib/wf-dispatch.sh` 強制獨立唯讀與反續接護欄；即使與 Host 同為單一 Agent 亦禁止同對話自我審查；若回傳 exit 5 `host-subtask` 則由 Host 開全新獨立唯讀子任務寫入 `.pending.*` 後執行 `--finalize-candidate` 收尾），支援 `--slice`、`--review-pack`、`--prev-audit`、`--inline-budget`、`--isolation`，分為 `milestone`（支援 `--confirm-round` 單次確認輪 `3C`）、`final` 與 `plan`（純規劃預審，必帶 `--review-pack`）三種模式（單一非 skip 里程碑合併直接跑 `--mode final`；沙盒 `--isolation` 與專案級安裝見 [runtime-adapters.md](./runtime-adapters.md)），並強制以 [audit-checklist.md](./audit-checklist.md) 檢查反偷懶項目、讀檔舉證（`<檔案路徑>:<行號>` 或實測輸出）、對抗查證與雙層阻塞判定。
 
 - **可選知識庫查核**：若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），審計前先呼叫 `tw_adapter.py auditor`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），依 [audit-checklist.md](./audit-checklist.md) 反查 diff 觸及之 `approved` 裁示與 `SOURCE_HASH_MISMATCH`。
 - **領域盲點檢查**：依 [proactive-review.md](./proactive-review.md) 與 [audit-checklist.md](./audit-checklist.md) 檢查領域盲點；已標 `[非目標]`／`[略過]`／`豁免：` 者不得列 `[阻塞]`。
