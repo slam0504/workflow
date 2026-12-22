@@ -85,6 +85,7 @@ suites=(
   "tests/test-ac-mcp-config.sh"
   "tests/test-ac-installer.sh"
   "tests/test-ac-dispatch.sh"
+  "tests/test-link-prompt.sh"
   "teamwork-workflow/tests/test-entries.sh"
   "teamwork-workflow/tests/test-swarm.sh"
   "teamwork-workflow/tests/selftest.sh"

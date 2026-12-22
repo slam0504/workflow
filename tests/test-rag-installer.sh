@@ -797,10 +797,10 @@ wf_assert_eq "T18n roles.conf ac_python normalized" "$c18_ac_python" "$(wf_cfg_g
 wf_assert_eq "T18o roles.conf ac_config_dir" "$c18_ac_cfgdir" "$(wf_cfg_get "$c18_cfg" ac_config_dir)"
 wf_assert_eq "T18p roles.conf ac_local_config" "$c18_ac_local" "$(wf_cfg_get "$c18_cfg" ac_local_config)"
 
-# 17e: Idempotent rerun without --ac-* flags preserves existing ac_* and reports unchanged
+# 17e: Idempotent rerun with --link preserves existing ac_* and reports unchanged
 rc=0
-out=$(WORKFLOW_LANG=en "$INSTALL_SH" --non-interactive --agents claude,codex --home "$c18_home" --config "$c18_cfg" 2>&1) || rc=$?
-wf_assert_rc "T18q idempotent rerun without --ac-* exit 0" 0 "$rc" "$out"
+out=$(WORKFLOW_LANG=en WORKFLOW_LINK_CANDIDATE_DIRS="" "$INSTALL_SH" --non-interactive --link --agents claude,codex --home "$c18_home" --config "$c18_cfg" 2>&1) || rc=$?
+wf_assert_rc "T18q idempotent rerun with --link exit 0" 0 "$rc" "$out"
 wf_assert_contains "T18r idempotent rerun reports config unchanged" "$out" "\\[OK\\] \\(unchanged\\) config"
 wf_assert_eq "T18s idempotent rerun preserves ac_root" "$c18_ac_root" "$(wf_cfg_get "$c18_cfg" ac_root)"
 wf_assert_eq "T18t idempotent rerun preserves ac_python" "$c18_ac_python" "$(wf_cfg_get "$c18_cfg" ac_python)"

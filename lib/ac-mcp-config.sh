@@ -99,6 +99,80 @@ _wf_ac_mcp_invoke() {
   "$py_bin" -B -I "$py_tool" "$@"
 }
 
+_wf_ac_mcp_python_from_roles_conf() {
+  local home_override="${1:-}"
+  local explicit_cfg="${2:-}"
+  local effective_home cand_cfg val
+
+  if [ -n "$explicit_cfg" ]; then
+    cand_cfg="$explicit_cfg"
+  elif [ -n "${WORKFLOW_CONFIG:-}" ]; then
+    cand_cfg="$WORKFLOW_CONFIG"
+  else
+    effective_home="${home_override:-${WORKFLOW_HOME:-${HOME:-}}}"
+    if [ -z "$effective_home" ]; then
+      return 0
+    fi
+    effective_home=$(_wf_norm_win_drive_path "$effective_home")
+    effective_home=$(_wf_strip_trailing_slash "$effective_home")
+    if [ "$effective_home" = "/" ]; then
+      cand_cfg="/.config/workflow/roles.conf"
+    else
+      cand_cfg="${effective_home}/.config/workflow/roles.conf"
+    fi
+  fi
+
+  if [ -f "$cand_cfg" ] && [ ! -L "$cand_cfg" ] && wf_cfg_validate "$cand_cfg" >/dev/null 2>&1; then
+    val=$(wf_cfg_get "$cand_cfg" ac_python 2>/dev/null || true)
+    if [ -n "$val" ]; then
+      printf '%s\n' "$val"
+    fi
+  fi
+  return 0
+}
+
+wf_ac_mcp_resolve_python() {
+  local explicit_py="${1:-}"
+  local home_override="${2:-}"
+  local ac_root="${3:-}"
+  local explicit_cfg="${4:-}"
+  local resolved="" cand
+
+  if [ -n "$explicit_py" ]; then
+    printf '%s\n' "$explicit_py"
+    return 0
+  fi
+
+  resolved=$(_wf_ac_mcp_python_from_roles_conf "$home_override" "$explicit_cfg" 2>/dev/null || true)
+  if [ -n "$resolved" ]; then
+    printf '%s\n' "$resolved"
+    return 0
+  fi
+
+  if [ "$(type -t wf_link_probe_mcp 2>/dev/null || true)" = "function" ]; then
+    resolved=$(wf_link_probe_mcp "$home_override" 2>/dev/null | sed -n 's/^ac_python=//p' | head -n 1 || true)
+    if [ -n "$resolved" ]; then
+      printf '%s\n' "$resolved"
+      return 0
+    fi
+  fi
+
+  if [ -n "$ac_root" ]; then
+    for cand in "${ac_root%/}/.venv/bin/python" "${ac_root%/}/.venv/bin/python3"; do
+      if [ -x "$cand" ] && [ ! -d "$cand" ]; then
+        case "$cand" in
+          /usr/bin/python|/usr/bin/python3|/bin/python|/bin/python3) ;;
+          *)
+            printf '%s\n' "$cand"
+            return 0
+            ;;
+        esac
+      fi
+    done
+  fi
+  return 0
+}
+
 wf_ac_mcp_check() {
   local agent_id="${1:-}"
   local home_override="${2:-}"
@@ -107,6 +181,10 @@ wf_ac_mcp_check() {
   local ac_config_dir="${5:-}"
   local ac_local_config="${6:-}"
   local fmt cfg_path
+
+  if [ -z "$ac_python" ] && [ -n "$ac_root" ]; then
+    ac_python=$(_wf_ac_mcp_python_from_roles_conf "$home_override" 2>/dev/null || true)
+  fi
 
   fmt=$(wf_agent_mcp_config_format "$agent_id") || return 1
   cfg_path=$(wf_ac_mcp_config_path "$agent_id" "$home_override") || return 1
@@ -126,6 +204,10 @@ wf_ac_mcp_status() {
   local ac_config_dir="${5:-}"
   local ac_local_config="${6:-}"
 
+  if [ -z "$ac_python" ] && [ -n "$ac_root" ]; then
+    ac_python=$(_wf_ac_mcp_python_from_roles_conf "$home_override" 2>/dev/null || true)
+  fi
+
   if [ -z "$ac_root" ] && [ -z "$ac_python" ]; then
     printf '%s\n' "unconfigured"
     return 0
@@ -144,6 +226,10 @@ wf_ac_mcp_apply() {
   local dry_run="${7:-0}"
   local backup="${8:-0}"
   local fmt cfg_path state apply_state bak_dest rc
+
+  if [ -z "$ac_python" ] && [ -n "$ac_root" ]; then
+    ac_python=$(_wf_ac_mcp_python_from_roles_conf "$home_override" 2>/dev/null || true)
+  fi
 
   fmt=$(wf_agent_mcp_config_format "$agent_id") || return 1
   cfg_path=$(wf_ac_mcp_config_path "$agent_id" "$home_override") || return 1
