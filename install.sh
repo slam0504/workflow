@@ -1118,66 +1118,6 @@ else
   ans_skills=$(_trim_ws "$ans_skills")
   raw_skills="${ans_skills:-$d_skills}"
   skills_csv=$(_normalize_skills_csv "$raw_skills") || exit $?
-
-  if [ "$has_opt_with_rag" -eq 0 ] && [ "$opt_no_link" -eq 0 ] && [ "$opt_link" -eq 0 ] && [ ! -t 0 ]; then
-    wf_msg install.prompt.enable_rag
-    ans_rag=""
-    _wf_read_line ans_rag || true
-    ans_rag=$(_trim_ws "$ans_rag")
-    case "$ans_rag" in
-      y|Y|yes|YES|Yes)
-        rag_enabled=1
-        effective_home="${opt_home:-${WORKFLOW_HOME:-${HOME:-}}}"
-        effective_home=$(_wf_strip_trailing_slash "$effective_home")
-        if [ -z "$effective_home" ]; then
-          d_rag_root="${PWD%/}/ai-harness"
-        elif [ "$effective_home" = "/" ]; then
-          d_rag_root="/ai-harness"
-        else
-          d_rag_root="${effective_home}/ai-harness"
-        fi
-        wf_msg install.prompt.rag_root "$d_rag_root"
-        ans_rag_root=""
-        _wf_read_line ans_rag_root || true
-        ans_rag_root=$(_trim_ws "$ans_rag_root")
-        rag_harness_root="${ans_rag_root:-$d_rag_root}"
-        case "$rag_harness_root" in
-          [A-Za-z]:/*|[A-Za-z]:\\*)
-            rag_harness_root=$(_wf_norm_win_drive_path "$rag_harness_root")
-            ;;
-        esac
-
-        cand_db="${rag_harness_root%/}/.scratch/generic-rag/index.sqlite"
-        if [ -f "$cand_db" ]; then
-          wf_msg install.prompt.rag_db_detected "$cand_db"
-          ans_rag_db=""
-          _wf_read_line ans_rag_db || true
-          ans_rag_db=$(_trim_ws "$ans_rag_db")
-          case "$ans_rag_db" in
-            "")
-              rag_db_path="$cand_db"
-              ;;
-            none|NONE|-)
-              rag_db_path=""
-              ;;
-            *)
-              rag_db_path="$ans_rag_db"
-              ;;
-          esac
-        else
-          wf_msgln install.prompt.rag_db_hint
-          wf_msg install.prompt.rag_db
-          ans_rag_db=""
-          _wf_read_line ans_rag_db || true
-          ans_rag_db=$(_trim_ws "$ans_rag_db")
-          rag_db_path="$ans_rag_db"
-        fi
-        ;;
-      *)
-        rag_enabled=0
-        ;;
-    esac
-  fi
 fi
 
 # Unified cross-tool linking (docs/link-contract.md)
@@ -1277,11 +1217,9 @@ elif [ "$opt_non_interactive" -eq 1 ] || [ "$is_tty" -eq 0 ]; then
     ac_local_config=$(_normalize_and_validate_ac_path "ac_local_config" "$ac_local_config") || exit $?
   else
     # Strict standalone default in non-interactive / non-TTY mode without link flags.
-    # Preserve rag_* only if explicitly enabled via legacy piped enable_rag prompt.
-    if [ "$rag_enabled" -eq 0 ]; then
-      rag_harness_root=""
-      rag_db_path=""
-    fi
+    rag_enabled=0
+    rag_harness_root=""
+    rag_db_path=""
     ac_root=""
     ac_python=""
     ac_config_dir=""

@@ -569,4 +569,19 @@ PY
 ) || rc=$?
 wf_assert_rc "T10w open pipe with partial byte (no newline/EOF) does not block and exits 0" 0 "$rc" "$out"
 
-wf_test_summary 106
+# =============================================================================
+# T11: Non-TTY piped y\n<rag_root>\n<rag_db>\n without link flags must NOT enable RAG or MCP
+# =============================================================================
+t11_home="${SANDBOX}/t11-notty-piped-rag-ignored"
+t11_cfg="${t11_home}/.config/workflow/roles.conf"
+mkdir -p "$t11_home"
+rc=0
+out=$(printf '\n\n\n\n\ny\n%s\n%s\n' "$t3_rag_root" "$t3_rag_db" \
+  | WORKFLOW_LANG=en WORKFLOW_LINK_CANDIDATE_DIRS="$t3_cand" \
+    "$INSTALL_SH" --agents claude --dry-run --home "$t11_home" --config "$t11_cfg" 2>&1) || rc=$?
+wf_assert_rc "T11a non-TTY piped y+<rag_root>+<rag_db> without link flags exits 0" 0 "$rc" "$out"
+wf_assert_not_contains "T11b non-TTY piped input never emits rag_harness_root" "$out" "rag_harness_root"
+wf_assert_not_contains "T11c non-TTY piped input never emits rag_db_path" "$out" "rag_db_path"
+wf_assert_not_contains "T11d non-TTY piped input never emits mcp" "$out" "mcp"
+
+wf_test_summary 110

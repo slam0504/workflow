@@ -60,6 +60,8 @@ REAL_HOME_BEFORE=$(_snapshot_real_home_mcp "$REAL_HOME_ORIG")
 
 # shellcheck source=helpers.sh
 source "${SCRIPT_DIR}/helpers.sh"
+# shellcheck source=helpers/pty-run.sh
+source "${SCRIPT_DIR}/helpers/pty-run.sh"
 
 wf_test_init_home
 
@@ -279,8 +281,10 @@ c5_db="${c5_dir}/db.sqlite"
 mkdir -p "$c5_home"
 _make_fake_harness "$c5_harness"
 
+t5_answers=$'claude,codex\n\n\n\n\n\n是\n'"${c5_harness}"$'\n'"${c5_db}"$'\n\n'
 rc=0
-out=$(printf 'claude,codex\n\n\n\n\n\ny\n%s\n%s\n' "$c5_harness" "$c5_db" | "$INSTALL_SH" --home "$c5_home" --config "$c5_cfg" 2>&1) || rc=$?
+out=$(WORKFLOW_LINK_CANDIDATE_DIRS="" pty_run --timeout 15 --home "$c5_home" --answers "$t5_answers" -- \
+  "$INSTALL_SH" --home "$c5_home" --config "$c5_cfg" 2>&1) || rc=$?
 wf_assert_rc "T5a interactive y + root + db exit 0" 0 "$rc" "$out"
 wf_assert_eq "T5b interactive y wrote rag_harness_root" "$c5_harness" "$(wf_cfg_get "$c5_cfg" rag_harness_root)"
 wf_assert_eq "T5c interactive y wrote rag_db_path" "$c5_db" "$(wf_cfg_get "$c5_cfg" rag_db_path)"
@@ -447,21 +451,27 @@ _make_fake_harness "$c13_harness"
 mkdir -p "${c13_harness}/.scratch/generic-rag" "${c13_dir}/enter-home" "${c13_dir}/none-home" "${c13_dir}/dash-home"
 printf 'fake-sqlite\n' > "$c13_db"
 
+t13a_answers=$'claude\n\n\n\n\n\n是\n'"${c13_harness}"$'\n\n\n'
 rc=0
-out=$(printf 'claude\n\n\n\n\n\ny\n%s\n\n' "$c13_harness" | WORKFLOW_LANG=en "$INSTALL_SH" --home "${c13_dir}/enter-home" --config "${c13_dir}/enter.conf" 2>&1) || rc=$?
+out=$(WORKFLOW_LANG=en WORKFLOW_LINK_CANDIDATE_DIRS="" pty_run --timeout 15 --home "${c13_dir}/enter-home" --answers "$t13a_answers" -- \
+  "$INSTALL_SH" --home "${c13_dir}/enter-home" --config "${c13_dir}/enter.conf" 2>&1) || rc=$?
 wf_assert_rc "T13a detected DB + Enter exit 0" 0 "$rc" "$out"
-wf_assert_contains "T13b detected DB prompt shown" "$out" "Detected RAG SQLite database"
+wf_assert_contains "T13b detected DB prompt shown" "$out" "rag_db_path \\[.*index\\.sqlite\\]"
 wf_assert_eq "T13c detected DB + Enter writes rag_db_path" "$c13_db" "$(wf_cfg_get "${c13_dir}/enter.conf" rag_db_path)"
 wf_assert_eq "T13d detected DB + Enter creates .claude.json" "1" "$([ -f "${c13_dir}/enter-home/.claude.json" ] && echo 1 || echo 0)"
 
+t13e_answers=$'claude\n\n\n\n\n\n是\n'"${c13_harness}"$'\nnone\n\n'
 rc=0
-out=$(printf 'claude\n\n\n\n\n\ny\n%s\nnone\n' "$c13_harness" | WORKFLOW_LANG=en "$INSTALL_SH" --home "${c13_dir}/none-home" --config "${c13_dir}/none.conf" 2>&1) || rc=$?
+out=$(WORKFLOW_LANG=en WORKFLOW_LINK_CANDIDATE_DIRS="" pty_run --timeout 15 --home "${c13_dir}/none-home" --answers "$t13e_answers" -- \
+  "$INSTALL_SH" --home "${c13_dir}/none-home" --config "${c13_dir}/none.conf" 2>&1) || rc=$?
 wf_assert_rc "T13e detected DB + none exit 0" 0 "$rc" "$out"
 wf_assert_eq "T13f detected DB + none leaves rag_db_path unset" "unset" "$(wf_cfg_get "${c13_dir}/none.conf" rag_db_path 2>/dev/null || echo unset)"
 wf_assert_eq "T13g detected DB + none creates no .claude.json" "absent" "$([ -e "${c13_dir}/none-home/.claude.json" ] && echo present || echo absent)"
 
+t13h_answers=$'claude\n\n\n\n\n\n是\n'"${c13_harness}"$'\n-\n\n'
 rc=0
-out=$(printf 'claude\n\n\n\n\n\ny\n%s\n-\n' "$c13_harness" | WORKFLOW_LANG=en "$INSTALL_SH" --home "${c13_dir}/dash-home" --config "${c13_dir}/dash.conf" 2>&1) || rc=$?
+out=$(WORKFLOW_LANG=en WORKFLOW_LINK_CANDIDATE_DIRS="" pty_run --timeout 15 --home "${c13_dir}/dash-home" --answers "$t13h_answers" -- \
+  "$INSTALL_SH" --home "${c13_dir}/dash-home" --config "${c13_dir}/dash.conf" 2>&1) || rc=$?
 wf_assert_rc "T13h detected DB + dash exit 0" 0 "$rc" "$out"
 wf_assert_eq "T13i detected DB + dash leaves rag_db_path unset" "unset" "$(wf_cfg_get "${c13_dir}/dash.conf" rag_db_path 2>/dev/null || echo unset)"
 wf_assert_eq "T13j detected DB + dash creates no .claude.json" "absent" "$([ -e "${c13_dir}/dash-home/.claude.json" ] && echo present || echo absent)"
@@ -469,10 +479,12 @@ wf_assert_eq "T13j detected DB + dash creates no .claude.json" "absent" "$([ -e 
 c13_nodbh="${c13_dir}/no-db-harness"
 _make_fake_harness "$c13_nodbh"
 mkdir -p "${c13_dir}/nodb-home"
+t13k_answers=$'claude\n\n\n\n\n\n是\n'"${c13_nodbh}"$'\n\n\n'
 rc=0
-out=$(printf 'claude\n\n\n\n\n\ny\n%s\n\n' "$c13_nodbh" | WORKFLOW_LANG=en "$INSTALL_SH" --home "${c13_dir}/nodb-home" --config "${c13_dir}/nodb.conf" 2>&1) || rc=$?
+out=$(WORKFLOW_LANG=en WORKFLOW_LINK_CANDIDATE_DIRS="" pty_run --timeout 15 --home "${c13_dir}/nodb-home" --answers "$t13k_answers" -- \
+  "$INSTALL_SH" --home "${c13_dir}/nodb-home" --config "${c13_dir}/nodb.conf" 2>&1) || rc=$?
 wf_assert_rc "T13k no DB + Enter exit 0" 0 "$rc" "$out"
-wf_assert_contains "T13l no DB shows plain-language rag_db_hint" "$out" "auto-register read-only MCP"
+wf_assert_contains "T13l no DB shows rag_db_path unset prompt" "$out" "rag_db_path \\[未設定\\]"
 wf_assert_eq "T13m no DB + Enter leaves rag_db_path unset" "unset" "$(wf_cfg_get "${c13_dir}/nodb.conf" rag_db_path 2>/dev/null || echo unset)"
 wf_assert_eq "T13n no DB + Enter creates no .claude.json" "absent" "$([ -e "${c13_dir}/nodb-home/.claude.json" ] && echo present || echo absent)"
 wf_assert_contains "T13o no DB + Enter enters CLI mode" "$out" "CLI mode"
@@ -486,8 +498,10 @@ _make_fake_harness "$c13_sp_harness"
 mkdir -p "${c13_sp_harness}/.scratch/generic-rag" "$c13_sp_home"
 printf 'fake-sqlite\n' > "$c13_sp_db"
 
+t13p_answers=$'claude\n\n\n\n\n\n是\n'"${c13_sp_harness}"$'\n\n\n'
 rc=0
-out=$(printf 'claude\n\n\n\n\n\ny\n%s\n\n' "$c13_sp_harness" | WORKFLOW_LANG=en "$INSTALL_SH" --home "$c13_sp_home" --config "$c13_sp_cfg" 2>&1) || rc=$?
+out=$(WORKFLOW_LANG=en WORKFLOW_LINK_CANDIDATE_DIRS="" pty_run --timeout 15 --home "$c13_sp_home" --answers "$t13p_answers" -- \
+  "$INSTALL_SH" --home "$c13_sp_home" --config "$c13_sp_cfg" 2>&1) || rc=$?
 wf_assert_rc "T13p space in root DB detect + Enter exit 0" 0 "$rc" "$out"
 wf_assert_eq "T13q space in root writes rag_harness_root" "$c13_sp_harness" "$(wf_cfg_get "$c13_sp_cfg" rag_harness_root)"
 wf_assert_eq "T13r space in root writes rag_db_path" "$c13_sp_db" "$(wf_cfg_get "$c13_sp_cfg" rag_db_path)"
@@ -500,13 +514,12 @@ wf_assert_rc "T13s space in root .claude.json valid" 0 "$rc" "$py_ok"
 
 c13_sp_home2="${c13_dir}/space-rerun-home"
 c13_sp_cfg2="${c13_dir}/space-rerun.conf"
-c13_sp_out="${c13_dir}/space-rerun.out"
-c13_sp_err="${c13_dir}/space-rerun.err"
 mkdir -p "$c13_sp_home2"
 printf 'old-space-cfg\n' > "$c13_sp_cfg2"
+t13t_answers=$'claude\n\n\n\n\n\n是\n'"${c13_sp_harness}"$'\n\n\nN\n'
 rc=0
-printf 'claude\n\n\n\n\n\ny\n%s\n\nN\n' "$c13_sp_harness" | WORKFLOW_LANG=en "$INSTALL_SH" --home "$c13_sp_home2" --config "$c13_sp_cfg2" > "$c13_sp_out" 2> "$c13_sp_err" || rc=$?
-c13_sp_err_txt=$(cat "$c13_sp_err")
+c13_sp_err_txt=$(WORKFLOW_LANG=en WORKFLOW_LINK_CANDIDATE_DIRS="" pty_run --timeout 15 --home "$c13_sp_home2" --answers "$t13t_answers" -- \
+  "$INSTALL_SH" --home "$c13_sp_home2" --config "$c13_sp_cfg2" 2>&1) || rc=$?
 wf_assert_rc "T13t space in root conflict N exit 1" 1 "$rc" "$c13_sp_err_txt"
 wf_assert_contains "T13u space in root stderr has quoted --backup rerun cmd" "$c13_sp_err_txt" "my harness.*--backup"
 rc=0
@@ -524,7 +537,7 @@ mkdir -p "$c14_home"
 printf 'old-roles-conf\n' > "$c14_cfg"
 
 rc=0
-out=$(printf 'claude\n\n\n\n\n\nN\ny\n' | WORKFLOW_LANG=en "$INSTALL_SH" --home "$c14_home" --config "$c14_cfg" 2>&1) || rc=$?
+out=$(printf 'claude\n\n\n\n\n\ny\n' | WORKFLOW_LANG=en "$INSTALL_SH" --home "$c14_home" --config "$c14_cfg" 2>&1) || rc=$?
 wf_assert_rc "T14a roles.conf conflict interactive y exit 0" 0 "$rc" "$out"
 wf_assert_contains "T14b conflict backup prompt shown" "$out" "Automatically back up old files"
 bak_cfg=$(find "$c14_dir" -maxdepth 1 -name 'cfg-yes.conf.bak.*' | head -n 1)
@@ -539,7 +552,7 @@ mkdir -p "${c14_sym_home}/.claude/skills"
 printf 'old-skill-file\n' > "${c14_sym_home}/.claude/skills/teamwork-workflow"
 
 rc=0
-out=$(printf 'claude\n\n\n\n\n\nN\ny\n' | WORKFLOW_LANG=en "$INSTALL_SH" --home "$c14_sym_home" --config "$c14_sym_cfg" 2>&1) || rc=$?
+out=$(printf 'claude\n\n\n\n\n\ny\n' | WORKFLOW_LANG=en "$INSTALL_SH" --home "$c14_sym_home" --config "$c14_sym_cfg" 2>&1) || rc=$?
 wf_assert_rc "T14f symlink conflict interactive y exit 0" 0 "$rc" "$out"
 bak_sym=$(find "${c14_sym_home}/.claude/skills" -maxdepth 1 -name 'teamwork-workflow.bak.*' | head -n 1)
 wf_assert_ne "T14g symlink conflict .bak.* created" "" "$bak_sym"
@@ -559,9 +572,9 @@ for abort_tag in N maybe eof; do
 
   rc=0
   if [ "$abort_tag" = "eof" ]; then
-    printf 'claude\n\n\n\n\n\nN\n' | WORKFLOW_LANG=en "$INSTALL_SH" --home "$sub_home" --config "$sub_cfg" > "$sub_out" 2> "$sub_err" || rc=$?
+    printf 'claude\n\n\n\n\n\n' | WORKFLOW_LANG=en "$INSTALL_SH" --home "$sub_home" --config "$sub_cfg" > "$sub_out" 2> "$sub_err" || rc=$?
   else
-    printf 'claude\n\n\n\n\n\nN\n%s\n' "$abort_tag" | WORKFLOW_LANG=en "$INSTALL_SH" --home "$sub_home" --config "$sub_cfg" > "$sub_out" 2> "$sub_err" || rc=$?
+    printf 'claude\n\n\n\n\n\n%s\n' "$abort_tag" | WORKFLOW_LANG=en "$INSTALL_SH" --home "$sub_home" --config "$sub_cfg" > "$sub_out" 2> "$sub_err" || rc=$?
   fi
   sub_err_txt=$(cat "$sub_err")
   wf_assert_rc "T14k conflict abort (${abort_tag}) exit 1" 1 "$rc" "$sub_err_txt"
@@ -682,11 +695,13 @@ _make_fake_harness "$c16_harness"
 mkdir -p "${c16_harness}/.scratch/generic-rag" "$c16_home"
 printf 'fake-sqlite\n' > "$c16_db"
 
+t16a_answers=$'claude\n\n\n\n\n\n是\n'"${c16_harness}"$'\n\n\n'
 rc=0
-out=$(printf 'claude\n\n\n\n\n\ny\n%s\n\n' "$c16_harness" | WORKFLOW_LANG=zh-TW "$INSTALL_SH" --home "$c16_home" --config "$c16_cfg" 2>&1) || rc=$?
+out=$(WORKFLOW_LANG=zh-TW WORKFLOW_LINK_CANDIDATE_DIRS="" pty_run --timeout 15 --home "$c16_home" --answers "$t16a_answers" -- \
+  "$INSTALL_SH" --home "$c16_home" --config "$c16_cfg" 2>&1) || rc=$?
 wf_assert_rc "T16a zh-TW interactive DB detect + MCP exit 0" 0 "$rc" "$out"
-wf_assert_contains "T16b zh-TW shows enable_rag prompt" "$out" "是否啟用 ai-harness RAG 整合"
-wf_assert_contains "T16c zh-TW shows rag_db_detected prompt" "$out" "偵測到 RAG SQLite 資料庫"
+wf_assert_contains "T16b zh-TW shows unified link prompt" "$out" "是否串接其他工具（是／否）"
+wf_assert_contains "T16c zh-TW shows detected rag_db_path prompt" "$out" "rag_db_path \\[.*index\\.sqlite\\]"
 wf_assert_contains "T16d zh-TW shows next steps header and status" "$out" "下一步："
 wf_assert_contains "T16e zh-TW shows MCP done and restart" "$out" "已為以下 Agent 註冊唯讀 ai-harness-rag MCP Server：claude"
 wf_assert_contains "T16f zh-TW shows restart reminder" "$out" "請重新啟動上述 Agent 以載入 MCP Server"
@@ -696,10 +711,12 @@ c16_nodbh="${c16_dir}/no-db-harness"
 _make_fake_harness "$c16_nodbh"
 mkdir -p "${c16_dir}/zh-conflict-home"
 printf 'old-zh-cfg\n' > "${c16_dir}/zh-conflict.conf"
+t16h_answers=$'claude\n\n\n\n\n\n是\n'"${c16_nodbh}"$'\n\n\nN\n'
 rc=0
-out2=$(printf 'claude\n\n\n\n\n\ny\n%s\n\nN\n' "$c16_nodbh" | WORKFLOW_LANG=zh-TW "$INSTALL_SH" --home "${c16_dir}/zh-conflict-home" --config "${c16_dir}/zh-conflict.conf" 2>&1) || rc=$?
+out2=$(WORKFLOW_LANG=zh-TW WORKFLOW_LINK_CANDIDATE_DIRS="" pty_run --timeout 15 --home "${c16_dir}/zh-conflict-home" --answers "$t16h_answers" -- \
+  "$INSTALL_SH" --home "${c16_dir}/zh-conflict-home" --config "${c16_dir}/zh-conflict.conf" 2>&1) || rc=$?
 wf_assert_rc "T16h zh-TW no-DB + conflict N exit 1" 1 "$rc" "$out2"
-wf_assert_contains "T16i zh-TW shows rag_db_hint" "$out2" "自動註冊唯讀 MCP"
+wf_assert_contains "T16i zh-TW shows rag_db_path unset prompt" "$out2" "rag_db_path \\[未設定\\]"
 wf_assert_contains "T16j zh-TW shows conflict_backup prompt" "$out2" "是否自動備份舊檔並繼續安裝"
 wf_assert_contains "T16k zh-TW shows rerun_hint" "$out2" "請重跑：.*--backup"
 wf_assert_not_contains "T16l zh-TW conflict output has no fallback install.* key" "$out2" "install\\.(prompt|rag|conflict|next|usage)\\."
@@ -711,7 +728,7 @@ c17_dir="${WF_TEST_TMP}/c17_regress"
 mkdir -p "${c17_dir}/home_eof" "${c17_dir}/home_sp"
 printf 'keep-me-on-partial-eof\n' > "${c17_dir}/partial_eof.conf"
 rc=0
-out=$(printf 'claude\n\n\n\n\n\nn\ny' | WORKFLOW_LANG=en "$INSTALL_SH" --home "${c17_dir}/home_eof" --config "${c17_dir}/partial_eof.conf" 2>&1) || rc=$?
+out=$(printf 'claude\n\n\n\n\n\ny' | WORKFLOW_LANG=en "$INSTALL_SH" --home "${c17_dir}/home_eof" --config "${c17_dir}/partial_eof.conf" 2>&1) || rc=$?
 wf_assert_rc "T17a partial 'y' without newline before EOF exits 1" 1 "$rc" "$out"
 wf_assert_eq "T17b partial 'y' EOF preserves existing config" "keep-me-on-partial-eof" "$(cat "${c17_dir}/partial_eof.conf")"
 wf_assert_contains "T17c partial 'y' EOF prints --backup rerun hint" "$out" "Re-run with --backup.*--backup"
