@@ -70,6 +70,8 @@ usage() {
   wf_msgln install.usage.opt_ac_python
   wf_msgln install.usage.opt_ac_config_dir
   wf_msgln install.usage.opt_ac_local_config
+  printf '  --link                     Enable cross-tool linking (auto-detect RAG / agent-context)\n'
+  printf '  --no-link                  Disable cross-tool linking (standalone mode)\n'
   wf_msgln install.usage.opt_help
 }
 
@@ -598,6 +600,8 @@ opt_non_interactive=0
 opt_dry_run=0
 opt_backup=0
 opt_status=0
+opt_link=0
+opt_no_link=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -716,6 +720,14 @@ while [ "$#" -gt 0 ]; do
       opt_status=1
       shift
       ;;
+    --link)
+      opt_link=1
+      shift
+      ;;
+    --no-link)
+      opt_no_link=1
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -789,6 +801,37 @@ if [ "$opt_status" -eq 1 ]; then
   exit $?
 fi
 
+has_explicit_rag_flag=0
+if [ "$has_opt_with_rag" -eq 1 ]; then
+  case "$opt_with_rag" in
+    none|NONE|no|NO|0) ;;
+    *) has_explicit_rag_flag=1 ;;
+  esac
+fi
+if [ "$has_opt_rag_db" -eq 1 ] || [ "$has_opt_rag_repo_url" -eq 1 ]; then
+  has_explicit_rag_flag=1
+fi
+
+has_explicit_ac_flag=0
+if [ "$has_opt_ac_root" -eq 1 ] || [ "$has_opt_ac_python" -eq 1 ] \
+  || [ "$has_opt_ac_config_dir" -eq 1 ] || [ "$has_opt_ac_local_config" -eq 1 ]; then
+  has_explicit_ac_flag=1
+fi
+
+has_any_explicit_link_flag=0
+if [ "$has_explicit_rag_flag" -eq 1 ] || [ "$has_explicit_ac_flag" -eq 1 ]; then
+  has_any_explicit_link_flag=1
+fi
+
+if [ "$opt_link" -eq 1 ] && [ "$opt_no_link" -eq 1 ]; then
+  printf 'Error: --link and --no-link are mutually exclusive\n' >&2
+  exit 2
+fi
+if [ "$opt_no_link" -eq 1 ] && [ "$has_any_explicit_link_flag" -eq 1 ]; then
+  printf 'Error: --no-link cannot be used together with link flags (--with-rag, --rag-db, --ac-*)\n' >&2
+  exit 2
+fi
+
 if [ "$has_opt_with_rag" -eq 0 ]; then
   if [ "$has_opt_rag_db" -eq 1 ] || [ "$has_opt_rag_repo_url" -eq 1 ]; then
     printf 'Error: --rag-db and --rag-repo-url require --with-rag (RAG enabled)\n' >&2
@@ -830,7 +873,7 @@ ac_root=""
 ac_python=""
 ac_config_dir=""
 ac_local_config=""
-if [ -n "$cfg_path" ] && [ -f "$cfg_path" ] && [ ! -L "$cfg_path" ] && wf_cfg_validate "$cfg_path" >/dev/null 2>&1; then
+if [ "$opt_no_link" -eq 0 ] && [ -n "$cfg_path" ] && [ -f "$cfg_path" ] && [ ! -L "$cfg_path" ] && wf_cfg_validate "$cfg_path" >/dev/null 2>&1; then
   ac_root=$(wf_cfg_get "$cfg_path" ac_root 2>/dev/null || true)
   ac_python=$(wf_cfg_get "$cfg_path" ac_python 2>/dev/null || true)
   ac_config_dir=$(wf_cfg_get "$cfg_path" ac_config_dir 2>/dev/null || true)
@@ -861,6 +904,50 @@ ac_root=$(_normalize_and_validate_ac_path "ac_root" "$ac_root") || exit $?
 ac_python=$(_normalize_and_validate_ac_path "ac_python" "$ac_python") || exit $?
 ac_config_dir=$(_normalize_and_validate_ac_path "ac_config_dir" "$ac_config_dir") || exit $?
 ac_local_config=$(_normalize_and_validate_ac_path "ac_local_config" "$ac_local_config") || exit $?
+
+# Non-TTY open idle pipe guard: avoid blocking on read when stdin is not a TTY
+# and has no immediately buffered data/EOF (preserves piped-script tests).
+_WF_STDIN_TIMED_OUT=0
+_wf_read_line() {
+  local _var="$1"
+  local _val=""
+  if [ -t 0 ]; then
+    if IFS= read -r _val; then
+      printf -v "$_var" '%s' "$_val"
+      return 0
+    fi
+    printf -v "$_var" '%s' ""
+    return 1
+  fi
+  if [ "${_WF_STDIN_TIMED_OUT:-0}" -eq 1 ]; then
+    printf -v "$_var" '%s' ""
+    return 1
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    if ! python3 -c 'import select, sys; r, _, _ = select.select([0], [], [], 0.05); sys.exit(0 if r else 1)' 2>/dev/null; then
+      _WF_STDIN_TIMED_OUT=1
+      printf -v "$_var" '%s' ""
+      return 1
+    fi
+  fi
+  local _rc=0
+  IFS= read -r -t 1 _val || _rc=$?
+  if [ "$_rc" -ne 0 ]; then
+    _WF_STDIN_TIMED_OUT=1
+    printf -v "$_var" '%s' ""
+    return 1
+  fi
+  printf -v "$_var" '%s' "$_val"
+  return 0
+}
+
+if [ "$opt_non_interactive" -eq 0 ] && [ ! -t 0 ]; then
+  if command -v python3 >/dev/null 2>&1; then
+    if ! python3 -c 'import select, sys; r, _, _ = select.select([0], [], [], 0.05); sys.exit(0 if r else 1)' 2>/dev/null; then
+      opt_non_interactive=1
+    fi
+  fi
+fi
 
 if [ "$opt_non_interactive" -eq 1 ]; then
   if [ -z "$opt_agents" ]; then
@@ -897,7 +984,7 @@ else
     agents_csv=$(_normalize_and_validate_agents_csv "$opt_agents") || exit $?
   else
     wf_msg install.prompt.select_agents
-    if ! IFS= read -r raw_agents; then
+    if ! _wf_read_line raw_agents; then
       printf '\nError: failed to read agent selection from stdin\n' >&2
       exit 2
     fi
@@ -995,25 +1082,25 @@ else
   d_auditor="${opt_auditor:-$def_auditor}"
 
   wf_msg install.prompt.role_host "$d_host"
-  IFS= read -r ans_host || true
+  _wf_read_line ans_host || true
   ans_host=$(_trim_ws "$ans_host")
   host="${ans_host:-$d_host}"
   _validate_role_in_agents "host" "$host" "$agents_csv" || exit $?
 
   wf_msg install.prompt.role_planner "$d_planner"
-  IFS= read -r ans_planner || true
+  _wf_read_line ans_planner || true
   ans_planner=$(_trim_ws "$ans_planner")
   planner="${ans_planner:-$d_planner}"
   _validate_role_in_agents "planner" "$planner" "$agents_csv" || exit $?
 
   wf_msg install.prompt.role_auditor "$d_auditor"
-  IFS= read -r ans_auditor || true
+  _wf_read_line ans_auditor || true
   ans_auditor=$(_trim_ws "$ans_auditor")
   auditor="${ans_auditor:-$d_auditor}"
   _validate_role_in_agents "auditor" "$auditor" "$agents_csv" || exit $?
 
   wf_msg install.prompt.role_reviewer "${opt_reviewer:-$auditor}"
-  IFS= read -r ans_reviewer || true
+  _wf_read_line ans_reviewer || true
   ans_reviewer=$(_trim_ws "$ans_reviewer")
   if [ -n "$ans_reviewer" ]; then
     reviewer="$ans_reviewer"
@@ -1027,69 +1114,221 @@ else
   d_skills="${opt_skills:-$WF_ALL_SKILLS}"
   wf_msgln install.prompt.available_skills "$WF_ALL_SKILLS"
   wf_msg install.prompt.select_skills "$d_skills"
-  IFS= read -r ans_skills || true
+  _wf_read_line ans_skills || true
   ans_skills=$(_trim_ws "$ans_skills")
   raw_skills="${ans_skills:-$d_skills}"
   skills_csv=$(_normalize_skills_csv "$raw_skills") || exit $?
+fi
 
-  if [ "$has_opt_with_rag" -eq 0 ]; then
-    wf_msg install.prompt.enable_rag
-    ans_rag=""
-    IFS= read -r ans_rag || true
-    ans_rag=$(_trim_ws "$ans_rag")
-    case "$ans_rag" in
-      y|Y|yes|YES|Yes)
+# Unified cross-tool linking (docs/link-contract.md)
+_link_prompt_val() {
+  local label="$1"
+  local default_val="${2:-}"
+  local raw=""
+  if [ -n "$default_val" ]; then
+    printf '  %s [%s] (Enter 沿用, - 清除): ' "$label" "$default_val" >&2
+  else
+    printf '  %s [未設定] (Enter 略過): ' "$label" >&2
+  fi
+  _wf_read_line raw || true
+  raw=$(_trim_ws "$raw")
+  case "$raw" in
+    "")
+      printf '%s\n' "$default_val"
+      ;;
+    -|none|NONE)
+      printf '\n'
+      ;;
+    *)
+      printf '%s\n' "$raw"
+      ;;
+  esac
+}
+
+link_effective_home="${opt_home:-${WORKFLOW_HOME:-${HOME:-}}}"
+link_effective_home=$(_wf_strip_trailing_slash "$link_effective_home")
+is_tty=0
+if [ -t 0 ]; then
+  is_tty=1
+fi
+
+if [ "$opt_no_link" -eq 1 ]; then
+  rag_enabled=0
+  rag_harness_root=""
+  rag_db_path=""
+  ac_root=""
+  ac_python=""
+  ac_config_dir=""
+  ac_local_config=""
+elif [ "$opt_non_interactive" -eq 1 ] || [ "$is_tty" -eq 0 ]; then
+  if [ "$opt_link" -eq 1 ] || [ "$has_any_explicit_link_flag" -eq 1 ]; then
+    det_out=$(wf_link_detect_defaults "$link_effective_home" "$REPO_ROOT" "$cfg_path" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config")
+    d_rag_root=$(printf '%s\n' "$det_out" | sed -n 's/^rag_harness_root=//p' | head -n 1)
+    d_rag_db=$(printf '%s\n' "$det_out" | sed -n 's/^rag_db_path=//p' | head -n 1)
+    d_ac_root=$(printf '%s\n' "$det_out" | sed -n 's/^ac_root=//p' | head -n 1)
+    d_ac_python=$(printf '%s\n' "$det_out" | sed -n 's/^ac_python=//p' | head -n 1)
+    d_ac_config_dir=$(printf '%s\n' "$det_out" | sed -n 's/^ac_config_dir=//p' | head -n 1)
+    d_ac_local_config=$(printf '%s\n' "$det_out" | sed -n 's/^ac_local_config=//p' | head -n 1)
+
+    if [ "$opt_link" -eq 1 ] || [ "$has_explicit_rag_flag" -eq 1 ]; then
+      if [ -z "$rag_harness_root" ] && [ -n "$d_rag_root" ]; then
+        rag_harness_root="$d_rag_root"
+      fi
+      if [ -n "$rag_harness_root" ]; then
         rag_enabled=1
-        effective_home="${opt_home:-${WORKFLOW_HOME:-${HOME:-}}}"
-        effective_home=$(_wf_strip_trailing_slash "$effective_home")
-        if [ -z "$effective_home" ]; then
-          d_rag_root="${PWD%/}/ai-harness"
-        elif [ "$effective_home" = "/" ]; then
-          d_rag_root="/ai-harness"
-        else
-          d_rag_root="${effective_home}/ai-harness"
+        if [ -z "$rag_db_path" ] && [ -n "$d_rag_db" ]; then
+          rag_db_path="$d_rag_db"
         fi
-        wf_msg install.prompt.rag_root "$d_rag_root"
-        ans_rag_root=""
-        IFS= read -r ans_rag_root || true
-        ans_rag_root=$(_trim_ws "$ans_rag_root")
-        rag_harness_root="${ans_rag_root:-$d_rag_root}"
-        case "$rag_harness_root" in
-          [A-Za-z]:/*|[A-Za-z]:\\*)
-            rag_harness_root=$(_wf_norm_win_drive_path "$rag_harness_root")
-            ;;
-        esac
+      fi
+    fi
+    if [ "$opt_link" -eq 1 ] || [ "$has_explicit_ac_flag" -eq 1 ]; then
+      if [ -z "$ac_root" ] && [ -n "$d_ac_root" ]; then
+        ac_root="$d_ac_root"
+      fi
+      if [ -n "$ac_root" ]; then
+        if [ -z "$ac_python" ] && [ -n "$d_ac_python" ]; then
+          ac_python="$d_ac_python"
+        fi
+        if [ -z "$ac_config_dir" ] && [ -n "$d_ac_config_dir" ]; then
+          ac_config_dir="$d_ac_config_dir"
+        fi
+        if [ -z "$ac_local_config" ] && [ -n "$d_ac_local_config" ]; then
+          ac_local_config="$d_ac_local_config"
+        fi
+      fi
+    fi
 
-        cand_db="${rag_harness_root%/}/.scratch/generic-rag/index.sqlite"
-        if [ -f "$cand_db" ]; then
-          wf_msg install.prompt.rag_db_detected "$cand_db"
-          ans_rag_db=""
-          IFS= read -r ans_rag_db || true
-          ans_rag_db=$(_trim_ws "$ans_rag_db")
-          case "$ans_rag_db" in
-            "")
-              rag_db_path="$cand_db"
-              ;;
-            none|NONE|-)
-              rag_db_path=""
-              ;;
-            *)
-              rag_db_path="$ans_rag_db"
-              ;;
-          esac
-        else
-          wf_msgln install.prompt.rag_db_hint
-          wf_msg install.prompt.rag_db
-          ans_rag_db=""
-          IFS= read -r ans_rag_db || true
-          ans_rag_db=$(_trim_ws "$ans_rag_db")
-          rag_db_path="$ans_rag_db"
-        fi
+    if [ "$opt_link" -eq 1 ] && [ -z "$rag_harness_root" ] && [ -z "$ac_root" ]; then
+      printf 'Error: --link could not detect rag_harness_root or ac_root; pass explicit flags (--with-rag / --ac-root)\n' >&2
+      exit 2
+    fi
+    if [ -n "$ac_root" ] && [ -z "$ac_python" ]; then
+      if [ "$opt_link" -eq 1 ]; then
+        printf 'Error: --link detected ac_root (%s) but could not resolve ac_python; pass --ac-python\n' "$ac_root" >&2
+      else
+        printf 'Error: ac_root (%s) specified but could not resolve ac_python; pass --ac-python\n' "$ac_root" >&2
+      fi
+      exit 2
+    fi
+
+    ac_root=$(_normalize_and_validate_ac_path "ac_root" "$ac_root") || exit $?
+    ac_python=$(_normalize_and_validate_ac_path "ac_python" "$ac_python") || exit $?
+    ac_config_dir=$(_normalize_and_validate_ac_path "ac_config_dir" "$ac_config_dir") || exit $?
+    ac_local_config=$(_normalize_and_validate_ac_path "ac_local_config" "$ac_local_config") || exit $?
+  else
+    # Strict standalone default in non-interactive / non-TTY mode without link flags.
+    rag_enabled=0
+    rag_harness_root=""
+    rag_db_path=""
+    ac_root=""
+    ac_python=""
+    ac_config_dir=""
+    ac_local_config=""
+  fi
+else
+  # Real TTY interactive mode
+  want_link=0
+  if [ "$opt_link" -eq 1 ] || [ "$has_any_explicit_link_flag" -eq 1 ]; then
+    want_link=1
+  else
+    printf '是否串接其他工具（是／否）[否]: '
+    ans_link=""
+    _wf_read_line ans_link || true
+    ans_link=$(_trim_ws "$ans_link")
+    case "$ans_link" in
+      是|y|Y|yes|YES|Yes)
+        want_link=1
         ;;
       *)
-        rag_enabled=0
+        want_link=0
         ;;
     esac
+  fi
+
+  if [ "$want_link" -eq 1 ]; then
+    det_out=$(wf_link_detect_defaults "$link_effective_home" "$REPO_ROOT" "$cfg_path" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config")
+    d_rag_root=$(printf '%s\n' "$det_out" | sed -n 's/^rag_harness_root=//p' | head -n 1)
+    d_rag_db=$(printf '%s\n' "$det_out" | sed -n 's/^rag_db_path=//p' | head -n 1)
+    d_ac_root=$(printf '%s\n' "$det_out" | sed -n 's/^ac_root=//p' | head -n 1)
+    d_ac_python=$(printf '%s\n' "$det_out" | sed -n 's/^ac_python=//p' | head -n 1)
+    d_ac_config_dir=$(printf '%s\n' "$det_out" | sed -n 's/^ac_config_dir=//p' | head -n 1)
+    d_ac_local_config=$(printf '%s\n' "$det_out" | sed -n 's/^ac_local_config=//p' | head -n 1)
+
+    if [ "$has_opt_with_rag" -eq 0 ]; then
+      rag_harness_root=$(_link_prompt_val "rag_harness_root" "$d_rag_root")
+      case "$rag_harness_root" in
+        [A-Za-z]:/*|[A-Za-z]:\\*)
+          rag_harness_root=$(_wf_norm_win_drive_path "$rag_harness_root")
+          ;;
+      esac
+    fi
+    if [ -n "$rag_harness_root" ]; then
+      rag_enabled=1
+      if [ "$has_opt_rag_db" -eq 0 ]; then
+        if [ -z "$d_rag_db" ] && [ -f "${rag_harness_root%/}/.scratch/generic-rag/index.sqlite" ]; then
+          d_rag_db="${rag_harness_root%/}/.scratch/generic-rag/index.sqlite"
+        fi
+        rag_db_path=$(_link_prompt_val "rag_db_path" "$d_rag_db")
+      fi
+    else
+      rag_enabled=0
+      rag_db_path=""
+    fi
+
+    if [ "$has_opt_ac_root" -eq 0 ]; then
+      ac_root=$(_link_prompt_val "ac_root" "$d_ac_root")
+    fi
+    if [ -n "$ac_root" ]; then
+      if [ "$has_opt_ac_python" -eq 0 ]; then
+        if [ -z "$d_ac_python" ]; then
+          for _cand_py in "${ac_root%/}/.venv/bin/python" "${ac_root%/}/.venv/bin/python3"; do
+            if [ -x "$_cand_py" ] && [ ! -d "$_cand_py" ] && ! _wf_is_system_python "$_cand_py"; then
+              d_ac_python="$_cand_py"
+              break
+            fi
+          done
+        fi
+        ac_python=$(_link_prompt_val "ac_python" "$d_ac_python")
+      fi
+      if [ "$has_opt_ac_config_dir" -eq 0 ]; then
+        if [ -z "$d_ac_config_dir" ] && [ -d "${ac_root%/}/config" ]; then
+          d_ac_config_dir="${ac_root%/}/config"
+        fi
+        ac_config_dir=$(_link_prompt_val "ac_config_dir" "$d_ac_config_dir")
+      fi
+      if [ "$has_opt_ac_local_config" -eq 0 ]; then
+        ac_local_config=$(_link_prompt_val "ac_local_config" "$d_ac_local_config")
+      fi
+    else
+      ac_python=""
+      ac_config_dir=""
+      ac_local_config=""
+    fi
+
+    if [ -n "$ac_python" ] || [ -n "$ac_config_dir" ] || [ -n "$ac_local_config" ]; then
+      if [ -z "$ac_root" ]; then
+        wf_msgln install.ac.missing_root >&2
+        exit 2
+      fi
+    fi
+
+    if [ -n "$ac_root" ] && [ -z "$ac_python" ]; then
+      printf 'Error: ac_root is set (%s) but ac_python could not be resolved; provide --ac-python or enter a valid venv Python path.\n' "$ac_root" >&2
+      exit 2
+    fi
+
+    ac_root=$(_normalize_and_validate_ac_path "ac_root" "$ac_root") || exit $?
+    ac_python=$(_normalize_and_validate_ac_path "ac_python" "$ac_python") || exit $?
+    ac_config_dir=$(_normalize_and_validate_ac_path "ac_config_dir" "$ac_config_dir") || exit $?
+    ac_local_config=$(_normalize_and_validate_ac_path "ac_local_config" "$ac_local_config") || exit $?
+  else
+    rag_enabled=0
+    rag_harness_root=""
+    rag_db_path=""
+    ac_root=""
+    ac_python=""
+    ac_config_dir=""
+    ac_local_config=""
   fi
 fi
 
@@ -1945,7 +2184,7 @@ fi
 if [ "$has_conflict" -eq 1 ] && [ "$opt_non_interactive" -eq 0 ] && [ "$opt_dry_run" -eq 0 ] && [ "$opt_backup" -eq 0 ]; then
   wf_msg install.prompt.conflict_backup
   ans_conflict_bak=""
-  if ! IFS= read -r ans_conflict_bak; then
+  if ! _wf_read_line ans_conflict_bak; then
     ans_conflict_bak=""
   fi
   ans_conflict_bak=$(_trim_ws "$ans_conflict_bak")

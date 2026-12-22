@@ -1021,13 +1021,13 @@ wf_ac_doctor_status() {
   local ac_python="${2:-}"
   local ac_config_dir="${3:-}"
   local ac_local_config="${4:-}"
-  local timeout_sec="${WORKFLOW_AC_DOCTOR_TIMEOUT:-5}"
+  local timeout_sec="${WORKFLOW_AC_DOCTOR_TIMEOUT:-20}"
   local root_norm eff_cfg_dir py_bin
   local py_root_norm py_ac_python py_eff_cfg_dir py_ac_local_config
 
   case "$timeout_sec" in
-    ""|*[!0-9]*) timeout_sec=5 ;;
-    0) timeout_sec=5 ;;
+    ""|*[!0-9]*) timeout_sec=20 ;;
+    0) timeout_sec=20 ;;
   esac
 
   if [ -z "$ac_root" ] || [ -z "$ac_python" ]; then
@@ -1137,11 +1137,24 @@ def _needs_reconcile(data, db_st):
         return True
     return False
 
+def _has_ingest_errors(data):
+    fs = data.get("full_sync")
+    if isinstance(fs, dict) and fs.get("last_result") == "completed_with_errors":
+        return True
+    ie = data.get("ingest_errors")
+    if isinstance(ie, dict):
+        cnt = ie.get("count")
+        if isinstance(cnt, int) and cnt > 0:
+            return True
+    return False
+
 if isinstance(data, dict) and isinstance(data.get("state"), str) and data["state"].strip():
     st = data["state"].strip().replace("|", "_").replace("\n", " ").replace("\r", " ")
     db_st = str(data.get("db_state") or "").strip().replace("|", "_").replace("\n", " ").replace("\r", " ")
     if st == "clean" and _needs_reconcile(data, db_st):
         print("stale|needs_reconcile")
+    elif st == "clean" and _has_ingest_errors(data):
+        print("degraded|completed_with_errors")
     else:
         print(f"{st}|{db_st}")
 else:

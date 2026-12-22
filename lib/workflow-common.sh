@@ -928,3 +928,330 @@ wf_tier_model() {
   wf_load_agent "$agent_id" || return 1
   "agent_${agent_id}_tier_model" "$tier"
 }
+
+_wf_is_system_python() {
+  local p="${1:-}"
+  p=$(_wf_strip_trailing_slash "$p")
+  case "$p" in
+    /usr/bin/python|/usr/bin/python3|/bin/python|/bin/python3)
+      return 0
+      ;;
+  esac
+  return 1
+}
+
+_wf_link_candidate_roots() {
+  local effective_home="${1:-}"
+  local repo_root="${2:-}"
+  local parent_dir rest item
+
+  if [ "${WORKFLOW_LINK_CANDIDATE_DIRS+x}" = "x" ]; then
+    rest="${WORKFLOW_LINK_CANDIDATE_DIRS}:"
+    while [ -n "$rest" ]; do
+      item="${rest%%:*}"
+      rest="${rest#*:}"
+      [ -n "$item" ] || continue
+      printf '%s\n' "${item%/}"
+    done
+    return 0
+  fi
+
+  if [ -n "$repo_root" ]; then
+    parent_dir=$(dirname "${repo_root%/}")
+    if [ -n "$parent_dir" ] && [ "$parent_dir" != "/" ]; then
+      printf '%s\n' "$parent_dir"
+      printf '%s/project\n' "$parent_dir"
+    fi
+  fi
+
+  if [ -n "$effective_home" ] && [ "$effective_home" != "/" ]; then
+    printf '%s\n' "${effective_home%/}"
+    printf '%s/project\n' "${effective_home%/}"
+  fi
+
+  printf '%s\n' "/Users/eason/playground"
+  printf '%s\n' "/Users/eason/playground/project"
+  return 0
+}
+
+wf_link_probe_mcp() {
+  local home_override="${1:-}"
+  local effective_home py_bin repo_root ac_py_mod
+
+  effective_home="${home_override:-${WORKFLOW_HOME:-${HOME:-}}}"
+  if [ -z "$effective_home" ]; then
+    return 0
+  fi
+  effective_home=$(_wf_norm_win_drive_path "$effective_home")
+  effective_home=$(_wf_strip_trailing_slash "$effective_home")
+
+  py_bin=$(wf_python_bin 2>/dev/null) || return 0
+  repo_root=$(wf_repo_root 2>/dev/null || true)
+  ac_py_mod=""
+  if [ -n "$repo_root" ] && [ -f "${repo_root%/}/lib/ac_mcp_config.py" ]; then
+    ac_py_mod="${repo_root%/}/lib/ac_mcp_config.py"
+  fi
+
+  "$py_bin" -B -I -c '
+import importlib.util
+import json
+import os
+import sys
+
+home = sys.argv[1]
+ac_mod_path = sys.argv[2] if len(sys.argv) > 2 else ""
+
+sys_pythons = {"/usr/bin/python", "/usr/bin/python3", "/bin/python", "/bin/python3"}
+
+def strip_slash(p):
+    if not isinstance(p, str):
+        return ""
+    while len(p) > 1 and p.endswith("/"):
+        p = p[:-1]
+    return p
+
+def is_safe(v):
+    if not isinstance(v, str) or not v:
+        return False
+    return not any(c in v for c in ("\n", "\r", "\x00", "$", "`"))
+
+def load_toml(path):
+    try:
+        import tomllib
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+    except Exception:
+        pass
+    if ac_mod_path and os.path.isfile(ac_mod_path):
+        try:
+            spec = importlib.util.spec_from_file_location("_wf_ac_mod", ac_mod_path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            with open(path, "r", encoding="utf-8") as f:
+                parser = mod._TomlParser(f.read())
+                parser.parse()
+                return parser.root
+        except Exception:
+            return None
+    return None
+
+def load_servers(fmt, path):
+    if not os.path.isfile(path):
+        return {}
+    if fmt == "json":
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            return {}
+        if isinstance(data, dict) and isinstance(data.get("mcpServers"), dict):
+            return data["mcpServers"]
+        return {}
+    data = load_toml(path)
+    if isinstance(data, dict) and isinstance(data.get("mcp_servers"), dict):
+        return data["mcp_servers"]
+    return {}
+
+found = {
+    "rag_harness_root": "",
+    "rag_db_path": "",
+    "ac_root": "",
+    "ac_python": "",
+    "ac_config_dir": "",
+    "ac_local_config": "",
+}
+
+def set_if_empty(k, v):
+    v = strip_slash(v)
+    if not found[k] and is_safe(v):
+        found[k] = v
+
+candidates = [
+    ("json", os.path.join(home, ".claude.json")),
+    ("toml", os.path.join(home, ".codex", "config.toml")),
+    ("json", os.path.join(home, ".gemini", "config", "mcp_config.json")),
+    ("json", os.path.join(home, ".gemini", "antigravity", "mcp_config.json")),
+]
+
+for fmt, path in candidates:
+    servers = load_servers(fmt, path)
+    ac = servers.get("agent-context")
+    if isinstance(ac, dict):
+        cmd = ac.get("command")
+        if isinstance(cmd, str) and cmd.startswith("/") and strip_slash(cmd) not in sys_pythons:
+            set_if_empty("ac_python", cmd)
+        args = ac.get("args")
+        if isinstance(args, list):
+            for idx, tok in enumerate(args):
+                if not isinstance(tok, str):
+                    continue
+                if tok == "--config-dir" and idx + 1 < len(args) and isinstance(args[idx + 1], str):
+                    set_if_empty("ac_config_dir", args[idx + 1])
+                elif tok.startswith("--config-dir="):
+                    set_if_empty("ac_config_dir", tok.split("=", 1)[1])
+                elif tok == "--local-config" and idx + 1 < len(args) and isinstance(args[idx + 1], str):
+                    set_if_empty("ac_local_config", args[idx + 1])
+                elif tok.startswith("--local-config="):
+                    set_if_empty("ac_local_config", tok.split("=", 1)[1])
+        env = ac.get("env")
+        if isinstance(env, dict) and isinstance(env.get("PYTHONPATH"), str):
+            pypath = strip_slash(env["PYTHONPATH"].split(":", 1)[0])
+            if pypath.endswith("/src") and len(pypath) > 4:
+                set_if_empty("ac_root", pypath[:-4])
+        if not found["ac_root"] and found["ac_config_dir"].endswith("/config") and len(found["ac_config_dir"]) > 7:
+            set_if_empty("ac_root", found["ac_config_dir"][:-7])
+        if not found["ac_root"] and found["ac_python"]:
+            for suf in ("/.venv/bin/python", "/.venv/bin/python3"):
+                if found["ac_python"].endswith(suf) and len(found["ac_python"]) > len(suf):
+                    set_if_empty("ac_root", found["ac_python"][:-len(suf)])
+                    break
+
+    rag = servers.get("ai-harness-rag")
+    if isinstance(rag, dict):
+        args = rag.get("args")
+        if isinstance(args, list):
+            for idx, tok in enumerate(args):
+                if not isinstance(tok, str):
+                    continue
+                if tok == "--db" and idx + 1 < len(args) and isinstance(args[idx + 1], str):
+                    set_if_empty("rag_db_path", args[idx + 1])
+                elif tok.startswith("--db="):
+                    set_if_empty("rag_db_path", tok.split("=", 1)[1])
+                elif tok.endswith("/setup/rag-lib/rag_mcp.py") and len(tok) > len("/setup/rag-lib/rag_mcp.py"):
+                    set_if_empty("rag_harness_root", tok[:-len("/setup/rag-lib/rag_mcp.py")])
+
+for key in ("rag_harness_root", "rag_db_path", "ac_root", "ac_python", "ac_config_dir", "ac_local_config"):
+    if found[key]:
+        sys.stdout.write(f"{key}={found[key]}\n")
+' "$effective_home" "$ac_py_mod" 2>/dev/null || true
+  return 0
+}
+
+wf_link_detect_defaults() {
+  local effective_home="${1:-}"
+  local repo_root="${2:-}"
+  local cfg_path="${3:-}"
+  local d_rag_root="${4:-}"
+  local d_rag_db="${5:-}"
+  local d_ac_root="${6:-}"
+  local d_ac_python="${7:-}"
+  local d_ac_config_dir="${8:-}"
+  local d_ac_local_config="${9:-}"
+  local val mcp_out line k v root cand
+
+  effective_home="${effective_home:-${WORKFLOW_HOME:-${HOME:-}}}"
+  if [ -n "$effective_home" ]; then
+    effective_home=$(_wf_norm_win_drive_path "$effective_home")
+    effective_home=$(_wf_strip_trailing_slash "$effective_home")
+  fi
+
+  # Priority 2: existing roles.conf
+  if [ -n "$cfg_path" ] && [ -f "$cfg_path" ] && [ ! -L "$cfg_path" ] && wf_cfg_validate "$cfg_path" >/dev/null 2>&1; then
+    if [ -z "$d_rag_root" ]; then
+      val=$(wf_cfg_get "$cfg_path" rag_harness_root 2>/dev/null || true)
+      [ -n "$val" ] && d_rag_root="$val"
+    fi
+    if [ -z "$d_rag_db" ]; then
+      val=$(wf_cfg_get "$cfg_path" rag_db_path 2>/dev/null || true)
+      [ -n "$val" ] && d_rag_db="$val"
+    fi
+    if [ -z "$d_ac_root" ]; then
+      val=$(wf_cfg_get "$cfg_path" ac_root 2>/dev/null || true)
+      [ -n "$val" ] && d_ac_root="$val"
+    fi
+    if [ -z "$d_ac_python" ]; then
+      val=$(wf_cfg_get "$cfg_path" ac_python 2>/dev/null || true)
+      [ -n "$val" ] && d_ac_python="$val"
+    fi
+    if [ -z "$d_ac_config_dir" ]; then
+      val=$(wf_cfg_get "$cfg_path" ac_config_dir 2>/dev/null || true)
+      [ -n "$val" ] && d_ac_config_dir="$val"
+    fi
+    if [ -z "$d_ac_local_config" ]; then
+      val=$(wf_cfg_get "$cfg_path" ac_local_config 2>/dev/null || true)
+      [ -n "$val" ] && d_ac_local_config="$val"
+    fi
+  fi
+
+  # Priority 3: existing MCP configs
+  if [ -n "$effective_home" ]; then
+    mcp_out=$(wf_link_probe_mcp "$effective_home" 2>/dev/null || true)
+    if [ -n "$mcp_out" ]; then
+      while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        k="${line%%=*}"
+        v="${line#*=}"
+        [ -n "$v" ] || continue
+        case "$k" in
+          rag_harness_root) [ -z "$d_rag_root" ] && d_rag_root="$v" ;;
+          rag_db_path) [ -z "$d_rag_db" ] && d_rag_db="$v" ;;
+          ac_root) [ -z "$d_ac_root" ] && d_ac_root="$v" ;;
+          ac_python) [ -z "$d_ac_python" ] && d_ac_python="$v" ;;
+          ac_config_dir) [ -z "$d_ac_config_dir" ] && d_ac_config_dir="$v" ;;
+          ac_local_config) [ -z "$d_ac_local_config" ] && d_ac_local_config="$v" ;;
+        esac
+      done < <(printf '%s\n' "$mcp_out")
+    fi
+  fi
+
+  # Priority 4: candidate path probing
+  if [ -z "$d_rag_root" ] || [ -z "$d_ac_root" ]; then
+    while IFS= read -r root; do
+      [ -n "$root" ] || continue
+      if [ -z "$d_rag_root" ]; then
+        for cand in "${root%/}/rag-harness" "${root%/}/ai-harness"; do
+          if wf_rag_harness_ok "$cand"; then
+            d_rag_root="$cand"
+            break
+          fi
+        done
+      fi
+      if [ -z "$d_ac_root" ]; then
+        cand="${root%/}/agent-context-mcp-server"
+        if [ -d "${cand}/src/agent_context" ] || [ -f "${cand}/pyproject.toml" ]; then
+          d_ac_root="$cand"
+        fi
+      fi
+      if [ -n "$d_rag_root" ] && [ -n "$d_ac_root" ]; then
+        break
+      fi
+    done < <(_wf_link_candidate_roots "$effective_home" "$repo_root")
+  fi
+
+  if [ -z "$d_rag_db" ]; then
+    if [ -n "$effective_home" ] && [ -f "${effective_home}/.local/share/rag-harness/rag.sqlite" ]; then
+      d_rag_db="${effective_home}/.local/share/rag-harness/rag.sqlite"
+    elif [ -n "$d_rag_root" ] && [ -f "${d_rag_root%/}/.scratch/generic-rag/index.sqlite" ]; then
+      d_rag_db="${d_rag_root%/}/.scratch/generic-rag/index.sqlite"
+    fi
+  fi
+
+  if [ -n "$d_ac_root" ] && [ -z "$d_ac_python" ]; then
+    for cand in "${d_ac_root%/}/.venv/bin/python" "${d_ac_root%/}/.venv/bin/python3"; do
+      if [ -x "$cand" ] && [ ! -d "$cand" ] && ! _wf_is_system_python "$cand"; then
+        d_ac_python="$cand"
+        break
+      fi
+    done
+  fi
+
+  if [ -n "$d_ac_root" ] && [ -z "$d_ac_config_dir" ]; then
+    if [ -d "${d_ac_root%/}/config" ]; then
+      d_ac_config_dir="${d_ac_root%/}/config"
+    fi
+  fi
+
+  if [ -z "$d_ac_local_config" ] && [ -n "$effective_home" ]; then
+    if [ -f "${effective_home}/.config/agent-context/sources.local.yaml" ]; then
+      d_ac_local_config="${effective_home}/.config/agent-context/sources.local.yaml"
+    fi
+  fi
+
+  printf 'rag_harness_root=%s\n' "$d_rag_root"
+  printf 'rag_db_path=%s\n' "$d_rag_db"
+  printf 'ac_root=%s\n' "$d_ac_root"
+  printf 'ac_python=%s\n' "$d_ac_python"
+  printf 'ac_config_dir=%s\n' "$d_ac_config_dir"
+  printf 'ac_local_config=%s\n' "$d_ac_local_config"
+  return 0
+}

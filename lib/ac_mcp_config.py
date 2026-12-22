@@ -147,6 +147,96 @@ def _strip_trailing_slash(val: str) -> str:
     return val
 
 
+def _norm_python_path(val: str) -> str:
+    """Lexical path normalization for ac_python only.
+
+    NEVER calls os.path.realpath so distinct venv symlinks pointing to the
+    same underlying Python binary remain distinct and trigger conflict.
+    """
+    if not isinstance(val, str) or not val:
+        return val
+    norm = os.path.normpath(val)
+    while norm.startswith("//"):
+        norm = norm[1:]
+    return _strip_trailing_slash(norm)
+
+
+def _norm_general_path(val: str) -> str:
+    """Path normalization for non-interpreter paths (realpath + lexical norm)."""
+    if not isinstance(val, str) or not val:
+        return val
+    if WIN_ABS_PATH_RE.fullmatch(val):
+        return _strip_trailing_slash(os.path.normpath(val))
+    try:
+        resolved = os.path.realpath(val)
+    except OSError:
+        resolved = os.path.normpath(val)
+    return _strip_trailing_slash(resolved)
+
+
+def _norm_pythonpath(val: str) -> str:
+    if not isinstance(val, str) or not val:
+        return val
+    if ":" in val and not WIN_ABS_PATH_RE.fullmatch(val):
+        return ":".join(_norm_general_path(part) for part in val.split(":"))
+    return _norm_general_path(val)
+
+
+def _entries_equivalent(existing, expected: dict) -> bool:
+    """Strict MCP entry equivalence per docs/link-contract.md Section 6.1.
+
+    - Exact key sets on entry and env (no extra/missing keys)
+    - Exact command after lexical normpath only (no realpath on ac_python)
+    - Exact args list length and order; only --config-dir/--local-config path
+      values are normalized with realpath
+    - Exact env; only PYTHONPATH is normalized with realpath
+    """
+    if not isinstance(existing, dict) or not isinstance(expected, dict):
+        return False
+    if set(existing.keys()) != set(expected.keys()):
+        return False
+
+    ex_cmd = existing.get("command")
+    exp_cmd = expected.get("command")
+    if not isinstance(ex_cmd, str) or not isinstance(exp_cmd, str):
+        return False
+    if _norm_python_path(ex_cmd) != _norm_python_path(exp_cmd):
+        return False
+
+    ex_args = existing.get("args")
+    exp_args = expected.get("args")
+    if not isinstance(ex_args, list) or not isinstance(exp_args, list):
+        return False
+    if len(ex_args) != len(exp_args):
+        return False
+    for idx, (ea, xa) in enumerate(zip(ex_args, exp_args)):
+        if not isinstance(ea, str) or not isinstance(xa, str):
+            return False
+        if idx > 0 and ex_args[idx - 1] in ("--config-dir", "--local-config") and exp_args[idx - 1] == ex_args[idx - 1]:
+            if _norm_general_path(ea) != _norm_general_path(xa):
+                return False
+        else:
+            if ea != xa:
+                return False
+
+    ex_env = existing.get("env")
+    exp_env = expected.get("env")
+    if not isinstance(ex_env, dict) or not isinstance(exp_env, dict):
+        return False
+    if set(ex_env.keys()) != set(exp_env.keys()):
+        return False
+    for key, xv in exp_env.items():
+        ev = ex_env.get(key)
+        if key == "PYTHONPATH" and isinstance(ev, str) and isinstance(xv, str):
+            if _norm_pythonpath(ev) != _norm_pythonpath(xv):
+                return False
+        else:
+            if ev != xv:
+                return False
+
+    return True
+
+
 def _validate_path_arg(label: str, val: str, allow_trailing_slash: bool = True) -> int:
     if not val or val.strip() == "":
         sys.stderr.write(f"Error: {label} must be non-empty\n")
@@ -353,7 +443,7 @@ def handle_json(
 
     mcp_servers = data.get("mcpServers")
     if isinstance(mcp_servers, dict) and server_name in mcp_servers:
-        if mcp_servers[server_name] == expected_entry:
+        if _entries_equivalent(mcp_servers[server_name], expected_entry):
             return "unchanged"
         if check:
             return "conflict"
@@ -1192,7 +1282,7 @@ def handle_toml(
     )
     has_target_section = any(sec.path[:2] == target_path for sec in parser.sections)
 
-    if has_entry and current_val == expected_entry and not unexpected_subtables:
+    if has_entry and _entries_equivalent(current_val, expected_entry) and not unexpected_subtables:
         return "unchanged"
 
     if has_entry or has_target_section or unexpected_subtables:
