@@ -332,6 +332,13 @@ wf_assert_contains "T1.12a planner prompt enforces 半號插隊必補子任務" 
 wf_assert_contains "T1.12b planner prompt mentions M2.5" "$planner_prompt" 'M2\.5'
 wf_assert_contains "T1.13 planner prompt includes 自動化驗收指令 and 對應驗收標準" "$planner_prompt" '自動化驗收指令'
 wf_assert_contains "T1.14 planner prompt includes 對應驗收標準" "$planner_prompt" '對應驗收標準'
+wf_assert_contains "T1.14a planner prompt includes Use Case" "$planner_prompt" 'Use Case'
+wf_assert_contains "T1.14b planner prompt includes DDD Domain" "$planner_prompt" 'DDD Domain'
+wf_assert_contains "T1.14c planner prompt includes Clean Architecture" "$planner_prompt" 'Clean Architecture'
+wf_assert_contains "T1.14d planner prompt scopes rule to 程式專案規劃時" "$planner_prompt" '程式專案規劃時'
+wf_assert_contains "T1.14e planner prompt includes BDD 行為規格與商業邏輯" "$planner_prompt" 'BDD 行為規格與商業邏輯'
+wf_assert_contains "T1.14f planner prompt includes 高內聚低耦合" "$planner_prompt" '高內聚低耦合'
+wf_assert_contains "T1.14g planner prompt includes 單向依賴" "$planner_prompt" '單向依賴'
 wf_assert_contains "T1.15 planner prompt includes context file" "$planner_prompt" "$CTX_FILE"
 
 rm -f "$CODEX_LOG" "$CODEX_PROMPT_LOG" "${OUT_DIR}/t1-audit-m1.md" "${OUT_DIR}/t1-audit-m1.md.prompt.md"
@@ -1058,4 +1065,4 @@ out=$(PATH="$MOCK_PATH" MOCK_CODEX_MODE="valid-audit-domain-reminder" \
 wf_assert_rc "T9.24 auditor report with [領域提醒] exits 0 and passes check-artifacts" 0 "$rc" "$out"
 wf_assert_contains "T9.25 auditor report with [領域提醒] prints verified message" "$out" "Audit report verified: ${OUT_DIR}/t9-audit-reminder\\.md \\(審計結論：通過\\)"
 
-wf_test_summary 243
+wf_test_summary 250

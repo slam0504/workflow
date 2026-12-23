@@ -1,14 +1,14 @@
 # Teamwork 角色 Prompt 模板與呼叫規範（宿主中立）
 
-派發各角色時，依下列模板組裝自包含 prompt（所有佔位符 `<...>` 必須替換為實際值）。中立模型等級（`high` / `default` / `fast` / `lite`）依 [runtime-adapters.md](./runtime-adapters.md) 對應至目前宿主；知識庫與本機記憶（`constraints.md` 單點快取與 `--constraints` 過濾）完整規則見 [memory-rag.md](./memory-rag.md)，交接檔骨架可用 `scripts/scaffold-artifact.sh` 生成。
+派發各角色時，依下列模板組裝自包含 prompt（`<...>` 須替換為實際值）。中立模型等級（`high` / `default` / `fast` / `lite`）依 [runtime-adapters.md](./runtime-adapters.md) 對應至目前宿主；知識庫與本機記憶（`constraints.md` 單點快取與 `--constraints` 過濾）完整規則見 [memory-rag.md](./memory-rag.md)，交接檔骨架可用 `scripts/scaffold-artifact.sh` 生成。
 
 ---
 
 ## 0. 跨角色讀檔、回報與審查共通紀律（宿主中立）
 
 1. **檔案傳遞與分段讀檔（路徑＋總行數＋結尾哨兵）**：
-   - 傳遞長文件或大檔（如 `milestones.md`、`review-pack.md`、測試 log）時，一律提供**絕對檔案路徑 + 總行數（如 `wc -l` 輸出）+ 結尾哨兵標記**（如 `<<<審查包結束>>>`）。
-   - 讀取方使用宿主的檔案讀取能力時，若檔案超過單次讀取窗口，必須依起訖行號區間**分段讀完全部區段**直到看見結尾哨兵；未見結尾哨兵前禁止下結論。
+   - 傳遞長檔（如 `milestones.md`、`review-pack.md`、log）時，須提供**絕對路徑 + 總行數（`wc -l`）+ 結尾哨兵**（如 `<<<審查包結束>>>`）。
+   - 讀檔超過單次窗口時，須依行號區間**分段讀完**直到看見結尾哨兵；未見哨兵前禁止下結論。
 2. **派工顯式指路（Explicit Routing）**：
    - 派發任何子代理時，prompt 必須顯式列出必讀檔案路徑、允許／禁止修改範圍與明確驗收指令，減少無目的全倉掃描。
 3. **子代理精簡回報格式**：
@@ -48,7 +48,7 @@
 
 由 `scripts/invoke-planner.sh` 封裝呼叫（依 `roles.conf` 解析 `role.planner` 並經 `lib/wf-dispatch.sh` 強制唯讀與反續接護欄；若回傳 exit 5 `host-subtask` 則由 Host 開全新獨立唯讀子任務寫入 `.pending.*` 後執行 `--finalize-candidate` 收尾），固定要求輸出以下章節：
 - `## 規劃總覽`
-- `## 介面契約與共用規範`
+- `## 介面契約與共用規範`（程式專案須依 BDD 行為規格與商業邏輯界定 Use Case、DDD Domain 邊界與高內聚低耦合的 Clean Architecture 單向依賴）
 - `## 里程碑清單`（每項使用 `### M<N>: <名稱>`，高風險操作如金流／權限／批次刪資料獨立成里程碑；含 `- **子任務**`、建議等級、檔案邊界與自動化驗收指令；半號插隊如 `M2.5` 必先補齊子任務條目）
 - `## 平行工作軌與風險控管`
 - **可選知識庫前置步驟**：若設定了 `WORKFLOW_RAG_DB`（或 `rag_db`），先呼叫 `tw_adapter.py planner`（或唯讀 MCP 工具 `rag_query` / `rag_verify`），將生效裁示納入規劃與邊界設計。
