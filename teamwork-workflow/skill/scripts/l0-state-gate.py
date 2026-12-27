@@ -952,6 +952,31 @@ def _cmd_confirm_gate(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+_FORWARDED_SUBCOMMANDS = {
+    "triage": "l0-triage.py",
+    "circuit-breaker": "l0-circuit-breaker.py",
+}
+
+
+def _forward_sibling_script(script_name: str, forward_args: List[str]) -> int:
+    script_path = Path(__file__).resolve().parent / script_name
+    if not script_path.is_file():
+        raise CliInputError(f"sibling gate script not found: {script_path}")
+    proc = subprocess.run(
+        [sys.executable, "-B", str(script_path), *forward_args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if proc.stdout:
+        sys.stdout.write(proc.stdout)
+    if proc.stderr:
+        sys.stderr.write(proc.stderr)
+    return proc.returncode
+
+
 def _build_parser() -> _StrictArgumentParser:
     parser = _StrictArgumentParser(
         prog="l0-state-gate.py",
@@ -1007,15 +1032,45 @@ def _build_parser() -> _StrictArgumentParser:
         help="Explicit user authorization for 3C confirm round",
     )
 
+    p_tr = sub.add_parser("triage", help="WF-Triage deterministic task triage router and batch evaluator")
+    p_tr.add_argument("--input", default=None, help="Path to single-task input JSON")
+    p_tr.add_argument("--batch", default=None, help="Path to batch benchmark fixture JSON")
+    p_tr.add_argument("--thresholds", default=None, help="Optional override thresholds JSON path")
+    p_tr.add_argument(
+        "--force-route",
+        default=None,
+        help="Optional forced route (fast|standard|mcts); downgrades are rejected (exit 2)",
+    )
+
+    p_cb = sub.add_parser(
+        "circuit-breaker",
+        help="WF-Breaker deterministic circuit breaker gate (2A recommend-only)",
+    )
+    p_cb.add_argument("--input", default=None, help="Path to single state/events JSON")
+    p_cb.add_argument("--batch", default=None, help="Path to batch fixture JSON")
+    p_cb.add_argument("--thresholds", default=None, help="Optional override thresholds JSON path")
+    p_cb.add_argument(
+        "--trace-out",
+        default=None,
+        help="Optional trace output path (strictly confined to .scratch/)",
+    )
+
     return parser
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = _build_parser()
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
     try:
-        args = parser.parse_args(argv)
+        if raw_argv and raw_argv[0] in _FORWARDED_SUBCOMMANDS:
+            return _forward_sibling_script(
+                _FORWARDED_SUBCOMMANDS[raw_argv[0]], raw_argv[1:]
+            )
+        parser = _build_parser()
+        args = parser.parse_args(raw_argv)
         if not args.command:
-            raise CliInputError("a subcommand is required (route-plan|audit-route|escalation|succession|confirm-gate)")
+            raise CliInputError(
+                "a subcommand is required (route-plan|audit-route|escalation|succession|confirm-gate|triage|circuit-breaker)"
+            )
         if args.command == "route-plan":
             return _cmd_route_plan(args)
         if args.command == "audit-route":
