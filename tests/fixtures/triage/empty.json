@@ -1,0 +1,5 @@
+{
+  "metric": "triage_misroute_rate",
+  "required_classes": ["low", "medium", "high"],
+  "samples": []
+}

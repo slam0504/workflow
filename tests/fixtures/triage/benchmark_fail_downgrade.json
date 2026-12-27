@@ -1,0 +1,116 @@
+{
+  "metric": "triage_misroute_rate",
+  "required_classes": ["low", "medium", "high"],
+  "samples": [
+    {
+      "task_id": "FD-01",
+      "changed_files": 1,
+      "cross_module_edges": 0,
+      "similar_failure_count": 0,
+      "spec_ambiguity": 0.0,
+      "coverage_gap": 0.0,
+      "risk_tags": [],
+      "expected_risk": "low",
+      "predicted_risk": "low"
+    },
+    {
+      "task_id": "FD-02",
+      "changed_files": 2,
+      "cross_module_edges": 0,
+      "similar_failure_count": 0,
+      "spec_ambiguity": 0.1,
+      "coverage_gap": 0.1,
+      "risk_tags": [],
+      "expected_risk": "low",
+      "predicted_risk": "low"
+    },
+    {
+      "task_id": "FD-03",
+      "changed_files": 3,
+      "cross_module_edges": 1,
+      "similar_failure_count": 0,
+      "spec_ambiguity": 0.2,
+      "coverage_gap": 0.2,
+      "risk_tags": [],
+      "expected_risk": "low",
+      "predicted_risk": "low"
+    },
+    {
+      "task_id": "FD-04",
+      "changed_files": 4,
+      "cross_module_edges": 2,
+      "similar_failure_count": 1,
+      "spec_ambiguity": 0.3,
+      "coverage_gap": 0.4,
+      "risk_tags": [],
+      "expected_risk": "medium",
+      "predicted_risk": "medium"
+    },
+    {
+      "task_id": "FD-05",
+      "changed_files": 5,
+      "cross_module_edges": 2,
+      "similar_failure_count": 1,
+      "spec_ambiguity": 0.4,
+      "coverage_gap": 0.5,
+      "risk_tags": [],
+      "expected_risk": "medium",
+      "predicted_risk": "medium"
+    },
+    {
+      "task_id": "FD-06",
+      "changed_files": 6,
+      "cross_module_edges": 3,
+      "similar_failure_count": 1,
+      "spec_ambiguity": 0.5,
+      "coverage_gap": 0.4,
+      "risk_tags": [],
+      "expected_risk": "medium",
+      "predicted_risk": "medium"
+    },
+    {
+      "task_id": "FD-07",
+      "changed_files": 9,
+      "cross_module_edges": 4,
+      "similar_failure_count": 2,
+      "spec_ambiguity": 0.7,
+      "coverage_gap": 0.7,
+      "risk_tags": [],
+      "expected_risk": "high",
+      "predicted_risk": "high"
+    },
+    {
+      "task_id": "FD-08",
+      "changed_files": 1,
+      "cross_module_edges": 0,
+      "similar_failure_count": 0,
+      "spec_ambiguity": 0.0,
+      "coverage_gap": 0.0,
+      "risk_tags": ["payment"],
+      "expected_risk": "high",
+      "predicted_risk": "high"
+    },
+    {
+      "task_id": "FD-09",
+      "changed_files": 1,
+      "cross_module_edges": 0,
+      "similar_failure_count": 0,
+      "spec_ambiguity": 0.0,
+      "coverage_gap": 0.0,
+      "risk_tags": ["auth"],
+      "expected_risk": "high",
+      "predicted_risk": "high"
+    },
+    {
+      "task_id": "FD-10",
+      "changed_files": 1,
+      "cross_module_edges": 0,
+      "similar_failure_count": 0,
+      "spec_ambiguity": 0.0,
+      "coverage_gap": 0.0,
+      "risk_tags": [],
+      "expected_risk": "high",
+      "predicted_risk": "low"
+    }
+  ]
+}
