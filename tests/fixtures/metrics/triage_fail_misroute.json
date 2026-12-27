@@ -1,0 +1,16 @@
+{
+  "metric": "triage_misroute_rate",
+  "required_classes": ["low", "medium", "high"],
+  "samples": [
+    {"task_id": "T-01", "expected_risk": "low", "predicted_risk": "medium"},
+    {"task_id": "T-02", "expected_risk": "low", "predicted_risk": "low"},
+    {"task_id": "T-03", "expected_risk": "low", "predicted_risk": "low"},
+    {"task_id": "T-04", "expected_risk": "medium", "predicted_risk": "high"},
+    {"task_id": "T-05", "expected_risk": "medium", "predicted_risk": "medium"},
+    {"task_id": "T-06", "expected_risk": "medium", "predicted_risk": "medium"},
+    {"task_id": "T-07", "expected_risk": "medium", "predicted_risk": "medium"},
+    {"task_id": "T-08", "expected_risk": "high", "predicted_risk": "high"},
+    {"task_id": "T-09", "expected_risk": "high", "predicted_risk": "high"},
+    {"task_id": "T-10", "expected_risk": "high", "predicted_risk": "high"}
+  ]
+}

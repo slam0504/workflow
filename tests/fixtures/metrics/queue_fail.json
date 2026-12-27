@@ -1,0 +1,8 @@
+{
+  "metric": "approval_queue_surface_rate",
+  "samples": [
+    {"draft_id": "D-01", "expected_pending": true, "surfaced": true},
+    {"draft_id": "D-02", "expected_pending": true, "surfaced": false},
+    {"draft_id": "D-03", "expected_pending": false, "surfaced": false}
+  ]
+}

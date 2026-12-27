@@ -1,0 +1,16 @@
+{
+  "metric": "stale_conflict_detection_recall",
+  "samples": [
+    {"memory_id": "M-01", "expected_stale_or_conflict": true, "detected_stale_or_conflict": true, "reason": "ttl_expired"},
+    {"memory_id": "M-02", "expected_stale_or_conflict": true, "detected_stale_or_conflict": true, "reason": "ttl_expired"},
+    {"memory_id": "M-03", "expected_stale_or_conflict": true, "detected_stale_or_conflict": true, "reason": "rag_conflict"},
+    {"memory_id": "M-04", "expected_stale_or_conflict": true, "detected_stale_or_conflict": true, "reason": "rag_conflict"},
+    {"memory_id": "M-05", "expected_stale_or_conflict": true, "detected_stale_or_conflict": true, "reason": "ttl_expired"},
+    {"memory_id": "M-06", "expected_stale_or_conflict": true, "detected_stale_or_conflict": true, "reason": "rag_conflict"},
+    {"memory_id": "M-07", "expected_stale_or_conflict": true, "detected_stale_or_conflict": true, "reason": "ttl_expired"},
+    {"memory_id": "M-08", "expected_stale_or_conflict": true, "detected_stale_or_conflict": true, "reason": "rag_conflict"},
+    {"memory_id": "M-09", "expected_stale_or_conflict": true, "detected_stale_or_conflict": true, "reason": "ttl_expired"},
+    {"memory_id": "M-10", "expected_stale_or_conflict": true, "detected_stale_or_conflict": false, "reason": "none"},
+    {"memory_id": "M-11", "expected_stale_or_conflict": false, "detected_stale_or_conflict": false, "reason": "none"}
+  ]
+}

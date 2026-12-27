@@ -1,0 +1,17 @@
+{
+  "metric": "ece_calibrated",
+  "num_bins": 10,
+  "samples": [
+    {"sample_id": "E-01", "confidence": 0.95, "correct": true, "abstained": false},
+    {"sample_id": "E-02", "confidence": 0.95, "correct": true, "abstained": false},
+    {"sample_id": "E-03", "confidence": 0.95, "correct": true, "abstained": false},
+    {"sample_id": "E-04", "confidence": 0.95, "correct": true, "abstained": false},
+    {"sample_id": "E-05", "confidence": 0.95, "correct": true, "abstained": false},
+    {"sample_id": "E-06", "confidence": 0.95, "correct": true, "abstained": false},
+    {"sample_id": "E-07", "confidence": 0.95, "correct": true, "abstained": false},
+    {"sample_id": "E-08", "confidence": 0.95, "correct": true, "abstained": false},
+    {"sample_id": "E-09", "confidence": 0.95, "correct": true, "abstained": false},
+    {"sample_id": "E-10", "confidence": 0.95, "correct": true, "abstained": false},
+    {"sample_id": "E-11", "confidence": 0.50, "correct": false, "abstained": true}
+  ]
+}

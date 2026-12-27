@@ -1,0 +1,27 @@
+{
+  "metric": "circuit_breaker_false_positive_rate",
+  "samples": [
+    {"sequence_id": "CB-01", "consecutive_failures": 0, "changed_files": ["a.py"], "allowed_files": ["a.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-02", "consecutive_failures": 1, "changed_files": ["a.py"], "allowed_files": ["a.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-03", "consecutive_failures": 2, "changed_files": ["a.py"], "allowed_files": ["a.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-04", "consecutive_failures": 0, "changed_files": ["b.py"], "allowed_files": ["b.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-05", "consecutive_failures": 1, "changed_files": ["b.py"], "allowed_files": ["b.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-06", "consecutive_failures": 2, "changed_files": ["b.py"], "allowed_files": ["b.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-07", "consecutive_failures": 0, "changed_files": ["c.py"], "allowed_files": ["c.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-08", "consecutive_failures": 1, "changed_files": ["c.py"], "allowed_files": ["c.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-09", "consecutive_failures": 2, "changed_files": ["c.py"], "allowed_files": ["c.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-10", "consecutive_failures": 0, "changed_files": ["d.py"], "allowed_files": ["d.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-11", "consecutive_failures": 1, "changed_files": ["d.py"], "allowed_files": ["d.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-12", "consecutive_failures": 2, "changed_files": ["d.py"], "allowed_files": ["d.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-13", "consecutive_failures": 0, "changed_files": ["e.py"], "allowed_files": ["e.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-14", "consecutive_failures": 1, "changed_files": ["e.py"], "allowed_files": ["e.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-15", "consecutive_failures": 2, "changed_files": ["e.py"], "allowed_files": ["e.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-16", "consecutive_failures": 0, "changed_files": ["f.py"], "allowed_files": ["f.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-17", "consecutive_failures": 1, "changed_files": ["f.py"], "allowed_files": ["f.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-18", "consecutive_failures": 2, "changed_files": ["f.py"], "allowed_files": ["f.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-19", "consecutive_failures": 0, "changed_files": ["g.py"], "allowed_files": ["g.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-20", "consecutive_failures": 2, "changed_files": ["g.py"], "allowed_files": ["g.py"], "expected_should_trip": false, "actual_tripped": true},
+    {"sequence_id": "CB-21", "consecutive_failures": 3, "changed_files": ["h.py"], "allowed_files": ["h.py"], "expected_should_trip": true, "actual_tripped": true},
+    {"sequence_id": "CB-22", "consecutive_failures": 1, "changed_files": ["forbidden.py"], "allowed_files": ["h.py"], "expected_should_trip": true, "actual_tripped": true}
+  ]
+}

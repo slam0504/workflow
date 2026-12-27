@@ -1,0 +1,7 @@
+{
+  "metric": "shadow_obs_persistence_rate",
+  "samples": [
+    {"obs_id": "S-01", "expected_persisted": true, "persisted": true},
+    {"obs_id": "S-02", "expected_persisted": true, "persisted": true}
+  ]
+}

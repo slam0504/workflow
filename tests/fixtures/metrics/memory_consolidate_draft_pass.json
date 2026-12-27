@@ -1,0 +1,15 @@
+{
+  "metric": "draft_candidate_valid_rate",
+  "samples": [
+    {"candidate_id": "C-01", "expected_valid": true, "passed_w001_w008": true},
+    {"candidate_id": "C-02", "expected_valid": true, "passed_w001_w008": true},
+    {"candidate_id": "C-03", "expected_valid": true, "passed_w001_w008": true},
+    {"candidate_id": "C-04", "expected_valid": true, "passed_w001_w008": true},
+    {"candidate_id": "C-05", "expected_valid": true, "passed_w001_w008": true},
+    {"candidate_id": "C-06", "expected_valid": true, "passed_w001_w008": true},
+    {"candidate_id": "C-07", "expected_valid": true, "passed_w001_w008": true},
+    {"candidate_id": "C-08", "expected_valid": true, "passed_w001_w008": true},
+    {"candidate_id": "C-09", "expected_valid": true, "passed_w001_w008": true},
+    {"candidate_id": "C-10", "expected_valid": false, "passed_w001_w008": false}
+  ]
+}
