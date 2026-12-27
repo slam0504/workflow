@@ -952,6 +952,51 @@ def _cmd_confirm_gate(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _forward_sibling_script(script_name: str, forward_args: List[str]) -> int:
+    script_path = Path(__file__).resolve().parent / script_name
+    if not script_path.is_file():
+        raise CliInputError(f"sibling gate script not found: {script_path}")
+    proc = subprocess.run(
+        [sys.executable, "-B", str(script_path), *forward_args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if proc.stdout:
+        sys.stdout.write(proc.stdout)
+    if proc.stderr:
+        sys.stderr.write(proc.stderr)
+    return proc.returncode
+
+
+def _cmd_triage(args: argparse.Namespace) -> int:
+    forward_args: List[str] = []
+    if args.input is not None:
+        forward_args.extend(["--input", args.input])
+    if args.batch is not None:
+        forward_args.extend(["--batch", args.batch])
+    if args.thresholds is not None:
+        forward_args.extend(["--thresholds", args.thresholds])
+    if args.force_route is not None:
+        forward_args.extend(["--force-route", args.force_route])
+    return _forward_sibling_script("l0-triage.py", forward_args)
+
+
+def _cmd_circuit_breaker(args: argparse.Namespace) -> int:
+    forward_args: List[str] = []
+    if args.input is not None:
+        forward_args.extend(["--input", args.input])
+    if args.batch is not None:
+        forward_args.extend(["--batch", args.batch])
+    if args.thresholds is not None:
+        forward_args.extend(["--thresholds", args.thresholds])
+    if args.trace_out is not None:
+        forward_args.extend(["--trace-out", args.trace_out])
+    return _forward_sibling_script("l0-circuit-breaker.py", forward_args)
+
+
 def _build_parser() -> _StrictArgumentParser:
     parser = _StrictArgumentParser(
         prog="l0-state-gate.py",
@@ -1007,6 +1052,29 @@ def _build_parser() -> _StrictArgumentParser:
         help="Explicit user authorization for 3C confirm round",
     )
 
+    p_tr = sub.add_parser("triage", help="WF-Triage deterministic task triage router and batch evaluator")
+    p_tr.add_argument("--input", default=None, help="Path to single-task input JSON")
+    p_tr.add_argument("--batch", default=None, help="Path to batch benchmark fixture JSON")
+    p_tr.add_argument("--thresholds", default=None, help="Optional override thresholds JSON path")
+    p_tr.add_argument(
+        "--force-route",
+        default=None,
+        help="Optional forced route (fast|standard|mcts); downgrades are rejected (exit 2)",
+    )
+
+    p_cb = sub.add_parser(
+        "circuit-breaker",
+        help="WF-Breaker deterministic circuit breaker gate (2A recommend-only)",
+    )
+    p_cb.add_argument("--input", default=None, help="Path to single state/events JSON")
+    p_cb.add_argument("--batch", default=None, help="Path to batch fixture JSON")
+    p_cb.add_argument("--thresholds", default=None, help="Optional override thresholds JSON path")
+    p_cb.add_argument(
+        "--trace-out",
+        default=None,
+        help="Optional trace output path (strictly confined to .scratch/)",
+    )
+
     return parser
 
 
@@ -1015,7 +1083,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         args = parser.parse_args(argv)
         if not args.command:
-            raise CliInputError("a subcommand is required (route-plan|audit-route|escalation|succession|confirm-gate)")
+            raise CliInputError(
+                "a subcommand is required (route-plan|audit-route|escalation|succession|confirm-gate|triage|circuit-breaker)"
+            )
         if args.command == "route-plan":
             return _cmd_route_plan(args)
         if args.command == "audit-route":
@@ -1026,6 +1096,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _cmd_succession(args)
         if args.command == "confirm-gate":
             return _cmd_confirm_gate(args)
+        if args.command == "triage":
+            return _cmd_triage(args)
+        if args.command == "circuit-breaker":
+            return _cmd_circuit_breaker(args)
         raise CliInputError(f"unknown subcommand: {args.command}")
     except CliInputError as exc:
         sys.stderr.write(f"Error: {exc}\n")

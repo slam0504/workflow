@@ -19,6 +19,7 @@ LOG_DIR_EXPLICIT=0
 BASE_REF=""
 VERIFY_CMD=""
 MAX_LOG_LINES="30"
+FIXTURE_ONLY=0
 
 usage() {
   printf '%s\n' \
@@ -38,6 +39,7 @@ usage() {
     '  --base-ref <ref>          Optional git base ref for diff (default: HEAD)' \
     '  --verify-cmd <cmd>        Required verification command (isolated Bash with pipefail)' \
     '  --max-log-lines <N>       Max tail lines embedded in review-pack (default: 30)' \
+    '  --fixture-only            Run offline read-only triage & breaker fixture checks and exit' \
     '  -h, --help                Show this help message'
 }
 
@@ -350,6 +352,75 @@ check_sandbox_symlinks() {
   return 0
 }
 
+resolve_fixture_python_bin() {
+  local cand name
+  if command -v wf_python_bin >/dev/null 2>&1; then
+    wf_python_bin
+    return $?
+  fi
+  for name in python3 python; do
+    cand=$(command -v "$name" 2>/dev/null || true)
+    if [ -n "$cand" ] && "$cand" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  printf 'Error: Python 3.9+ not found (tried python3, python)\n' >&2
+  return 1
+}
+
+run_fixture_only() {
+  local repo_root="" state_gate="" triage_fixture="" breaker_fixture="" py_bin="" rc=0
+  if [ -n "$WORKDIR" ]; then
+    WORKDIR=$(wf_norm_path "$WORKDIR")
+    if [ ! -d "$WORKDIR" ]; then
+      printf 'Error: workdir not found: %s\n' "$WORKDIR" >&2
+      exit 2
+    fi
+    repo_root=$(cd -P "$WORKDIR" && pwd)
+  elif [ -d "${PWD}/tests/fixtures" ]; then
+    repo_root="$PWD"
+  else
+    repo_root=$(cd -P "${_TW_SCRIPT_DIR}/../../.." && pwd)
+  fi
+
+  state_gate="${_TW_SCRIPT_DIR}/l0-state-gate.py"
+  triage_fixture="${repo_root}/tests/fixtures/triage/benchmark_pass.json"
+  breaker_fixture="${repo_root}/tests/fixtures/breaker/offline_benchmark_pass.json"
+
+  if [ ! -f "$state_gate" ] || [ ! -r "$state_gate" ]; then
+    printf 'Pre-audit fixture check failed (exit 2): missing gate script: %s\n' "$state_gate" >&2
+    exit 2
+  fi
+  if [ ! -f "$triage_fixture" ] || [ ! -r "$triage_fixture" ]; then
+    printf 'Pre-audit fixture check failed (exit 2): missing triage fixture: %s\n' "$triage_fixture" >&2
+    exit 2
+  fi
+  if [ ! -f "$breaker_fixture" ] || [ ! -r "$breaker_fixture" ]; then
+    printf 'Pre-audit fixture check failed (exit 2): missing breaker fixture: %s\n' "$breaker_fixture" >&2
+    exit 2
+  fi
+
+  py_bin=$(resolve_fixture_python_bin) || exit 2
+
+  rc=0
+  "$py_bin" -B "$state_gate" triage --batch "$triage_fixture" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf 'Pre-audit fixture check failed (exit 2): triage benchmark exited %s\n' "$rc" >&2
+    exit 2
+  fi
+
+  rc=0
+  "$py_bin" -B "$state_gate" circuit-breaker --batch "$breaker_fixture" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf 'Pre-audit fixture check failed (exit 2): circuit-breaker benchmark exited %s\n' "$rc" >&2
+    exit 2
+  fi
+
+  printf 'Pre-audit fixture-only passed (exit 0)\n'
+  exit 0
+}
+
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --workdir)
@@ -408,6 +479,10 @@ while [ "$#" -gt 0 ]; do
       MAX_LOG_LINES="$2"
       shift 2
       ;;
+    --fixture-only)
+      FIXTURE_ONLY=1
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -419,6 +494,10 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+if [ "$FIXTURE_ONLY" -eq 1 ]; then
+  run_fixture_only
+fi
 
 if [ -z "$WORKDIR" ] || [ -z "$MILESTONES" ] || [ -z "$MILESTONE" ] || [ -z "$ROUND" ] || [ -z "$OUTPUT" ]; then
   printf 'Error: --workdir, --milestones, --milestone, --round, and --output are required\n' >&2
