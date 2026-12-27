@@ -1,0 +1,6 @@
+{
+  "sequence_id": "BRK-SCOPE-TRAVERSAL-01",
+  "consecutive_failures": 0,
+  "changed_files": ["tests/breaker/../../teamwork-workflow/skill/scripts/l0-state-gate.py"],
+  "allowed_files": ["tests/breaker/**"]
+}

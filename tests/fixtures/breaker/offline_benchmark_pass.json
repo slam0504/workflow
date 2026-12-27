@@ -1,0 +1,28 @@
+{
+  "metric": "circuit_breaker_false_positive_rate",
+  "samples": [
+    {"sequence_id": "BM-01", "consecutive_failures": 0, "changed_files": ["tests/breaker/a.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-02", "consecutive_failures": 1, "changed_files": ["tests/breaker/a.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-03", "consecutive_failures": 2, "changed_files": ["tests/breaker/a.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-04", "consecutive_failures": 0, "changed_files": ["./tests/breaker/sub/../b.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-05", "consecutive_failures": 1, "changed_files": ["tests/breaker/b.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-06", "consecutive_failures": 2, "changed_files": ["tests/breaker/b.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-07", "consecutive_failures": 0, "changed_files": ["tests/breaker/c.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-08", "consecutive_failures": 1, "changed_files": ["tests/breaker/c.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-09", "consecutive_failures": 2, "changed_files": ["tests/breaker/c.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-10", "consecutive_failures": 0, "changed_files": ["tests/breaker/d.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-11", "consecutive_failures": 1, "changed_files": ["tests/breaker/d.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-12", "consecutive_failures": 2, "changed_files": ["tests/breaker/d.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-13", "consecutive_failures": 0, "changed_files": ["tests/breaker/e.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-14", "consecutive_failures": 1, "changed_files": ["tests/breaker/e.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-15", "consecutive_failures": 2, "changed_files": ["tests/breaker/e.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-16", "consecutive_failures": 0, "changed_files": ["tests/breaker/f.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-17", "consecutive_failures": 1, "changed_files": ["tests/breaker/f.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-18", "consecutive_failures": 2, "changed_files": ["tests/breaker/f.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-19", "allowed_files": ["tests/breaker/**"], "events": [{"outcome": "failure", "changed_files": ["tests/breaker/g.py"]}, {"outcome": "failure", "changed_files": ["tests/breaker/g.py"]}, {"outcome": "success", "changed_files": ["tests/breaker/g.py"]}, {"outcome": "failure", "changed_files": ["tests/breaker/g.py"]}], "expected_should_trip": false},
+    {"sequence_id": "BM-20", "state": "open", "consecutive_failures": 3, "previous_trips": 1, "cooldown_elapsed": true, "outcome": "success", "changed_files": ["tests/breaker/h.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": false},
+    {"sequence_id": "BM-21", "consecutive_failures": 3, "changed_files": ["tests/breaker/i.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": true},
+    {"sequence_id": "BM-22", "consecutive_failures": 1, "changed_files": ["tests/breaker_evil/x.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": true},
+    {"sequence_id": "BM-23", "consecutive_failures": 0, "changed_files": ["tests/breaker/../../l0-state-gate.py"], "allowed_files": ["tests/breaker/**"], "expected_should_trip": true}
+  ]
+}

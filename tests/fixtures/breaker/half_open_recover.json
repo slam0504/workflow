@@ -1,0 +1,10 @@
+{
+  "sequence_id": "BRK-HALFOPEN-PASS-01",
+  "state": "open",
+  "consecutive_failures": 3,
+  "previous_trips": 1,
+  "cooldown_elapsed": true,
+  "outcome": "success",
+  "changed_files": ["tests/breaker/test_breaker.py"],
+  "allowed_files": ["tests/breaker/**"]
+}

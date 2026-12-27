@@ -1,0 +1,3 @@
+{
+  "circuit_breaker_consecutive_failures": 5
+}
