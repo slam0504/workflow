@@ -952,6 +952,12 @@ def _cmd_confirm_gate(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+_FORWARDED_SUBCOMMANDS = {
+    "triage": "l0-triage.py",
+    "circuit-breaker": "l0-circuit-breaker.py",
+}
+
+
 def _forward_sibling_script(script_name: str, forward_args: List[str]) -> int:
     script_path = Path(__file__).resolve().parent / script_name
     if not script_path.is_file():
@@ -969,32 +975,6 @@ def _forward_sibling_script(script_name: str, forward_args: List[str]) -> int:
     if proc.stderr:
         sys.stderr.write(proc.stderr)
     return proc.returncode
-
-
-def _cmd_triage(args: argparse.Namespace) -> int:
-    forward_args: List[str] = []
-    if args.input is not None:
-        forward_args.extend(["--input", args.input])
-    if args.batch is not None:
-        forward_args.extend(["--batch", args.batch])
-    if args.thresholds is not None:
-        forward_args.extend(["--thresholds", args.thresholds])
-    if args.force_route is not None:
-        forward_args.extend(["--force-route", args.force_route])
-    return _forward_sibling_script("l0-triage.py", forward_args)
-
-
-def _cmd_circuit_breaker(args: argparse.Namespace) -> int:
-    forward_args: List[str] = []
-    if args.input is not None:
-        forward_args.extend(["--input", args.input])
-    if args.batch is not None:
-        forward_args.extend(["--batch", args.batch])
-    if args.thresholds is not None:
-        forward_args.extend(["--thresholds", args.thresholds])
-    if args.trace_out is not None:
-        forward_args.extend(["--trace-out", args.trace_out])
-    return _forward_sibling_script("l0-circuit-breaker.py", forward_args)
 
 
 def _build_parser() -> _StrictArgumentParser:
@@ -1079,9 +1059,14 @@ def _build_parser() -> _StrictArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = _build_parser()
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
     try:
-        args = parser.parse_args(argv)
+        if raw_argv and raw_argv[0] in _FORWARDED_SUBCOMMANDS:
+            return _forward_sibling_script(
+                _FORWARDED_SUBCOMMANDS[raw_argv[0]], raw_argv[1:]
+            )
+        parser = _build_parser()
+        args = parser.parse_args(raw_argv)
         if not args.command:
             raise CliInputError(
                 "a subcommand is required (route-plan|audit-route|escalation|succession|confirm-gate|triage|circuit-breaker)"
@@ -1096,10 +1081,6 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _cmd_succession(args)
         if args.command == "confirm-gate":
             return _cmd_confirm_gate(args)
-        if args.command == "triage":
-            return _cmd_triage(args)
-        if args.command == "circuit-breaker":
-            return _cmd_circuit_breaker(args)
         raise CliInputError(f"unknown subcommand: {args.command}")
     except CliInputError as exc:
         sys.stderr.write(f"Error: {exc}\n")

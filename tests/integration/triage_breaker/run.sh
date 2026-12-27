@@ -95,6 +95,12 @@ assert_json_check \
   "$PY_BIN" -B "$STATE_GATE" triage --input "${SCRATCH_TMP}/triage_high.json" --force-route fast
 
 assert_json_check \
+  "triage_missing_input_arg_json_error" \
+  2 \
+  "data.get('gate') == 'l0-triage' and data.get('ok') is False and bool(data.get('reason'))" \
+  "$PY_BIN" -B "$STATE_GATE" triage --input
+
+assert_json_check \
   "triage_batch_benchmark_pass" \
   0 \
   "data.get('ok') is True" \
@@ -123,6 +129,12 @@ assert_json_check \
   2 \
   "data.get('ok') is False" \
   "$PY_BIN" -B "$STATE_GATE" circuit-breaker --input "${BREAKER_FIX_DIR}/trip_3_failures.json" --trace-out "/tmp/m4_forbidden_trace.json"
+
+assert_json_check \
+  "breaker_missing_input_arg_json_error" \
+  2 \
+  "data.get('gate') == 'l0-circuit-breaker' and data.get('ok') is False and bool(data.get('reasons'))" \
+  "$PY_BIN" -B "$STATE_GATE" circuit-breaker --input
 
 assert_json_check \
   "breaker_batch_benchmark_pass" \
@@ -180,10 +192,13 @@ printf '%s\n' \
   '- **自動化驗收指令**：`echo verify-ok`' \
   > "${SCRATCH_TMP}/repo_milestones.md"
 
+TMP_SUBDIR="${REPO_ROOT}/${SCRATCH_TMP}/preaudit-tmp"
+mkdir -p "$TMP_SUBDIR"
+
 assert_cmd_rc \
   "pre_audit_normal_hard_block_exit_2" \
   2 \
-  /bin/bash "$PRE_AUDIT" \
+  env TMPDIR="$TMP_SUBDIR" /bin/bash "$PRE_AUDIT" \
     --workdir "$ISOLATED_REPO" \
     --milestones "${SCRATCH_TMP}/repo_milestones.md" \
     --milestone "M1" \
@@ -191,5 +206,24 @@ assert_cmd_rc \
     --output "${SCRATCH_TMP}/review-pack.md" \
     --log-dir "${SCRATCH_TMP}/logs" \
     --verify-cmd "echo verify-ok"
+
+REVIEW_PACK="${SCRATCH_TMP}/review-pack.md"
+if [ ! -f "$REVIEW_PACK" ]; then
+  printf '[FAIL] expected review-pack not created: %s\n' "$REVIEW_PACK" >&2
+  exit 1
+fi
+if ! grep -q '\[硬阻塞:越界修改\].*config/prod.conf' "$REVIEW_PACK"; then
+  printf '[FAIL] review-pack missing out-of-scope hard-block message for config/prod.conf\n' >&2
+  exit 1
+fi
+if ! grep -q '驗收指令：已跳過（前置檢查未通過）' "$REVIEW_PACK"; then
+  printf '[FAIL] review-pack did not record skipped verify command\n' >&2
+  exit 1
+fi
+if [ -e "${SCRATCH_TMP}/logs/m1-r1-verify.log" ]; then
+  printf '[FAIL] verify log must not exist when pre-audit hard-blocks\n' >&2
+  exit 1
+fi
+printf '[PASS] pre_audit_normal_hard_block_details (out-of-scope blocker + verify skipped)\n'
 
 printf '[PASS] tests/integration/triage_breaker/run.sh completed successfully\n'
