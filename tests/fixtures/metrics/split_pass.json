@@ -1,0 +1,8 @@
+{
+  "metric": "split_zero_leakage",
+  "samples": [
+    {"item_id": "I-01", "group_id": "G-01", "split": "train"},
+    {"item_id": "I-02", "group_id": "G-02", "split": "train"},
+    {"item_id": "I-03", "group_id": "G-03", "split": "eval"}
+  ]
+}

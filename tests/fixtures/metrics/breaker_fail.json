@@ -1,0 +1,11 @@
+{
+  "metric": "circuit_breaker_false_positive_rate",
+  "samples": [
+    {"sequence_id": "CB-01", "consecutive_failures": 1, "changed_files": ["a.py"], "allowed_files": ["a.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-02", "consecutive_failures": 2, "changed_files": ["a.py"], "allowed_files": ["a.py"], "expected_should_trip": false, "actual_tripped": true},
+    {"sequence_id": "CB-03", "consecutive_failures": 0, "changed_files": ["b.py"], "allowed_files": ["b.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-04", "consecutive_failures": 1, "changed_files": ["b.py"], "allowed_files": ["b.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-05", "consecutive_failures": 2, "changed_files": ["b.py"], "allowed_files": ["b.py"], "expected_should_trip": false, "actual_tripped": false},
+    {"sequence_id": "CB-06", "consecutive_failures": 3, "changed_files": ["c.py"], "allowed_files": ["c.py"], "expected_should_trip": true, "actual_tripped": true}
+  ]
+}

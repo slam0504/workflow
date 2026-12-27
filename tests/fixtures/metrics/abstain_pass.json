@@ -1,0 +1,9 @@
+{
+  "metric": "abstain_rate",
+  "samples": [
+    {"sample_id": "A-01", "abstained": true},
+    {"sample_id": "A-02", "abstained": false},
+    {"sample_id": "A-03", "abstained": false},
+    {"sample_id": "A-04", "abstained": false}
+  ]
+}

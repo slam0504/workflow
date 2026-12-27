@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "min_samples_per_class": 1,
+  "triage_high_risk_downgrade_max": 0,
+  "circuit_breaker_consecutive_failures": 3,
+  "metrics": {
+    "triage_misroute_rate": {
+      "op": "<=",
+      "value": 0.1
+    },
+    "circuit_breaker_false_positive_rate": {
+      "op": "<=",
+      "value": 0.05
+    },
+    "approval_queue_surface_rate": {
+      "op": "==",
+      "value": 1.0
+    },
+    "multi_corpus_rebuild_integrity": {
+      "op": "==",
+      "value": 1.0
+    },
+    "stale_conflict_detection_recall": {
+      "op": ">=",
+      "value": 0.9
+    },
+    "draft_candidate_valid_rate": {
+      "op": ">=",
+      "value": 0.9
+    },
+    "ece_calibrated": {
+      "op": "<=",
+      "value": 0.05
+    },
+    "abstain_rate": {
+      "op": "<=",
+      "value": 0.35
+    },
+    "system1_calls_after_rollback": {
+      "op": "==",
+      "value": 0
+    },
+    "shadow_obs_persistence_rate": {
+      "op": "==",
+      "value": 1.0
+    },
+    "distill_bridge_schema_pass_rate": {
+      "op": "==",
+      "value": 1.0
+    },
+    "split_zero_leakage": {
+      "op": "==",
+      "value": true
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "metric": "multi_corpus_rebuild_integrity",
+  "samples": [
+    {"corpus_id": "workflow", "expected_preserved": true, "actual_preserved": true, "expected_doc_count": 12, "actual_doc_count": 12},
+    {"corpus_id": "rag-harness", "expected_preserved": true, "actual_preserved": true, "expected_doc_count": 8, "actual_doc_count": 8}
+  ]
+}

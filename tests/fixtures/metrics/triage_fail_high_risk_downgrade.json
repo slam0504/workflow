@@ -1,0 +1,26 @@
+{
+  "metric": "triage_misroute_rate",
+  "required_classes": ["low", "medium", "high"],
+  "samples": [
+    {"task_id": "T-01", "expected_risk": "low", "predicted_risk": "low"},
+    {"task_id": "T-02", "expected_risk": "low", "predicted_risk": "low"},
+    {"task_id": "T-03", "expected_risk": "low", "predicted_risk": "low"},
+    {"task_id": "T-04", "expected_risk": "low", "predicted_risk": "low"},
+    {"task_id": "T-05", "expected_risk": "low", "predicted_risk": "low"},
+    {"task_id": "T-06", "expected_risk": "low", "predicted_risk": "low"},
+    {"task_id": "T-07", "expected_risk": "low", "predicted_risk": "low"},
+    {"task_id": "T-08", "expected_risk": "medium", "predicted_risk": "medium"},
+    {"task_id": "T-09", "expected_risk": "medium", "predicted_risk": "medium"},
+    {"task_id": "T-10", "expected_risk": "medium", "predicted_risk": "medium"},
+    {"task_id": "T-11", "expected_risk": "medium", "predicted_risk": "medium"},
+    {"task_id": "T-12", "expected_risk": "medium", "predicted_risk": "medium"},
+    {"task_id": "T-13", "expected_risk": "medium", "predicted_risk": "medium"},
+    {"task_id": "T-14", "expected_risk": "medium", "predicted_risk": "medium"},
+    {"task_id": "T-15", "expected_risk": "high", "predicted_risk": "high"},
+    {"task_id": "T-16", "expected_risk": "high", "predicted_risk": "high"},
+    {"task_id": "T-17", "expected_risk": "high", "predicted_risk": "high"},
+    {"task_id": "T-18", "expected_risk": "high", "predicted_risk": "high"},
+    {"task_id": "T-19", "expected_risk": "high", "predicted_risk": "high"},
+    {"task_id": "T-20", "expected_risk": "high", "predicted_risk": "medium"}
+  ]
+}

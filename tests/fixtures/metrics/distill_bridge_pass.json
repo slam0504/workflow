@@ -1,0 +1,7 @@
+{
+  "metric": "distill_bridge_schema_pass_rate",
+  "samples": [
+    {"record_id": "B-01", "schema_valid": true},
+    {"record_id": "B-02", "schema_valid": true}
+  ]
+}
