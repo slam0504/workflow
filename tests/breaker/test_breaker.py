@@ -379,6 +379,70 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
         self.assertEqual(data_lead["recommended_action"], "escalate_mcts")
         self.assertFalse(data_lead["executed_abort"])
 
+        # Trailing newline / CR / NUL control characters must never match exact paths or globs
+        exact_pat = self.mod._compile_glob_pattern("tests/breaker/a.py")
+        glob_pat = self.mod._compile_glob_pattern("tests/breaker/**")
+        self.assertIsNone(exact_pat.fullmatch("tests/breaker/a.py\n"))
+        self.assertIsNone(glob_pat.fullmatch("tests/breaker/a.py\n"))
+
+        cfg = self.mod.BreakerConfig(failure_threshold=3)
+        for bad_ctrl in ("tests/breaker/a.py\n", "tests/breaker/a.py\r", "tests/breaker/a.py\x00"):
+            for allowed in (["tests/breaker/a.py"], ["tests/breaker/**"]):
+                reasons_ctrl, bad_ctrl_paths = self.mod.check_scope_violations(
+                    [bad_ctrl],
+                    allowed,
+                )
+                self.assertTrue(
+                    reasons_ctrl,
+                    f"Expected scope violation for {bad_ctrl!r} against {allowed!r}",
+                )
+                self.assertEqual(bad_ctrl_paths, [bad_ctrl])
+
+                _, dec_ctrl = self.mod.evaluate_input_payload(
+                    {
+                        "sequence_id": "BRK-CTRL-CHAR",
+                        "consecutive_failures": 0,
+                        "changed_files": [bad_ctrl],
+                        "allowed_files": allowed,
+                    },
+                    cfg,
+                )
+                self.assertEqual(dec_ctrl.state, "open")
+                self.assertTrue(dec_ctrl.should_trip)
+                self.assertEqual(dec_ctrl.recommended_action, "escalate_mcts")
+                self.assertFalse(dec_ctrl.executed_abort)
+
+        for label, allowed in (
+            ("exact", ["tests/breaker/a.py"]),
+            ("glob", ["tests/breaker/**"]),
+        ):
+            nl_input = self.scratch_test_dir / f"trailing_newline_{label}.json"
+            nl_input.write_text(
+                json.dumps(
+                    {
+                        "sequence_id": f"BRK-NEWLINE-{label.upper()}",
+                        "consecutive_failures": 0,
+                        "changed_files": ["tests/breaker/a.py\n"],
+                        "allowed_files": allowed,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            proc_nl = _run_cli(
+                [
+                    "--input",
+                    str(nl_input),
+                    "--trace-out",
+                    f"{self.scratch_rel}/s05_newline_{label}.json",
+                ]
+            )
+            self.assertEqual(proc_nl.returncode, 1, proc_nl.stdout + proc_nl.stderr)
+            data_nl = _parse_single_json(proc_nl.stdout)
+            self.assertEqual(data_nl["state"], "open")
+            self.assertTrue(data_nl["should_trip"])
+            self.assertEqual(data_nl["recommended_action"], "escalate_mcts")
+            self.assertFalse(data_nl["executed_abort"])
+
     def test_brk_s06_trace_out_rejects_tmp_and_scratch_escapes_with_exit2(self) -> None:
         """@bdd-scenario:BRK_S06"""
         symlink_escape = self.scratch_test_dir / "symlink_to_tmp"
@@ -572,8 +636,10 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
         try:
             other_tmp = self.scratch_test_dir / "sub"
             other_tmp.mkdir(parents=True, exist_ok=True)
-            shutil.rmtree(self.scratch_test_dir, ignore_errors=True)
+            self.tearDown()
+            self.assertFalse(self.scratch_test_dir.exists())
             self.assertTrue(sentinel.is_file(), "Default trace dir sentinel was unexpectedly deleted")
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "preserve\n")
         finally:
             if sentinel.exists():
                 sentinel.unlink()

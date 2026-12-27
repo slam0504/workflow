@@ -135,6 +135,8 @@ def normalize_repo_path(raw_path: str) -> Tuple[Optional[str], Optional[str]]:
         return None, "invalid_empty_path"
     if "\x00" in raw_path:
         return None, "invalid_nul_byte"
+    if "\n" in raw_path or "\r" in raw_path:
+        return None, "invalid_control_char"
 
     slash_path = raw_path.replace("\\", "/")
     if slash_path.startswith("/") or _WINDOWS_DRIVE_RE.match(slash_path):
@@ -171,7 +173,7 @@ def _compile_glob_pattern(norm_pattern: str) -> Pattern[str]:
         else:
             regex_parts.append(re.escape(norm_pattern[i]))
             i += 1
-    regex_parts.append("$")
+    regex_parts.append(r"\Z")
     return re.compile("".join(regex_parts))
 
 
@@ -208,7 +210,7 @@ def check_scope_violations(
             bad_paths.append(str(raw_file))
             continue
         if compiled_allowed is not None:
-            if not any(pat.match(norm_path) for pat in compiled_allowed):
+            if not any(pat.fullmatch(norm_path) for pat in compiled_allowed):
                 reasons.append(f"scope_out_of_bounds:{norm_path}")
                 bad_paths.append(norm_path)
 
