@@ -1,0 +1,11 @@
+{
+  "sequence_id": "BRK-RESET-01",
+  "allowed_files": ["tests/breaker/**"],
+  "events": [
+    {"outcome": "failure", "changed_files": ["tests/breaker/test_breaker.py"]},
+    {"outcome": "failure", "changed_files": ["tests/breaker/test_breaker.py"]},
+    {"outcome": "success", "changed_files": ["tests/breaker/test_breaker.py"]},
+    {"outcome": "failure", "changed_files": ["tests/breaker/test_breaker.py"]},
+    {"outcome": "failure", "changed_files": ["tests/breaker/test_breaker.py"]}
+  ]
+}

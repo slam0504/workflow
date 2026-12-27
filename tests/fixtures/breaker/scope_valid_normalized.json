@@ -1,0 +1,6 @@
+{
+  "sequence_id": "BRK-SCOPE-VALID-01",
+  "consecutive_failures": 1,
+  "changed_files": ["./tests/breaker/sub/../test_breaker.py"],
+  "allowed_files": ["tests/breaker/**"]
+}
