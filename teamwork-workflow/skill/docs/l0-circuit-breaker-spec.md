@@ -27,7 +27,7 @@
 
 所有變更路徑（`changed_files`）與允許範圍（`allowed_files`）進入判定前，皆須經過純函式路徑正規化：
 
-1. **前置阻擋**：拒絕空字串、純空白、含 NUL 位元組（`\x00`）、絕對路徑（`/` 開頭或磁碟機前綴如 `C:`），以及所有含反斜線 `\`（先統一轉換為 `/` 再正規化，防止 `..\` 繞過）。
+1. **前置阻擋與字面保留**：拒絕空字串、純空白、含 NUL 位元組（`\x00`）、絕對路徑（`/` 開頭或磁碟機前綴如 `C:`），先將反斜線 `\` 統一轉換為 `/` 再正規化（防止 `..\` 繞過），並保留路徑前後空白字元作為實際檔名字面（不進行 `.strip()`），防止 `' tests/breaker/a.py'` 誤匹配 `tests/breaker/**`。
 2. **正規化與逃逸偵測**：以 `posixpath.normpath` 摺疊 `.`、`//` 與 `..`；若結果為 `.`、`..` 或以 `../` 開頭（逃逸工作區根目錄），一律判定為 `path_traversal_escape` 違規並觸發熔斷。
 3. **區段邊界比對**：`allowed_files` 支援精確路徑、目錄前綴（`dir/`）與 glob（`*` 僅匹配單層區段、`/**` 匹配子目錄樹），防止 `tests/breaker` 誤匹配 `tests/breaker_evil/x.py` 等前綴碰撞。
 4. 若 `allowed_files` 為明確陣列（含空陣列 `[]`），任一正規化後路徑未命中允許清單即判定為 `scope_out_of_bounds`。
@@ -59,5 +59,5 @@
   - 未觸發（exit `0`）：`{"gate": "l0-circuit-breaker", "ok": true, "state": "closed", "should_trip": false, "recommended_action": "continue", "executed_abort": false, "reasons": [], "trace_path": null}`
 - 退出碼：
   - `0`：未觸發（或 `--batch` 誤殺率 `<= 0.05` 且無漏判）。
-  - `1`：觸發熔斷、`--batch` 誤殺率超標、漏判，或空樣本／零負例 fail-closed。
+  - `1`：觸發熔斷、`--batch` 誤殺率超標、漏判，或空樣本／缺少觀測資料／零負例 fail-closed。
   - `2`：CLI 參數錯誤、檔案缺失、JSON 損毀、結構不合法或 `--trace-out` 越界逃逸 `.scratch/`。

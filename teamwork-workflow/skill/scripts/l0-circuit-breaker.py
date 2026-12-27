@@ -43,7 +43,7 @@ class BreakerFormatError(ValueError):
 
 
 class BreakerEmptySampleError(ValueError):
-    """Raised when batch samples or negative denominator is zero (fail-closed exit 1)."""
+    """Raised when batch samples, negative denominator, or observations are missing (fail-closed exit 1)."""
 
 
 @dataclass(frozen=True)
@@ -136,7 +136,7 @@ def normalize_repo_path(raw_path: str) -> Tuple[Optional[str], Optional[str]]:
     if "\x00" in raw_path:
         return None, "invalid_nul_byte"
 
-    slash_path = raw_path.replace("\\", "/").strip()
+    slash_path = raw_path.replace("\\", "/")
     if slash_path.startswith("/") or _WINDOWS_DRIVE_RE.match(slash_path):
         return None, f"absolute_path_forbidden:{raw_path}"
 
@@ -180,7 +180,7 @@ def _compile_allowed_patterns(allowed_files: Sequence[str]) -> List[Pattern[str]
     for raw_pat in allowed_files:
         if not isinstance(raw_pat, str) or not raw_pat.strip():
             raise BreakerFormatError("allowed_files entries must be non-empty strings")
-        is_dir_prefix = raw_pat.replace("\\", "/").strip().endswith("/")
+        is_dir_prefix = raw_pat.replace("\\", "/").endswith("/")
         norm_pat, err = normalize_repo_path(raw_pat)
         if err or norm_pat is None:
             raise BreakerFormatError(f"invalid allowed_files pattern {raw_pat!r}: {err}")
@@ -216,11 +216,14 @@ def check_scope_violations(
 
 
 def _parse_outcome(payload: Mapping[str, Any]) -> Optional[str]:
-    if "outcome" in payload and payload["outcome"] is not None:
-        outcome = payload["outcome"]
-        if outcome not in ("success", "failure"):
-            raise BreakerFormatError(f"outcome must be 'success' or 'failure', got {outcome!r}")
-        return outcome
+    for key in ("outcome", "result", "status"):
+        if key in payload and payload[key] is not None:
+            outcome = payload[key]
+            if outcome not in ("success", "failure"):
+                raise BreakerFormatError(
+                    f"{key} must be 'success' or 'failure', got {outcome!r}"
+                )
+            return outcome
     if "success" in payload and payload["success"] is not None:
         ok = _require_bool_value(payload["success"], "success")
         return "success" if ok else "failure"
@@ -374,8 +377,10 @@ def evaluate_input_payload(
 
     if "events" in payload and payload["events"] is not None:
         events = payload["events"]
-        if not isinstance(events, list) or not events:
+        if not isinstance(events, list):
             raise BreakerFormatError("events must be a non-empty list when provided")
+        if not events:
+            raise BreakerEmptySampleError("missing_observation: events list is empty")
         decision = BreakerDecision(
             state=initial_state,
             should_trip=(initial_state == STATE_OPEN),
@@ -389,26 +394,49 @@ def evaluate_input_payload(
         for idx, ev in enumerate(events):
             if not isinstance(ev, Mapping):
                 raise BreakerFormatError(f"events[{idx}] must be a JSON object")
+            has_ev_changed = "changed_files" in ev and ev["changed_files"] is not None
+            has_ev_failures = (
+                "consecutive_failures" in ev and ev["consecutive_failures"] is not None
+            )
+            ev_outcome = _parse_outcome(ev)
+            cooldown = _require_bool_value(
+                ev.get("cooldown_elapsed", False), f"events[{idx}].cooldown_elapsed"
+            )
+            has_cooldown_probe = cooldown is True and decision.state == STATE_OPEN
+            if not (
+                ev_outcome is not None
+                or has_ev_changed
+                or has_ev_failures
+                or has_cooldown_probe
+            ):
+                raise BreakerEmptySampleError(
+                    f"missing_observation: events[{idx}] lacks observational fields"
+                )
             ev_changed = (
                 _require_str_list(ev["changed_files"], f"events[{idx}].changed_files")
-                if "changed_files" in ev and ev["changed_files"] is not None
+                if has_ev_changed
                 else []
+            )
+            ev_failures = (
+                _require_int_value(
+                    ev["consecutive_failures"],
+                    f"events[{idx}].consecutive_failures",
+                    min_value=0,
+                )
+                if has_ev_failures
+                else decision.consecutive_failures
             )
             ev_allowed = (
                 _require_str_list(ev["allowed_files"], f"events[{idx}].allowed_files")
                 if "allowed_files" in ev and ev["allowed_files"] is not None
                 else top_allowed
             )
-            cooldown = _require_bool_value(
-                ev.get("cooldown_elapsed", False), f"events[{idx}].cooldown_elapsed"
-            )
             ev_escalate = _require_bool_value(
                 ev.get("escalate_hint", escalate_hint), f"events[{idx}].escalate_hint"
             )
-            ev_outcome = _parse_outcome(ev)
             decision = step_circuit_breaker(
                 state=decision.state,
-                consecutive_failures=decision.consecutive_failures,
+                consecutive_failures=ev_failures,
                 changed_files=ev_changed,
                 allowed_files=ev_allowed,
                 config=config,
@@ -419,15 +447,27 @@ def evaluate_input_payload(
             )
         return seq_id.strip(), decision
 
+    has_consecutive_failures = (
+        "consecutive_failures" in payload
+        and payload["consecutive_failures"] is not None
+    )
+    has_changed_files = (
+        "changed_files" in payload and payload["changed_files"] is not None
+    )
+    outcome = _parse_outcome(payload)
+    if not (has_consecutive_failures or has_changed_files or outcome is not None):
+        raise BreakerEmptySampleError(
+            "missing_observation: input lacks events or snapshot observational fields"
+        )
+
     changed_files = (
         _require_str_list(payload["changed_files"], "changed_files")
-        if "changed_files" in payload and payload["changed_files"] is not None
+        if has_changed_files
         else []
     )
     cooldown = _require_bool_value(
         payload.get("cooldown_elapsed", False), "cooldown_elapsed"
     )
-    outcome = _parse_outcome(payload)
     decision = step_circuit_breaker(
         state=initial_state,
         consecutive_failures=initial_failures,

@@ -19,18 +19,16 @@ fi
 
 BREAKER="teamwork-workflow/skill/scripts/l0-circuit-breaker.py"
 FIX_DIR="tests/fixtures/breaker"
-SCRATCH_TMP=".scratch/breaker_run_smoke"
-SCRATCH_DEF=".scratch/circuit-breaker"
+mkdir -p ".scratch"
+SCRATCH_TMP=$(mktemp -d ".scratch/circuit-breaker-run-XXXXXX")
 
 cleanup() {
-  rm -rf "$SCRATCH_TMP" "$SCRATCH_DEF"
+  rm -rf "$SCRATCH_TMP"
   if [ -d ".scratch" ] && [ -z "$(ls -A .scratch 2>/dev/null || true)" ]; then
     rmdir ".scratch" 2>/dev/null || true
   fi
 }
 trap cleanup EXIT
-
-mkdir -p "$SCRATCH_TMP"
 
 printf '=== 1/2 Running Python BDD/TDD unit & AST tests ===\n'
 "$py_bin" -B -m unittest tests/breaker/test_breaker.py -v
@@ -58,5 +56,14 @@ run_expect "scope_valid_normalized" 0 --input "${FIX_DIR}/scope_valid_normalized
 run_expect "trace_out_tmp_rejected" 2 --input "${FIX_DIR}/trip_3_failures.json" --trace-out "/tmp/breaker_forbidden_trace.json"
 run_expect "offline_benchmark_pass" 0 --batch "${FIX_DIR}/offline_benchmark_pass.json"
 run_expect "empty_batch_fail_closed" 1 --batch "${FIX_DIR}/empty_batch.json"
+run_expect "missing_observation_thresholds_only" 1 --input "${FIX_DIR}/thresholds_override_2.json"
+
+printf '{}' > "${SCRATCH_TMP}/empty_obj.json"
+printf '{"events":[{}]}' > "${SCRATCH_TMP}/empty_ev.json"
+printf '{"sequence_id":"SMK-SPACE","consecutive_failures":0,"changed_files":[" tests/breaker/a.py"],"allowed_files":["tests/breaker/**"]}' > "${SCRATCH_TMP}/leading_space.json"
+
+run_expect "missing_observation_empty_obj" 1 --input "${SCRATCH_TMP}/empty_obj.json"
+run_expect "missing_observation_empty_event" 1 --input "${SCRATCH_TMP}/empty_ev.json"
+run_expect "leading_space_scope_rejected" 1 --input "${SCRATCH_TMP}/leading_space.json" --trace-out "${SCRATCH_TMP}/leading_space_trace.json"
 
 printf '[PASS] tests/breaker/run.sh completed successfully\n'

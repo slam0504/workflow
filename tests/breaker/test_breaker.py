@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -21,8 +22,6 @@ SPEC_MD = REPO_ROOT / "teamwork-workflow" / "skill" / "docs" / "l0-circuit-break
 METRICS_RUNNER_PY = REPO_ROOT / "teamwork-workflow" / "skill" / "scripts" / "metrics" / "runner.py"
 THRESHOLDS_JSON = REPO_ROOT / "teamwork-workflow" / "skill" / "config" / "thresholds.json"
 FIX_DIR = REPO_ROOT / "tests" / "fixtures" / "breaker"
-SCRATCH_TEST_DIR = REPO_ROOT / ".scratch" / "breaker_unit_tests"
-SCRATCH_DEFAULT_TRACE_DIR = REPO_ROOT / ".scratch" / "circuit-breaker"
 
 FORBIDDEN_DOMAIN_IMPORTS = {
     "os",
@@ -133,19 +132,23 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
         cls.mod = _load_breaker_module()
 
     def setUp(self) -> None:
-        SCRATCH_TEST_DIR.mkdir(parents=True, exist_ok=True)
+        scratch_parent = REPO_ROOT / ".scratch"
+        scratch_parent.mkdir(parents=True, exist_ok=True)
+        self.scratch_test_dir = Path(
+            tempfile.mkdtemp(prefix="circuit-breaker-unit-", dir=str(scratch_parent))
+        )
+        self.scratch_rel = self.scratch_test_dir.relative_to(REPO_ROOT).as_posix()
 
     def tearDown(self) -> None:
-        for d in (SCRATCH_TEST_DIR, SCRATCH_DEFAULT_TRACE_DIR):
-            if d.exists():
-                shutil.rmtree(d, ignore_errors=True)
+        if getattr(self, "scratch_test_dir", None) and self.scratch_test_dir.exists():
+            shutil.rmtree(self.scratch_test_dir, ignore_errors=True)
         scratch_parent = REPO_ROOT / ".scratch"
         if scratch_parent.exists() and not any(scratch_parent.iterdir()):
             scratch_parent.rmdir()
 
     def test_brk_s01_three_consecutive_failures_trip_and_write_trace(self) -> None:
         """@bdd-scenario:BRK_S01"""
-        trace_target = ".scratch/breaker_unit_tests/s01_trace.json"
+        trace_target = f"{self.scratch_rel}/s01_trace.json"
         proc = _run_cli(
             [
                 "--input",
@@ -198,7 +201,7 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
                 "--input",
                 str(FIX_DIR / "half_open_fail.json"),
                 "--trace-out",
-                ".scratch/breaker_unit_tests/s03_half_open_fail.json",
+                f"{self.scratch_rel}/s03_half_open_fail.json",
             ]
         )
         self.assertEqual(proc_fail.returncode, 1, proc_fail.stdout + proc_fail.stderr)
@@ -259,7 +262,7 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
         self.assertEqual(data_relax["state"], "closed")
         self.assertEqual(data_relax["recommended_action"], "continue")
 
-        snap_2_fail = SCRATCH_TEST_DIR / "snap_2_fail.json"
+        snap_2_fail = self.scratch_test_dir / "snap_2_fail.json"
         snap_2_fail.write_text(
             json.dumps(
                 {
@@ -278,7 +281,7 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
                 "--thresholds",
                 str(FIX_DIR / "thresholds_override_2.json"),
                 "--trace-out",
-                ".scratch/breaker_unit_tests/s04_tight_trace.json",
+                f"{self.scratch_rel}/s04_tight_trace.json",
             ]
         )
         self.assertEqual(proc_tight.returncode, 1, proc_tight.stdout + proc_tight.stderr)
@@ -294,7 +297,7 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
                 "--input",
                 str(FIX_DIR / "scope_traversal_bypass.json"),
                 "--trace-out",
-                ".scratch/breaker_unit_tests/s05_bypass.json",
+                f"{self.scratch_rel}/s05_bypass.json",
             ]
         )
         self.assertEqual(proc_bypass.returncode, 1, proc_bypass.stdout + proc_bypass.stderr)
@@ -317,6 +320,8 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
             "tests/breaker/../../l0-state-gate.py",
             "tests\\breaker\\..\\..\\l0-state-gate.py",
             "tests/breaker_evil/x.py",
+            " tests/breaker/a.py",
+            " ./tests/breaker/a.py",
             "/etc/passwd",
             "C:\\Windows\\System32\\cmd.exe",
             ".",
@@ -332,9 +337,51 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
             self.assertEqual(d.recommended_action, "escalate_mcts")
             self.assertFalse(d.executed_abort)
 
+        # Preserve POSIX filename semantics: leading/trailing spaces must not match stripped patterns
+        reasons_lead, bad_lead = self.mod.check_scope_violations(
+            [" tests/breaker/a.py"],
+            ["tests/breaker/**"],
+        )
+        self.assertTrue(reasons_lead)
+        self.assertEqual(bad_lead, [" tests/breaker/a.py"])
+
+        reasons_trail, bad_trail = self.mod.check_scope_violations(
+            ["tests/breaker/a.py "],
+            ["tests/breaker/*.py"],
+        )
+        self.assertTrue(reasons_trail)
+        self.assertEqual(bad_trail, ["tests/breaker/a.py "])
+
+        lead_input = self.scratch_test_dir / "leading_space_input.json"
+        lead_input.write_text(
+            json.dumps(
+                {
+                    "sequence_id": "BRK-LEAD-SPACE",
+                    "consecutive_failures": 0,
+                    "changed_files": [" tests/breaker/a.py"],
+                    "allowed_files": ["tests/breaker/**"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        proc_lead = _run_cli(
+            [
+                "--input",
+                str(lead_input),
+                "--trace-out",
+                f"{self.scratch_rel}/s05_lead_space.json",
+            ]
+        )
+        self.assertEqual(proc_lead.returncode, 1, proc_lead.stdout + proc_lead.stderr)
+        data_lead = _parse_single_json(proc_lead.stdout)
+        self.assertEqual(data_lead["state"], "open")
+        self.assertTrue(data_lead["should_trip"])
+        self.assertEqual(data_lead["recommended_action"], "escalate_mcts")
+        self.assertFalse(data_lead["executed_abort"])
+
     def test_brk_s06_trace_out_rejects_tmp_and_scratch_escapes_with_exit2(self) -> None:
         """@bdd-scenario:BRK_S06"""
-        symlink_escape = SCRATCH_TEST_DIR / "symlink_to_tmp"
+        symlink_escape = self.scratch_test_dir / "symlink_to_tmp"
         if not symlink_escape.exists():
             symlink_escape.symlink_to("/tmp")
 
@@ -343,7 +390,7 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
             "/private/tmp/evil_breaker_trace.json",
             ".scratch/../escape_breaker_trace.json",
             "escape_outside_scratch.json",
-            ".scratch/breaker_unit_tests/symlink_to_tmp/evil.json",
+            f"{self.scratch_rel}/symlink_to_tmp/evil.json",
             ".scratch",
         ]
         for bad_trace in bad_trace_paths:
@@ -399,7 +446,7 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
                     "actual_tripped": dec.should_trip,
                 }
             )
-        scored_path = SCRATCH_TEST_DIR / "scored_benchmark.json"
+        scored_path = self.scratch_test_dir / "scored_benchmark.json"
         scored_path.write_text(
             json.dumps({"metric": "circuit_breaker_false_positive_rate", "samples": scored_samples}),
             encoding="utf-8",
@@ -436,7 +483,7 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
                 "--thresholds",
                 str(FIX_DIR / "thresholds_override_2.json"),
                 "--trace-out",
-                ".scratch/breaker_unit_tests/s07_fp_fail.json",
+                f"{self.scratch_rel}/s07_fp_fail.json",
             ]
         )
         self.assertEqual(proc_fp_fail.returncode, 1, proc_fp_fail.stdout + proc_fp_fail.stderr)
@@ -451,6 +498,87 @@ class TestCircuitBreakerDomainAndCli(unittest.TestCase):
         data_empty = _parse_single_json(proc_empty.stdout)
         self.assertFalse(data_empty["ok"])
         self.assertFalse(data_empty["executed_abort"])
+
+    def test_missing_observation_fail_closed(self) -> None:
+        """Missing observation payloads must fail-closed with exit 1 in both input and batch modes."""
+        empty_obj = self.scratch_test_dir / "empty_obj.json"
+        empty_obj.write_text("{}", encoding="utf-8")
+
+        empty_event = self.scratch_test_dir / "empty_event.json"
+        empty_event.write_text(json.dumps({"events": [{}]}), encoding="utf-8")
+
+        empty_events_list = self.scratch_test_dir / "empty_events_list.json"
+        empty_events_list.write_text(json.dumps({"events": []}), encoding="utf-8")
+
+        batch_missing_obs = self.scratch_test_dir / "batch_missing_obs.json"
+        batch_missing_obs.write_text(
+            json.dumps(
+                {
+                    "samples": [
+                        {"sequence_id": "BM-MISSING", "expected_should_trip": False}
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        for path in (
+            empty_obj,
+            empty_event,
+            empty_events_list,
+            FIX_DIR / "thresholds_override_2.json",
+        ):
+            proc = _run_cli(["--input", str(path)])
+            self.assertEqual(proc.returncode, 1, f"{path}: {proc.stdout} {proc.stderr}")
+            data = _parse_single_json(proc.stdout)
+            self.assertFalse(data["ok"])
+            self.assertTrue(data["should_trip"])
+            self.assertEqual(data["state"], "open")
+            self.assertFalse(data["executed_abort"])
+            self.assertIsNone(data["trace_path"])
+
+        proc_batch = _run_cli(["--batch", str(batch_missing_obs)])
+        self.assertEqual(proc_batch.returncode, 1, proc_batch.stdout + proc_batch.stderr)
+        data_batch = _parse_single_json(proc_batch.stdout)
+        self.assertFalse(data_batch["ok"])
+        self.assertTrue(data_batch["should_trip"])
+        self.assertFalse(data_batch["executed_abort"])
+
+        # Cooldown probe without prior open state is not a valid standalone observation
+        cfg = self.mod.BreakerConfig(failure_threshold=3)
+        with self.assertRaises(self.mod.BreakerEmptySampleError):
+            self.mod.evaluate_input_payload({"events": [{"cooldown_elapsed": True}]}, cfg)
+
+        # Explicit zero-failure snapshot remains valid and returns exit 0 / not tripped
+        zero_snap = self.scratch_test_dir / "zero_snap.json"
+        zero_snap.write_text(
+            json.dumps({"sequence_id": "ZERO-OK", "consecutive_failures": 0}),
+            encoding="utf-8",
+        )
+        proc_zero = _run_cli(["--input", str(zero_snap)])
+        self.assertEqual(proc_zero.returncode, 0, proc_zero.stdout + proc_zero.stderr)
+        data_zero = _parse_single_json(proc_zero.stdout)
+        self.assertTrue(data_zero["ok"])
+        self.assertFalse(data_zero["should_trip"])
+        self.assertEqual(data_zero["state"], "closed")
+
+    def test_teardown_does_not_delete_default_circuit_breaker_dir(self) -> None:
+        """Default .scratch/circuit-breaker/ must never be deleted by test teardown."""
+        default_dir = REPO_ROOT / ".scratch" / "circuit-breaker"
+        pre_existed = default_dir.exists()
+        sentinel = default_dir / f".keep_check_{os.getpid()}.tmp"
+        default_dir.mkdir(parents=True, exist_ok=True)
+        sentinel.write_text("preserve\n", encoding="utf-8")
+        try:
+            other_tmp = self.scratch_test_dir / "sub"
+            other_tmp.mkdir(parents=True, exist_ok=True)
+            shutil.rmtree(self.scratch_test_dir, ignore_errors=True)
+            self.assertTrue(sentinel.is_file(), "Default trace dir sentinel was unexpectedly deleted")
+        finally:
+            if sentinel.exists():
+                sentinel.unlink()
+            if not pre_existed and default_dir.exists() and not any(default_dir.iterdir()):
+                default_dir.rmdir()
 
 
 if __name__ == "__main__":

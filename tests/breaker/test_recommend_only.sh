@@ -19,18 +19,16 @@ fi
 
 BREAKER="teamwork-workflow/skill/scripts/l0-circuit-breaker.py"
 FIX_DIR="tests/fixtures/breaker"
-SCRATCH_TMP=".scratch/breaker_recommend_only"
-SCRATCH_DEF=".scratch/circuit-breaker"
+mkdir -p ".scratch"
+SCRATCH_TMP=$(mktemp -d ".scratch/circuit-breaker-rec-XXXXXX")
 
 cleanup() {
-  rm -rf "$SCRATCH_TMP" "$SCRATCH_DEF"
+  rm -rf "$SCRATCH_TMP"
   if [ -d ".scratch" ] && [ -z "$(ls -A .scratch 2>/dev/null || true)" ]; then
     rmdir ".scratch" 2>/dev/null || true
   fi
 }
 trap cleanup EXIT
-
-mkdir -p "$SCRATCH_TMP"
 
 verify_case() {
   local label="$1"
