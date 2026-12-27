@@ -208,22 +208,158 @@ class TestMetricsRunnerBDD(unittest.TestCase):
                 self.assertFalse(data["ok"])
                 self.assertEqual(data["metric"], metric)
 
-        # Also test split leakage failure and multi_corpus failure
-        split_leak = self._write_case_json(
-            "split_leak.json",
-            {
-                "metric": "split_zero_leakage",
-                "samples": [
-                    {"item_id": "1", "group_id": "G1", "split": "train"},
-                    {"item_id": "2", "group_id": "G1", "split": "eval"},
-                ],
-            },
-        )
-        proc = _run_runner(["--metric", "split_zero_leakage", "--fixture", str(split_leak)])
-        self.assertEqual(proc.returncode, 1)
-        data = _parse_single_json(proc.stdout)
-        self.assertFalse(data["ok"])
-        self.assertIs(data["value"], False)
+        # Also test split leakage, multi_corpus, and remaining non-empty negative regressions
+        negative_cases = [
+            (
+                "split_zero_leakage",
+                "split_leak.json",
+                {
+                    "metric": "split_zero_leakage",
+                    "samples": [
+                        {"item_id": "1", "group_id": "G1", "split": "train"},
+                        {"item_id": "2", "group_id": "G1", "split": "eval"},
+                    ],
+                },
+                False,
+            ),
+            (
+                "multi_corpus_rebuild_integrity",
+                "multi_corpus_fail_doc_count.json",
+                {
+                    "metric": "multi_corpus_rebuild_integrity",
+                    "samples": [
+                        {
+                            "corpus_id": "workflow",
+                            "expected_preserved": True,
+                            "actual_preserved": True,
+                            "expected_doc_count": 12,
+                            "actual_doc_count": 11,
+                        },
+                        {
+                            "corpus_id": "rag-harness",
+                            "expected_preserved": True,
+                            "actual_preserved": True,
+                            "expected_doc_count": 8,
+                            "actual_doc_count": 8,
+                        },
+                    ],
+                },
+                0.5,
+            ),
+            (
+                "multi_corpus_rebuild_integrity",
+                "multi_corpus_fail_dropped.json",
+                {
+                    "metric": "multi_corpus_rebuild_integrity",
+                    "samples": [
+                        {
+                            "corpus_id": "workflow",
+                            "expected_preserved": True,
+                            "actual_preserved": False,
+                            "expected_doc_count": 12,
+                            "actual_doc_count": 12,
+                        },
+                    ],
+                },
+                0.0,
+            ),
+            (
+                "stale_conflict_detection_recall",
+                "stale_fail.json",
+                {
+                    "metric": "stale_conflict_detection_recall",
+                    "samples": [
+                        {"memory_id": f"M-{i}", "expected_stale_or_conflict": True, "detected_stale_or_conflict": i < 8}
+                        for i in range(10)
+                    ],
+                },
+                0.8,
+            ),
+            (
+                "draft_candidate_valid_rate",
+                "draft_fail.json",
+                {
+                    "metric": "draft_candidate_valid_rate",
+                    "samples": [
+                        {"candidate_id": f"C-{i}", "expected_valid": True, "passed_w001_w008": i < 8}
+                        for i in range(10)
+                    ],
+                },
+                0.8,
+            ),
+            (
+                "ece_calibrated",
+                "ece_fail.json",
+                {
+                    "metric": "ece_calibrated",
+                    "num_bins": 10,
+                    "samples": [
+                        {"sample_id": "E-1", "confidence": 0.95, "correct": False, "abstained": False},
+                    ],
+                },
+                0.95,
+            ),
+            (
+                "abstain_rate",
+                "abstain_fail.json",
+                {
+                    "metric": "abstain_rate",
+                    "samples": [
+                        {"sample_id": "A-1", "abstained": True},
+                        {"sample_id": "A-2", "abstained": True},
+                        {"sample_id": "A-3", "abstained": False},
+                        {"sample_id": "A-4", "abstained": False},
+                    ],
+                },
+                0.5,
+            ),
+            (
+                "system1_calls_after_rollback",
+                "rollback_fail.json",
+                {
+                    "metric": "system1_calls_after_rollback",
+                    "samples": [
+                        {"event_id": "R-1", "after_rollback": True, "system1_called": True},
+                    ],
+                },
+                1,
+            ),
+            (
+                "shadow_obs_persistence_rate",
+                "shadow_obs_fail.json",
+                {
+                    "metric": "shadow_obs_persistence_rate",
+                    "samples": [
+                        {"obs_id": "S-1", "expected_persisted": True, "persisted": True},
+                        {"obs_id": "S-2", "expected_persisted": True, "persisted": False},
+                    ],
+                },
+                0.5,
+            ),
+            (
+                "distill_bridge_schema_pass_rate",
+                "distill_fail.json",
+                {
+                    "metric": "distill_bridge_schema_pass_rate",
+                    "samples": [
+                        {"record_id": "B-1", "schema_valid": True},
+                        {"record_id": "B-2", "schema_valid": False},
+                    ],
+                },
+                0.5,
+            ),
+        ]
+        for metric, filename, payload, expected_val in negative_cases:
+            with self.subTest(negative_case=filename):
+                path = self._write_case_json(filename, payload)
+                proc = _run_runner(["--metric", metric, "--fixture", str(path)])
+                self.assertEqual(proc.returncode, 1, proc.stdout)
+                data = _parse_single_json(proc.stdout)
+                self.assertFalse(data["ok"])
+                if isinstance(expected_val, bool):
+                    self.assertIs(data["value"], expected_val)
+                else:
+                    self.assertAlmostEqual(float(data["value"]), expected_val, places=6)
 
     # @bdd-scenario:MET_S03
     def test_met_s03_empty_sample_and_zero_denominator_fail_closed_exit_1(self) -> None:
@@ -328,6 +464,89 @@ class TestMetricsRunnerBDD(unittest.TestCase):
         self.assertEqual(proc_cls.returncode, 1)
         self.assertFalse(_parse_single_json(proc_cls.stdout)["ok"])
 
+        # Non-triage metric (queue_pass.json has only 2 pending samples) must fail when min_samples_per_class=5
+        proc_queue_min = _run_runner(
+            [
+                "--metric",
+                "approval_queue_surface_rate",
+                "--fixture",
+                str(FIXTURES_DIR / "queue_pass.json"),
+                "--thresholds",
+                str(min_cls_thr),
+            ]
+        )
+        self.assertEqual(proc_queue_min.returncode, 1, proc_queue_min.stdout)
+        queue_min_data = _parse_single_json(proc_queue_min.stdout)
+        self.assertFalse(queue_min_data["ok"])
+        self.assertIn("min_samples_per_class", queue_min_data["reason"])
+
+        # Unknown required_classes must fail with exit 1 on both class-labeled and non-class metrics
+        triage_unknown_cls = self._write_case_json(
+            "triage_unknown_cls.json",
+            {
+                "metric": "triage_misroute_rate",
+                "required_classes": ["low", "medium", "high", "nonexistent_class"],
+                "samples": [
+                    {"task_id": "T-1", "expected_risk": "low", "predicted_risk": "low"},
+                    {"task_id": "T-2", "expected_risk": "medium", "predicted_risk": "medium"},
+                    {"task_id": "T-3", "expected_risk": "high", "predicted_risk": "high"},
+                ],
+            },
+        )
+        proc_triage_req = _run_runner(
+            ["--metric", "triage_misroute_rate", "--fixture", str(triage_unknown_cls)]
+        )
+        self.assertEqual(proc_triage_req.returncode, 1, proc_triage_req.stdout)
+        self.assertFalse(_parse_single_json(proc_triage_req.stdout)["ok"])
+
+        queue_unknown_cls = self._write_case_json(
+            "queue_unknown_cls.json",
+            {
+                "metric": "approval_queue_surface_rate",
+                "required_classes": ["nonexistent_class"],
+                "samples": [
+                    {"draft_id": "D-01", "expected_pending": True, "surfaced": True},
+                    {"draft_id": "D-02", "expected_pending": True, "surfaced": True},
+                ],
+            },
+        )
+        proc_queue_req = _run_runner(
+            ["--metric", "approval_queue_surface_rate", "--fixture", str(queue_unknown_cls)]
+        )
+        self.assertEqual(proc_queue_req.returncode, 1, proc_queue_req.stdout)
+        self.assertFalse(_parse_single_json(proc_queue_req.stdout)["ok"])
+
+        # All 12 pass fixtures must fail (exit 1) when min_samples_per_class=99
+        high_min_thr = self._write_case_json("high_min_thresholds.json", {"min_samples_per_class": 99})
+        pass_fixtures = [
+            ("triage_misroute_rate", "triage_pass.json"),
+            ("circuit_breaker_false_positive_rate", "breaker_pass.json"),
+            ("approval_queue_surface_rate", "queue_pass.json"),
+            ("multi_corpus_rebuild_integrity", "multi_corpus_pass.json"),
+            ("stale_conflict_detection_recall", "memory_consolidate_stale_pass.json"),
+            ("draft_candidate_valid_rate", "memory_consolidate_draft_pass.json"),
+            ("ece_calibrated", "ece_pass.json"),
+            ("abstain_rate", "abstain_pass.json"),
+            ("system1_calls_after_rollback", "rollback_pass.json"),
+            ("shadow_obs_persistence_rate", "shadow_obs_pass.json"),
+            ("distill_bridge_schema_pass_rate", "distill_bridge_pass.json"),
+            ("split_zero_leakage", "split_pass.json"),
+        ]
+        for metric, fixture_name in pass_fixtures:
+            with self.subTest(min_samples_metric=metric):
+                proc_m = _run_runner(
+                    [
+                        "--metric",
+                        metric,
+                        "--fixture",
+                        str(FIXTURES_DIR / fixture_name),
+                        "--thresholds",
+                        str(high_min_thr),
+                    ]
+                )
+                self.assertEqual(proc_m.returncode, 1, proc_m.stdout)
+                self.assertFalse(_parse_single_json(proc_m.stdout)["ok"])
+
     # @bdd-scenario:MET_S05
     def test_met_s05_high_risk_downgrade_always_fails_exit_1(self) -> None:
         """@bdd-scenario:MET_S05 - Any high-risk downgrade > 0 fails even if misroute rate <= 0.10."""
@@ -344,6 +563,28 @@ class TestMetricsRunnerBDD(unittest.TestCase):
         self.assertFalse(data["ok"])
         self.assertAlmostEqual(float(data["value"]), 0.05, places=6)
         self.assertIn("high_risk_downgrade", data["reason"])
+
+        # Attempting to relax triage_high_risk_downgrade_max via --thresholds must be rejected (exit 2)
+        relaxed_thr = self._write_case_json(
+            "relaxed_downgrade_thresholds.json",
+            {
+                "triage_high_risk_downgrade_max": 1,
+            },
+        )
+        proc_relaxed = _run_runner(
+            [
+                "--metric",
+                "triage_misroute_rate",
+                "--fixture",
+                str(FIXTURES_DIR / "triage_fail_high_risk_downgrade.json"),
+                "--thresholds",
+                str(relaxed_thr),
+            ]
+        )
+        self.assertEqual(proc_relaxed.returncode, 2, proc_relaxed.stdout)
+        relaxed_data = _parse_single_json(proc_relaxed.stdout)
+        self.assertFalse(relaxed_data["ok"])
+        self.assertIn("triage_high_risk_downgrade_max", relaxed_data["reason"])
 
     # @bdd-scenario:MET_S06
     def test_met_s06_invalid_args_or_format_returns_exit_2(self) -> None:
@@ -368,6 +609,29 @@ class TestMetricsRunnerBDD(unittest.TestCase):
         proc_bad = _run_runner(["--metric", "triage_misroute_rate", "--fixture", str(bad_json)])
         self.assertEqual(proc_bad.returncode, 2)
         self.assertFalse(_parse_single_json(proc_bad.stdout)["ok"])
+
+        # Non-boolean expected_valid in draft_candidate_valid_rate must return exit 2
+        for bad_val in ("true", 1):
+            bad_draft = self._write_case_json(
+                f"bad_draft_{type(bad_val).__name__}.json",
+                {
+                    "metric": "draft_candidate_valid_rate",
+                    "samples": [
+                        {
+                            "candidate_id": "C-01",
+                            "expected_valid": bad_val,
+                            "passed_w001_w008": True,
+                        }
+                    ],
+                },
+            )
+            proc_draft = _run_runner(
+                ["--metric", "draft_candidate_valid_rate", "--fixture", str(bad_draft)]
+            )
+            self.assertEqual(proc_draft.returncode, 2, proc_draft.stdout)
+            draft_data = _parse_single_json(proc_draft.stdout)
+            self.assertFalse(draft_data["ok"])
+            self.assertIn("expected_valid", draft_data["reason"])
 
 
 if __name__ == "__main__":

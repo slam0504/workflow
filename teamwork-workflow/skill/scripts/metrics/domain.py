@@ -42,6 +42,10 @@ class MetricFormatError(MetricError):
     """Raised when metric name, fixture structure, or thresholds format is invalid (exit 2)."""
 
 
+class InvalidFixtureError(MetricFormatError):
+    """Raised when fixture or threshold policy violates format or redline invariants (exit 2)."""
+
+
 @dataclass(frozen=True)
 class ThresholdSpec:
     """Single metric threshold comparator and target value."""
@@ -180,9 +184,11 @@ def parse_threshold_config(
 
     if "triage_high_risk_downgrade_max" in raw:
         v = raw["triage_high_risk_downgrade_max"]
-        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
-            raise MetricFormatError("triage_high_risk_downgrade_max must be an integer >= 0")
-        max_downgrade = v
+        if isinstance(v, bool) or not isinstance(v, int) or v != 0:
+            raise InvalidFixtureError(
+                "triage_high_risk_downgrade_max must be 0 (zero-tolerance redline cannot be relaxed)"
+            )
+        max_downgrade = 0
 
     if "metrics" in raw:
         raw_metrics = raw["metrics"]
@@ -203,6 +209,11 @@ def parse_threshold_config(
     missing = [m for m in SUPPORTED_METRICS if m not in metrics_map]
     if missing:
         raise MetricFormatError(f"thresholds missing definitions for: {', '.join(missing)}")
+
+    if max_downgrade != 0:
+        raise InvalidFixtureError(
+            "triage_high_risk_downgrade_max must be 0 (zero-tolerance redline cannot be relaxed)"
+        )
 
     return ThresholdConfig(
         metrics=metrics_map,
@@ -255,13 +266,53 @@ def _extract_fixture(
     return samples, root
 
 
-def _check_min_samples_per_class(
-    class_counts: Dict[str, int],
+@dataclass(frozen=True)
+class _EvalOutcome:
+    """Internal evaluation output prior to unified sample-minimum and threshold checks."""
+
+    value: ScalarValue
+    sample_count: int
+    extra_fail: Optional[str] = None
+    class_counts: Optional[Dict[str, int]] = None
+
+
+def _extract_required_classes(root: Mapping[str, Any]) -> List[str]:
+    if "required_classes" not in root or root["required_classes"] is None:
+        return []
+    rc = root["required_classes"]
+    if not isinstance(rc, list) or not all(isinstance(x, str) for x in rc):
+        raise MetricFormatError("fixture.required_classes must be a list of strings")
+    return list(rc)
+
+
+def _check_class_minimums(
+    metric: str,
+    sample_count: int,
+    class_counts: Optional[Mapping[str, int]],
     required_classes: Sequence[str],
     min_samples_per_class: int,
 ) -> None:
+    if class_counts is None:
+        if required_classes:
+            raise EmptySampleError(
+                f"empty_or_insufficient_class_sample: metric '{metric}' does not define class labels "
+                f"for required_classes={list(required_classes)!r}"
+            )
+        if sample_count < min_samples_per_class:
+            raise EmptySampleError(
+                f"empty_or_insufficient_sample: metric '{metric}' sample_count={sample_count} "
+                f"< min_samples_per_class={min_samples_per_class}"
+            )
+        return
+
+    if sample_count < min_samples_per_class:
+        raise EmptySampleError(
+            f"empty_or_insufficient_sample: metric '{metric}' sample_count={sample_count} "
+            f"< min_samples_per_class={min_samples_per_class}"
+        )
+
     targets = list(required_classes) if required_classes else []
-    if min_samples_per_class > 1:
+    if min_samples_per_class > 1 or not targets:
         for cls in class_counts:
             if cls not in targets:
                 targets.append(cls)
@@ -269,24 +320,21 @@ def _check_min_samples_per_class(
         cnt = class_counts.get(cls, 0)
         if cnt < min_samples_per_class:
             raise EmptySampleError(
-                f"empty_or_insufficient_class_sample: class '{cls}' count={cnt} < min_samples_per_class={min_samples_per_class}"
+                f"empty_or_insufficient_class_sample: class '{cls}' count={cnt} "
+                f"< min_samples_per_class={min_samples_per_class}"
             )
 
 
 def _eval_triage_misroute_rate(
     samples: List[Mapping[str, Any]],
-    root: Mapping[str, Any],
     cfg: ThresholdConfig,
-) -> Tuple[float, int, Optional[str]]:
+) -> _EvalOutcome:
     if not samples:
         raise EmptySampleError("empty_sample: triage_misroute_rate denominator is 0")
-
-    required_classes: List[str] = []
-    if "required_classes" in root and root["required_classes"] is not None:
-        rc = root["required_classes"]
-        if not isinstance(rc, list) or not all(isinstance(x, str) for x in rc):
-            raise MetricFormatError("fixture.required_classes must be a list of strings")
-        required_classes = list(rc)
+    if cfg.triage_high_risk_downgrade_max != 0:
+        raise InvalidFixtureError(
+            "triage_high_risk_downgrade_max must be 0 (zero-tolerance redline cannot be relaxed)"
+        )
 
     class_counts: Dict[str, int] = {}
     misroutes = 0
@@ -307,23 +355,24 @@ def _eval_triage_misroute_rate(
         if expected == "high" and _RISK_RANK[predicted] < _RISK_RANK["high"]:
             high_risk_downgrades += 1
 
-    _check_min_samples_per_class(class_counts, required_classes, cfg.min_samples_per_class)
-
     value = round(misroutes / len(samples), 9)
     extra_fail: Optional[str] = None
-    if high_risk_downgrades > cfg.triage_high_risk_downgrade_max:
+    if high_risk_downgrades > 0:
         extra_fail = (
-            f"high_risk_downgrade_count={high_risk_downgrades} exceeds "
-            f"triage_high_risk_downgrade_max={cfg.triage_high_risk_downgrade_max}"
+            f"high_risk_downgrade_count={high_risk_downgrades} violates "
+            "zero-tolerance redline (triage_high_risk_downgrade_max=0)"
         )
-    return value, len(samples), extra_fail
+    return _EvalOutcome(
+        value=value,
+        sample_count=len(samples),
+        extra_fail=extra_fail,
+        class_counts=class_counts,
+    )
 
 
 def _eval_circuit_breaker_fp_rate(
     samples: List[Mapping[str, Any]],
-    _root: Mapping[str, Any],
-    _cfg: ThresholdConfig,
-) -> Tuple[float, int, Optional[str]]:
+) -> _EvalOutcome:
     if not samples:
         raise EmptySampleError("empty_sample: circuit_breaker_false_positive_rate denominator is 0")
 
@@ -343,14 +392,12 @@ def _eval_circuit_breaker_fp_rate(
 
     if negatives == 0:
         raise EmptySampleError("empty_sample: no expected_should_trip=false sequences (denominator=0)")
-    return round(false_positives / negatives, 9), negatives, None
+    return _EvalOutcome(value=round(false_positives / negatives, 9), sample_count=negatives)
 
 
 def _eval_approval_queue_surface_rate(
     samples: List[Mapping[str, Any]],
-    _root: Mapping[str, Any],
-    _cfg: ThresholdConfig,
-) -> Tuple[float, int, Optional[str]]:
+) -> _EvalOutcome:
     if not samples:
         raise EmptySampleError("empty_sample: approval_queue_surface_rate denominator is 0")
 
@@ -367,14 +414,12 @@ def _eval_approval_queue_surface_rate(
 
     if pending == 0:
         raise EmptySampleError("empty_sample: no expected_pending=true items (denominator=0)")
-    return round(surfaced / pending, 9), pending, None
+    return _EvalOutcome(value=round(surfaced / pending, 9), sample_count=pending)
 
 
 def _eval_multi_corpus_rebuild_integrity(
     samples: List[Mapping[str, Any]],
-    _root: Mapping[str, Any],
-    _cfg: ThresholdConfig,
-) -> Tuple[float, int, Optional[str]]:
+) -> _EvalOutcome:
     if not samples:
         raise EmptySampleError("empty_sample: multi_corpus_rebuild_integrity denominator is 0")
 
@@ -393,14 +438,12 @@ def _eval_multi_corpus_rebuild_integrity(
 
     if preserved_expected == 0:
         raise EmptySampleError("empty_sample: no expected_preserved=true corpora (denominator=0)")
-    return round(intact / preserved_expected, 9), preserved_expected, None
+    return _EvalOutcome(value=round(intact / preserved_expected, 9), sample_count=preserved_expected)
 
 
 def _eval_stale_conflict_detection_recall(
     samples: List[Mapping[str, Any]],
-    _root: Mapping[str, Any],
-    _cfg: ThresholdConfig,
-) -> Tuple[float, int, Optional[str]]:
+) -> _EvalOutcome:
     if not samples:
         raise EmptySampleError("empty_sample: stale_conflict_detection_recall denominator is 0")
 
@@ -417,31 +460,29 @@ def _eval_stale_conflict_detection_recall(
 
     if positives == 0:
         raise EmptySampleError("empty_sample: no expected_stale_or_conflict=true items (denominator=0)")
-    return round(detected / positives, 9), positives, None
+    return _EvalOutcome(value=round(detected / positives, 9), sample_count=positives)
 
 
 def _eval_draft_candidate_valid_rate(
     samples: List[Mapping[str, Any]],
-    _root: Mapping[str, Any],
-    _cfg: ThresholdConfig,
-) -> Tuple[float, int, Optional[str]]:
+) -> _EvalOutcome:
     if not samples:
         raise EmptySampleError("empty_sample: draft_candidate_valid_rate denominator is 0")
 
     valid_cnt = 0
     for idx, item in enumerate(samples):
         _require_str(item, "candidate_id", idx)
+        _require_bool(item, "expected_valid", idx)
         if _require_bool(item, "passed_w001_w008", idx):
             valid_cnt += 1
 
-    return round(valid_cnt / len(samples), 9), len(samples), None
+    return _EvalOutcome(value=round(valid_cnt / len(samples), 9), sample_count=len(samples))
 
 
 def _eval_ece_calibrated(
     samples: List[Mapping[str, Any]],
     root: Mapping[str, Any],
-    _cfg: ThresholdConfig,
-) -> Tuple[float, int, Optional[str]]:
+) -> _EvalOutcome:
     if not samples:
         raise EmptySampleError("empty_sample: ece_calibrated denominator is 0")
 
@@ -481,14 +522,12 @@ def _eval_ece_calibrated(
         avg_acc = sum(1.0 if ok else 0.0 for _, ok in b_items) / b_len
         ece += (b_len / n_active) * abs(avg_acc - avg_conf)
 
-    return round(ece, 9), n_active, None
+    return _EvalOutcome(value=round(ece, 9), sample_count=n_active)
 
 
 def _eval_abstain_rate(
     samples: List[Mapping[str, Any]],
-    _root: Mapping[str, Any],
-    _cfg: ThresholdConfig,
-) -> Tuple[float, int, Optional[str]]:
+) -> _EvalOutcome:
     if not samples:
         raise EmptySampleError("empty_sample: abstain_rate denominator is 0")
 
@@ -498,14 +537,12 @@ def _eval_abstain_rate(
         if _require_bool(item, "abstained", idx):
             abstained_cnt += 1
 
-    return round(abstained_cnt / len(samples), 9), len(samples), None
+    return _EvalOutcome(value=round(abstained_cnt / len(samples), 9), sample_count=len(samples))
 
 
 def _eval_system1_calls_after_rollback(
     samples: List[Mapping[str, Any]],
-    _root: Mapping[str, Any],
-    _cfg: ThresholdConfig,
-) -> Tuple[int, int, Optional[str]]:
+) -> _EvalOutcome:
     if not samples:
         raise EmptySampleError("empty_sample: system1_calls_after_rollback denominator is 0")
 
@@ -522,14 +559,12 @@ def _eval_system1_calls_after_rollback(
 
     if post_rollback == 0:
         raise EmptySampleError("empty_sample: no after_rollback=true events (denominator=0)")
-    return calls, post_rollback, None
+    return _EvalOutcome(value=calls, sample_count=post_rollback)
 
 
 def _eval_shadow_obs_persistence_rate(
     samples: List[Mapping[str, Any]],
-    _root: Mapping[str, Any],
-    _cfg: ThresholdConfig,
-) -> Tuple[float, int, Optional[str]]:
+) -> _EvalOutcome:
     if not samples:
         raise EmptySampleError("empty_sample: shadow_obs_persistence_rate denominator is 0")
 
@@ -546,14 +581,12 @@ def _eval_shadow_obs_persistence_rate(
 
     if expected_cnt == 0:
         raise EmptySampleError("empty_sample: no expected_persisted=true observations (denominator=0)")
-    return round(persisted_cnt / expected_cnt, 9), expected_cnt, None
+    return _EvalOutcome(value=round(persisted_cnt / expected_cnt, 9), sample_count=expected_cnt)
 
 
 def _eval_distill_bridge_schema_pass_rate(
     samples: List[Mapping[str, Any]],
-    _root: Mapping[str, Any],
-    _cfg: ThresholdConfig,
-) -> Tuple[float, int, Optional[str]]:
+) -> _EvalOutcome:
     if not samples:
         raise EmptySampleError("empty_sample: distill_bridge_schema_pass_rate denominator is 0")
 
@@ -563,25 +596,25 @@ def _eval_distill_bridge_schema_pass_rate(
         if _require_bool(item, "schema_valid", idx):
             valid_cnt += 1
 
-    return round(valid_cnt / len(samples), 9), len(samples), None
+    return _EvalOutcome(value=round(valid_cnt / len(samples), 9), sample_count=len(samples))
 
 
 def _eval_split_zero_leakage(
     samples: List[Mapping[str, Any]],
-    _root: Mapping[str, Any],
-    _cfg: ThresholdConfig,
-) -> Tuple[bool, int, Optional[str]]:
+) -> _EvalOutcome:
     if not samples:
         raise EmptySampleError("empty_sample: split_zero_leakage denominator is 0")
 
     train_ids = set()
     eval_ids = set()
+    class_counts: Dict[str, int] = {"train": 0, "eval": 0}
     for idx, item in enumerate(samples):
         item_id = _require_str(item, "item_id", idx)
         split = _require_str(item, "split", idx)
         if split not in ("train", "eval"):
             raise MetricFormatError(f"sample[{idx}].split invalid: {split!r}")
         group_id = _require_str(item, "group_id", idx) if "group_id" in item else item_id
+        class_counts[split] += 1
         if split == "train":
             train_ids.add(group_id)
         else:
@@ -594,23 +627,23 @@ def _eval_split_zero_leakage(
 
     overlap_cnt = len(train_ids & eval_ids)
     extra = f"leakage_overlap_count={overlap_cnt}" if overlap_cnt > 0 else None
-    return overlap_cnt == 0, len(samples), extra
+    return _EvalOutcome(
+        value=(overlap_cnt == 0),
+        sample_count=len(samples),
+        extra_fail=extra,
+        class_counts=class_counts,
+    )
 
 
-_EVALUATORS: Dict[
+_SAMPLE_EVALUATORS: Dict[
     str,
-    Callable[
-        [List[Mapping[str, Any]], Mapping[str, Any], ThresholdConfig],
-        Tuple[ScalarValue, int, Optional[str]],
-    ],
+    Callable[[List[Mapping[str, Any]]], _EvalOutcome],
 ] = {
-    "triage_misroute_rate": _eval_triage_misroute_rate,
     "circuit_breaker_false_positive_rate": _eval_circuit_breaker_fp_rate,
     "approval_queue_surface_rate": _eval_approval_queue_surface_rate,
     "multi_corpus_rebuild_integrity": _eval_multi_corpus_rebuild_integrity,
     "stale_conflict_detection_recall": _eval_stale_conflict_detection_recall,
     "draft_candidate_valid_rate": _eval_draft_candidate_valid_rate,
-    "ece_calibrated": _eval_ece_calibrated,
     "abstain_rate": _eval_abstain_rate,
     "system1_calls_after_rollback": _eval_system1_calls_after_rollback,
     "shadow_obs_persistence_rate": _eval_shadow_obs_persistence_rate,
@@ -625,29 +658,48 @@ def evaluate_metric(
     thresholds: ThresholdConfig,
 ) -> MetricResult:
     """Evaluate a named metric against a fixture and threshold config."""
-    if metric not in _EVALUATORS:
+    if metric not in SUPPORTED_METRICS:
         raise MetricFormatError(f"unknown metric: {metric!r}")
     if metric not in thresholds.metrics:
         raise MetricFormatError(f"missing threshold for metric: {metric!r}")
+    if thresholds.triage_high_risk_downgrade_max != 0:
+        raise InvalidFixtureError(
+            "triage_high_risk_downgrade_max must be 0 (zero-tolerance redline cannot be relaxed)"
+        )
 
     spec = thresholds.metrics[metric]
     samples, root = _extract_fixture(fixture, metric)
-    value, sample_count, extra_fail = _EVALUATORS[metric](samples, root, thresholds)
+    required_classes = _extract_required_classes(root)
 
-    threshold_ok = _compare_threshold(value, spec)
+    if metric == "triage_misroute_rate":
+        outcome = _eval_triage_misroute_rate(samples, thresholds)
+    elif metric == "ece_calibrated":
+        outcome = _eval_ece_calibrated(samples, root)
+    else:
+        outcome = _SAMPLE_EVALUATORS[metric](samples)
+
+    _check_class_minimums(
+        metric=metric,
+        sample_count=outcome.sample_count,
+        class_counts=outcome.class_counts,
+        required_classes=required_classes,
+        min_samples_per_class=thresholds.min_samples_per_class,
+    )
+
+    threshold_ok = _compare_threshold(outcome.value, spec)
     reasons: List[str] = []
     if not threshold_ok:
-        reasons.append(f"value={value} violates threshold ({spec.op} {spec.value})")
-    if extra_fail is not None:
-        reasons.append(extra_fail)
+        reasons.append(f"value={outcome.value} violates threshold ({spec.op} {spec.value})")
+    if outcome.extra_fail is not None:
+        reasons.append(outcome.extra_fail)
 
-    ok = threshold_ok and extra_fail is None
+    ok = threshold_ok and outcome.extra_fail is None
     reason = "ok" if ok else "; ".join(reasons)
     return MetricResult(
         ok=ok,
         metric=metric,
-        value=value,
+        value=outcome.value,
         threshold=spec.value,
-        sample_count=sample_count,
+        sample_count=outcome.sample_count,
         reason=reason,
     )

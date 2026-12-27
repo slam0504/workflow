@@ -6,8 +6,11 @@
 
 ### 1.1 空樣本與樣本下限 Fail-Closed 規則
 - **空樣本（Empty Sample）**：當輸入 `samples` 為空陣列，或任一指標公式之**分母 = 0** 時，**一律 fail-closed 回傳 exit `1`**，禁止以 `0`、`1.0` 或 `true` 偽造通過。
-- **類別下限（`min_samples_per_class`）**：預設為 `1`（定義於 `teamwork-workflow/skill/config/thresholds.json`）。若 fixture 宣告 `required_classes`，或門檻設定 `min_samples_per_class > 1` 時，任一目標類別樣本數低於 `min_samples_per_class` 即 fail-closed 回傳 exit `1`。
-- **高風險降級零容忍（`triage_high_risk_downgrade_max`）**：預設為 `0`。針對 `triage_misroute_rate`，即使總誤判率 `<= 0.10`，只要發生任一筆 `expected_risk == "high"` 被預測為 `"medium"` 或 `"low"`（降級數 `> 0`），立即判定不通過並回傳 exit `1`。
+- **類別下限（`min_samples_per_class`）**：預設為 `1`（定義於 `teamwork-workflow/skill/config/thresholds.json`）。所有 **12 項指標**均統一強制執行樣本下限檢查：
+  - 即使 `required_classes` 為空，總有效樣本數（`sample_count`）仍必須 `>= min_samples_per_class`，否則 fail-closed 回傳 exit `1`。
+  - 具類別欄位之指標（`triage_misroute_rate` 依 `expected_risk`、`split_zero_leakage` 依 `split`）：若設定 `required_classes` 或 `min_samples_per_class > 1`，每一指定類別與已觀測類別樣本數皆須 `>= min_samples_per_class`；任一類別不足（含指定了不存在類別致樣本數為 `0`）即 fail-closed 回傳 exit `1`。
+  - 不具類別欄位之其餘指標：若 fixture 設定非空 `required_classes`，視為無法滿足指定類別，一律 fail-closed 回傳 exit `1`。
+- **高風險降級零容忍（`triage_high_risk_downgrade_max`）**：鎖定為 `0`（禁止透過 `--thresholds` 覆寫放寬；若設定非 `0` 值一律以設定錯誤拒絕並回傳 exit `2`）。針對 `triage_misroute_rate`，即使總誤判率 `<= 0.10`，只要發生任一筆 `expected_risk == "high"` 被預測為 `"medium"` 或 `"low"`（降級數 `> 0`），立即判定不通過並回傳 exit `1`。
 
 ### 1.2 Runner CLI 介面與退出碼契約
 - 指令格式：`runner.py --metric <name> --fixture <path> [--thresholds <path>]`
@@ -25,8 +28,8 @@
   ```
 - 退出碼語意：
   - `0`：計算成功且符合門檻與所有紅線限制。
-  - `1`：指標未達門檻、空樣本（分母 = 0）、樣本數低於類別下限，或高風險降級 `> 0`（fail-closed）。
-  - `2`：CLI 參數錯誤、未知指標名稱、檔案不存在、JSON 解析失敗、fixture／thresholds 格式不合法。
+  - `1`：指標未達門檻、空樣本（分母 = 0）、總有效樣本數或類別樣本數低於 `min_samples_per_class`、無類別欄位指標指定非空 `required_classes`，或高風險降級 `> 0`（fail-closed）。
+  - `2`：CLI 參數錯誤、未知指標名稱、檔案不存在、JSON 解析失敗、fixture／thresholds 格式不合法（含 `expected_valid` 非布林值或試圖覆寫放寬 `triage_high_risk_downgrade_max != 0`）。
 
 ### 1.3 Fixture 通用格式
 ```json
