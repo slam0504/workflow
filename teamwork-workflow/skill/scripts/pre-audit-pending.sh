@@ -72,8 +72,11 @@ _pending_emit_static() {
 RAG_QUEUE_ARG=""
 RAG_QUEUE_EXPLICIT=0
 STAGING_DIR=""
+STAGING_DIR_EXPLICIT=0
 PROFILE=""
+PROFILE_EXPLICIT=0
 CORPUS_ROOT=""
+CORPUS_ROOT_EXPLICIT=0
 JSON_MODE=0
 
 while [ "$#" -gt 0 ]; do
@@ -93,6 +96,7 @@ while [ "$#" -gt 0 ]; do
         exit 2
       fi
       STAGING_DIR="$2"
+      STAGING_DIR_EXPLICIT=1
       shift 2
       ;;
     --profile)
@@ -101,6 +105,7 @@ while [ "$#" -gt 0 ]; do
         exit 2
       fi
       PROFILE="$2"
+      PROFILE_EXPLICIT=1
       shift 2
       ;;
     --corpus-root)
@@ -109,6 +114,7 @@ while [ "$#" -gt 0 ]; do
         exit 2
       fi
       CORPUS_ROOT="$2"
+      CORPUS_ROOT_EXPLICIT=1
       shift 2
       ;;
     --json)
@@ -129,6 +135,16 @@ done
 
 RESOLVED_RAG_QUEUE=""
 UNSET_REASON="rag_queue_unset"
+
+if [ "$STAGING_DIR_EXPLICIT" -eq 0 ] && [ -n "${WORKFLOW_RAG_STAGING_DIR:-}" ]; then
+  STAGING_DIR="$WORKFLOW_RAG_STAGING_DIR"
+fi
+if [ "$PROFILE_EXPLICIT" -eq 0 ] && [ -n "${WORKFLOW_RAG_PROFILE:-}" ]; then
+  PROFILE="$WORKFLOW_RAG_PROFILE"
+fi
+if [ "$CORPUS_ROOT_EXPLICIT" -eq 0 ] && [ -n "${WORKFLOW_RAG_CORPUS_ROOT:-}" ]; then
+  CORPUS_ROOT="$WORKFLOW_RAG_CORPUS_ROOT"
+fi
 
 if [ "$RAG_QUEUE_EXPLICIT" -eq 1 ]; then
   RESOLVED_RAG_QUEUE="$RAG_QUEUE_ARG"
@@ -156,10 +172,23 @@ fi
 
 "$PY_BIN" -B -c '
 import json
+import math
 import os
 import re
 import subprocess
 import sys
+
+
+def resolve_timeout_seconds(raw_val):
+    if raw_val is None or not str(raw_val).strip():
+        return 15.0
+    try:
+        val = float(str(raw_val).strip())
+    except ValueError:
+        return 15.0
+    if not math.isfinite(val) or val <= 0:
+        return 15.0
+    return val
 
 
 def sanitize_reason(text):
@@ -222,16 +251,21 @@ def main():
 
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    timeout_sec = resolve_timeout_seconds(env.get("WORKFLOW_PENDING_TIMEOUT_SECONDS"))
 
     try:
         proc = subprocess.run(
             cmd,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
             env=env,
+            timeout=timeout_sec,
             check=False,
         )
+    except subprocess.TimeoutExpired:
+        return emit(json_mode, "unknown", None, "timeout")
     except OSError as exc:
         return emit(json_mode, "unknown", None, f"exec_{type(exc).__name__}")
 

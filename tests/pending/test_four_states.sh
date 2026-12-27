@@ -25,7 +25,18 @@ if [ ! -f "$PENDING_SCRIPT" ]; then
   exit 1
 fi
 
-unset WORKFLOW_RAG_QUEUE_SCRIPT WORKFLOW_RAG_HARNESS_ROOT MOCK_PENDING_MODE
+unset WORKFLOW_RAG_QUEUE_SCRIPT WORKFLOW_RAG_HARNESS_ROOT WORKFLOW_RAG_STAGING_DIR WORKFLOW_RAG_PROFILE WORKFLOW_RAG_CORPUS_ROOT WORKFLOW_PENDING_TIMEOUT_SECONDS MOCK_PENDING_MODE
+
+mkdir -p ".scratch"
+SCRATCH_TMP=$(mktemp -d ".scratch/pending-four-XXXXXX")
+
+cleanup() {
+  rm -rf "$SCRATCH_TMP"
+  if [ -d ".scratch" ] && [ -z "$(ls -A .scratch 2>/dev/null || true)" ]; then
+    rmdir ".scratch" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
 
 assert_state_case() {
   local label="$1"
@@ -138,5 +149,20 @@ assert_state_case "state_unknown_bool_count" "bool_count" "unknown" "" "null" "1
 assert_state_case "state_unknown_float_count" "float_count" "unknown" "" "null" "1" --rag-queue "$MOCK_PY"
 assert_state_case "state_unknown_str_count" "str_count" "unknown" "" "null" "1" --rag-queue "$MOCK_PY"
 assert_state_case "state_unknown_negative_count" "negative_count" "unknown" "" "null" "1" --rag-queue "$MOCK_PY"
+
+SLOW_MOCK="${SCRATCH_TMP}/slow_rag_queue.py"
+cat <<'EOF' > "$SLOW_MOCK"
+#!/usr/bin/env python3
+import sys
+import time
+time.sleep(5)
+sys.stdout.write('{"ok": true, "role": "queue", "payload": {"pending_count": 0}}\n')
+EOF
+WORKFLOW_PENDING_TIMEOUT_SECONDS="0.2" assert_state_case "state_unknown_timeout" "" "unknown" "" "null" "1" --rag-queue "$SLOW_MOCK"
+timeout_exact=$(WORKFLOW_PENDING_TIMEOUT_SECONDS="0.2" /bin/bash "$PENDING_SCRIPT" --rag-queue "$SLOW_MOCK")
+if [ "$timeout_exact" != "Pending RAG Approvals: unknown (timeout)" ]; then
+  printf '[FAIL] state_unknown_timeout exact line mismatch: %s\n' "$timeout_exact" >&2
+  exit 1
+fi
 
 printf '[PASS] tests/pending/test_four_states.sh completed successfully\n'

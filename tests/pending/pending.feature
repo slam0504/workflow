@@ -44,6 +44,19 @@ Feature: Non-blocking four-state Pending RAG Approvals surface
 
   @bdd-scenario:PND_S06
   Scenario: 真實 rag_queue.py 與 ./.scratch/ staging 目錄整合測試（唯讀且不寫入 /tmp）
-    Given 兄弟倉 rag-harness/setup/rag-lib/rag_queue.py 存在時，於 ./.scratch/ 建立含 2 筆草稿、0 筆草稿與不存在目錄三種測試 staging 路徑
-    When 執行 pre-audit-pending.sh 搭配真實 rag_queue.py（若兄弟倉不存在則跳過本整合案例）
+    Given 兄弟倉 rag-harness/setup/rag-lib/rag_queue.py 存在時（或設定 WORKFLOW_RAG_QUEUE_SCRIPT），於 ./.scratch/ 建立含 2 筆草稿、0 筆草稿與不存在目錄三種測試 staging 路徑
+    When 執行 pre-audit-pending.sh 搭配真實 rag_queue.py（若未指定且兄弟倉不存在則跳過本整合案例）
     Then 依序輸出 "Pending RAG Approvals: 2"、"Pending RAG Approvals: 0" 與 "Pending RAG Approvals: unavailable"，全程回傳 exit code 0 且不產生 __pycache__ 或 /tmp 暫存
+
+  @bdd-scenario:PND_S07
+  Scenario: 外部查詢逾時時回傳 unknown (timeout) 且保持非阻擋 exit 0
+    Given 設定 WORKFLOW_PENDING_TIMEOUT_SECONDS 且 rag_queue.py 執行時間超過該逾時上限
+    When 執行 pre-audit-pending.sh（純文字與 --json 模式）
+    Then 腳本中止逾時子行程並回傳 exit code 0
+    And 純文字輸出 "Pending RAG Approvals: unknown (timeout)" 且 --json 輸出 state="unknown"、reason="timeout"
+
+  @bdd-scenario:PND_S08
+  Scenario: pre-audit.sh 非阻擋整合 Pending RAG Approvals 至 review-pack.md
+    Given 執行 pre-audit.sh 產出 review-pack.md（分別於未設定佇列、模擬失敗、硬阻塞與真實待審 2 筆情境）
+    When pre-audit.sh 呼叫同目錄 pre-audit-pending.sh
+    Then review-pack.md 於 <<<審查包結束>>> 之前包含對應之 "Pending RAG Approvals: ..." 單行狀態，通過 check-artifacts.sh review-pack，且絕不改變 pre-audit.sh 既有硬阻塞判定與退出碼（0/1/2）

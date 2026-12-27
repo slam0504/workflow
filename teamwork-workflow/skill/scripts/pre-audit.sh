@@ -1085,6 +1085,25 @@ else
 fi
 FORBID_DESC=$(format_pattern_list "$FORBID_FILE")
 
+PENDING_RAG_LINE=""
+PENDING_SCRIPT="${_TW_SCRIPT_DIR}/pre-audit-pending.sh"
+if [ -f "$PENDING_SCRIPT" ] && [ -r "$PENDING_SCRIPT" ]; then
+  pending_rc=0
+  pending_raw=""
+  pending_raw=$(/bin/bash "$PENDING_SCRIPT" 2>/dev/null) || pending_rc=$?
+  if [ "$pending_rc" -eq 0 ] && [ -n "$pending_raw" ]; then
+    pending_first=$(printf '%s\n' "$pending_raw" | LC_ALL=C awk 'NF { sub(/\r$/, ""); print $0; exit }')
+    case "$pending_first" in
+      "Pending RAG Approvals: "*)
+        PENDING_RAG_LINE="$pending_first"
+        ;;
+    esac
+  fi
+fi
+if [ -z "$PENDING_RAG_LINE" ]; then
+  PENDING_RAG_LINE="Pending RAG Approvals: unknown (pending_script_failed)"
+fi
+
 {
   printf '# Review Pack: %s (Round %s)\n\n' "$MILESTONE" "$ROUND"
   printf '## 審查範圍\n'
@@ -1160,6 +1179,9 @@ FORBID_DESC=$(format_pattern_list "$FORBID_FILE")
   else
     printf -- '- 無硬阻塞\n'
   fi
+
+  printf '\n### 待審知識庫佇列\n'
+  printf -- '- %s\n' "$PENDING_RAG_LINE"
 
   printf '\n## 機械檢查紅旗\n'
   if [ -s "$RED_FLAGS_FILE" ]; then
