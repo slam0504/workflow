@@ -493,37 +493,28 @@ class TestL0TriageBDD(unittest.TestCase):
         self.assertEqual(proc_tight.returncode, 1, proc_tight.stdout)
         self.assertFalse(_parse_single_json(proc_tight.stdout)["ok"])
 
-    def test_invalid_inputs_and_relaxed_redline_exit_2(self) -> None:
-        """All CLI usage errors, invalid JSON/schema, and redline relaxations return exit 2."""
-        # Missing file
+    def _base_valid_payload(self) -> Dict[str, Any]:
+        return {
+            "changed_files": 0,
+            "cross_module_edges": 0,
+            "similar_failure_count": 0,
+            "spec_ambiguity": 0.0,
+            "coverage_gap": 0.0,
+            "risk_tags": [],
+        }
+
+    def test_invalid_files_json_and_relaxed_redline_exit_2(self) -> None:
+        """Missing files, corrupted JSON, CLI syntax errors, and redline relaxations exit 2."""
         proc_missing = _run_cli(TRIAGE_PY, ["--input", str(self._case_dir / "missing.json")])
         self.assertEqual(proc_missing.returncode, 2)
         self.assertFalse(_parse_single_json(proc_missing.stdout)["ok"])
 
-        # Corrupted JSON
         bad_json = self._case_dir / "bad.json"
         bad_json.write_text("{broken", encoding="utf-8")
         proc_bad = _run_cli(TRIAGE_PY, ["--input", str(bad_json)])
         self.assertEqual(proc_bad.returncode, 2)
         self.assertFalse(_parse_single_json(proc_bad.stdout)["ok"])
 
-        # Bool for int / out-of-range float / missing required field
-        bad_schema = self._write_json(
-            "bad_schema.json",
-            {
-                "changed_files": True,
-                "cross_module_edges": 0,
-                "similar_failure_count": 0,
-                "spec_ambiguity": 1.5,
-                "coverage_gap": 0.0,
-                "risk_tags": [],
-            },
-        )
-        proc_schema = _run_cli(TRIAGE_PY, ["--input", str(bad_schema)])
-        self.assertEqual(proc_schema.returncode, 2)
-        self.assertFalse(_parse_single_json(proc_schema.stdout)["ok"])
-
-        # Attempting to relax triage_high_risk_downgrade_max != 0 must exit 2
         relaxed_cfg = self._write_json(
             "relaxed.json",
             {"triage_high_risk_downgrade_max": 1},
@@ -540,17 +531,136 @@ class TestL0TriageBDD(unittest.TestCase):
         self.assertEqual(proc_relax.returncode, 2, proc_relax.stdout)
         self.assertFalse(_parse_single_json(proc_relax.stdout)["ok"])
 
-        # Mutually exclusive CLI error
+        valid_path = self._write_json("valid.json", self._base_valid_payload())
         proc_both = _run_cli(
             TRIAGE_PY,
             [
                 "--input",
-                str(bad_schema),
+                str(valid_path),
                 "--batch",
                 str(FIXTURES_DIR / "benchmark_pass.json"),
             ],
         )
         self.assertEqual(proc_both.returncode, 2)
+        self.assertFalse(_parse_single_json(proc_both.stdout)["ok"])
+
+    def test_rejects_boolean_counts_exit_2(self) -> None:
+        """Boolean values in integer count or probability fields are rejected with exit 2."""
+        for field in ("changed_files", "cross_module_edges", "similar_failure_count"):
+            payload = self._base_valid_payload()
+            payload[field] = True
+            path = self._write_json(f"bool_{field}.json", payload)
+            proc = _run_cli(TRIAGE_PY, ["--input", str(path)])
+            self.assertEqual(proc.returncode, 2, f"{field}=True: {proc.stdout}")
+            data = _parse_single_json(proc.stdout)
+            self.assertFalse(data["ok"])
+            self.assertIn(field, data["reason"])
+
+        payload_prob = self._base_valid_payload()
+        payload_prob["spec_ambiguity"] = False
+        prob_path = self._write_json("bool_spec_ambiguity.json", payload_prob)
+        proc_prob = _run_cli(TRIAGE_PY, ["--input", str(prob_path)])
+        self.assertEqual(proc_prob.returncode, 2, proc_prob.stdout)
+        self.assertFalse(_parse_single_json(proc_prob.stdout)["ok"])
+
+    def test_rejects_out_of_range_probabilities_exit_2(self) -> None:
+        """Probabilities outside [0.0, 1.0] are rejected with exit 2."""
+        for field in ("spec_ambiguity", "coverage_gap"):
+            for bad_val in (-0.01, 1.01, 1.5, -2):
+                payload = self._base_valid_payload()
+                payload[field] = bad_val
+                path = self._write_json(f"oor_{field}_{bad_val}.json", payload)
+                proc = _run_cli(TRIAGE_PY, ["--input", str(path)])
+                self.assertEqual(proc.returncode, 2, f"{field}={bad_val}: {proc.stdout}")
+                data = _parse_single_json(proc.stdout)
+                self.assertFalse(data["ok"])
+                self.assertIn("[0.0, 1.0]", data["reason"])
+
+    def test_rejects_missing_required_fields_exit_2(self) -> None:
+        """Omitting any required input field fails closed with exit 2."""
+        required_fields = (
+            "changed_files",
+            "cross_module_edges",
+            "similar_failure_count",
+            "spec_ambiguity",
+            "coverage_gap",
+            "risk_tags",
+        )
+        for field in required_fields:
+            payload = self._base_valid_payload()
+            del payload[field]
+            path = self._write_json(f"missing_{field}.json", payload)
+            proc = _run_cli(TRIAGE_PY, ["--input", str(path)])
+            self.assertEqual(proc.returncode, 2, f"missing {field}: {proc.stdout}")
+            data = _parse_single_json(proc.stdout)
+            self.assertFalse(data["ok"])
+            self.assertIn(field, data["reason"])
+
+    def test_rejects_non_finite_numbers_exit_2(self) -> None:
+        """NaN, Infinity, and -Infinity in numeric fields are rejected with exit 2."""
+        for field in ("spec_ambiguity", "coverage_gap"):
+            for token in ("NaN", "Infinity", "-Infinity"):
+                payload = self._base_valid_payload()
+                raw_json = json.dumps(payload).replace(
+                    f'"{field}": 0.0', f'"{field}": {token}'
+                )
+                path = self._case_dir / f"nonfinite_{field}_{token}.json"
+                path.write_text(raw_json, encoding="utf-8")
+                proc = _run_cli(TRIAGE_PY, ["--input", str(path)])
+                self.assertEqual(proc.returncode, 2, f"{field}={token}: {proc.stdout}")
+                data = _parse_single_json(proc.stdout)
+                self.assertFalse(data["ok"])
+                self.assertIn("finite number", data["reason"])
+
+    def test_huge_integer_counts_saturate_and_huge_unit_floats_exit_2(self) -> None:
+        """10**400 in count fields saturates cleanly (exit 0); in [0,1] fields exits 2 with JSON."""
+        huge = 10**400
+
+        # Individual count fields saturate cleanly to their normalized cap
+        for field, expected_score, expected_route in (
+            ("changed_files", 0.20, "fast"),
+            ("cross_module_edges", 0.25, "fast"),
+            ("similar_failure_count", 0.20, "fast"),
+        ):
+            payload = self._base_valid_payload()
+            payload[field] = huge
+            path = self._write_json(f"huge_{field}.json", payload)
+            proc = _run_cli(TRIAGE_PY, ["--input", str(path)])
+            self.assertEqual(proc.returncode, 0, f"{field}=10**400: {proc.stdout}{proc.stderr}")
+            data = _parse_single_json(proc.stdout)
+            self.assertTrue(data["ok"])
+            self.assertEqual(data["route"], expected_route)
+            self.assertAlmostEqual(data["score"], expected_score, places=6)
+
+        # All three count fields at 10**400 saturate to 0.20 + 0.25 + 0.20 = 0.65 -> high / mcts
+        all_huge = {
+            "changed_files": huge,
+            "cross_module_edges": huge,
+            "similar_failure_count": huge,
+            "spec_ambiguity": 0.0,
+            "coverage_gap": 0.0,
+            "risk_tags": [],
+        }
+        all_huge_path = self._write_json("huge_all_counts.json", all_huge)
+        proc_all = _run_cli(TRIAGE_PY, ["--input", str(all_huge_path)])
+        self.assertEqual(proc_all.returncode, 0, proc_all.stdout + proc_all.stderr)
+        all_data = _parse_single_json(proc_all.stdout)
+        self.assertTrue(all_data["ok"])
+        self.assertEqual(all_data["risk_level"], "high")
+        self.assertEqual(all_data["route"], "mcts")
+        self.assertAlmostEqual(all_data["score"], 0.65, places=6)
+
+        # Huge int in [0, 1] float fields must fail closed with contract JSON + exit 2
+        for field in ("spec_ambiguity", "coverage_gap"):
+            payload = self._base_valid_payload()
+            payload[field] = huge
+            path = self._write_json(f"huge_unit_{field}.json", payload)
+            proc = _run_cli(TRIAGE_PY, ["--input", str(path)])
+            self.assertEqual(proc.returncode, 2, f"{field}=10**400: {proc.stdout}{proc.stderr}")
+            data = _parse_single_json(proc.stdout)
+            self.assertFalse(data["ok"])
+            self.assertIsNone(data["route"])
+            self.assertIn("[0.0, 1.0]", data["reason"])
 
 
 if __name__ == "__main__":

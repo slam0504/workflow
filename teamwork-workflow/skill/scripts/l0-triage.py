@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -133,9 +134,13 @@ class TriageDecision:
 
 
 def _is_finite_number(val: Any) -> bool:
-    if isinstance(val, bool) or not isinstance(val, (int, float)):
+    if isinstance(val, bool):
         return False
-    return val == val and (val - val) == 0
+    if isinstance(val, int):
+        return True
+    if isinstance(val, float):
+        return math.isfinite(val)
+    return False
 
 
 def _require_non_neg_int(raw: Mapping[str, Any], key: str, label: str) -> int:
@@ -173,10 +178,13 @@ def _require_unit_float(raw: Mapping[str, Any], key: str, label: str) -> float:
     val = raw[key]
     if not _is_finite_number(val):
         raise TriageFormatError(f"{label}.{key} must be a finite number")
-    fval = float(val)
-    if fval < 0.0 or fval > 1.0:
+    if isinstance(val, int):
+        if val < 0 or val > 1:
+            raise TriageFormatError(f"{label}.{key} must be within [0.0, 1.0]")
+        return float(val)
+    if val < 0.0 or val > 1.0:
         raise TriageFormatError(f"{label}.{key} must be within [0.0, 1.0]")
-    return fval
+    return float(val)
 
 
 def _parse_risk_tags(raw: Mapping[str, Any], label: str) -> Tuple[str, ...]:
@@ -261,9 +269,9 @@ def parse_triage_input(
 
 def compute_triage_score(triage_input: TriageInput) -> Tuple[float, Dict[str, float]]:
     """Compute weighted base risk score in [0.0, 1.0] and per-factor breakdown."""
-    files_norm = min(triage_input.changed_files_count / 10.0, 1.0)
-    edges_norm = min(triage_input.cross_module_edges / 5.0, 1.0)
-    failures_norm = min(triage_input.similar_failure_count / 3.0, 1.0)
+    files_norm = min(triage_input.changed_files_count, 10) / 10.0
+    edges_norm = min(triage_input.cross_module_edges, 5) / 5.0
+    failures_norm = min(triage_input.similar_failure_count, 3) / 3.0
     ambiguity_norm = triage_input.spec_ambiguity
     coverage_norm = triage_input.coverage_gap
 
@@ -457,7 +465,7 @@ def _load_json_file(path: Path, label: str) -> Any:
         raise TriageFormatError(f"failed to read {label} file {path}: {exc}") from exc
     try:
         return json.loads(raw_text)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, ValueError) as exc:
         raise TriageFormatError(f"invalid JSON in {label} file {path}: {exc}") from exc
 
 
@@ -552,7 +560,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             }
         )
         return 1
-    except (_CliArgError, TriageError, MetricFormatError) as exc:
+    except (_CliArgError, TriageError, MetricFormatError, OverflowError) as exc:
         if is_batch:
             _emit_json(
                 {
