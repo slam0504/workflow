@@ -453,6 +453,249 @@ run_fixture_only() {
   exit 0
 }
 
+telemetry_paths_overlap() {
+  local cand="${1:-}"
+  local tel="${2:-}"
+  local mode="${3:-all}"
+  local check_ancestors="1"
+  local py_bin="" rc=0
+  local cand_abs="" tel_abs=""
+  local cand_lc="" tel_lc=""
+
+  if [ "$mode" = "direct" ]; then
+    check_ancestors="0"
+  fi
+
+  if [ -z "$cand" ] || [ -z "$tel" ]; then
+    return 0
+  fi
+
+  if py_bin=$(resolve_fixture_python_bin 2>/dev/null); then
+    rc=0
+    PYTHONDONTWRITEBYTECODE=1 "$py_bin" -B -c '
+import os
+import sys
+
+cand_raw = sys.argv[1]
+tel_raw = sys.argv[2]
+check_ancestors = sys.argv[3] == "1"
+
+if not cand_raw or not tel_raw:
+    raise SystemExit(0)
+
+def resolve_existing_realpath(path_str):
+    abs_p = os.path.abspath(path_str)
+    cur = abs_p
+    tail = []
+    while not os.path.lexists(cur):
+        parent, name = os.path.split(cur)
+        if parent == cur:
+            break
+        if name:
+            tail.append(name)
+        cur = parent
+    base_real = os.path.realpath(cur)
+    if tail:
+        return os.path.normpath(os.path.join(base_real, *reversed(tail)))
+    return os.path.normpath(base_real)
+
+def nearest_existing_dir(path_str):
+    cur = os.path.abspath(path_str)
+    while not os.path.exists(cur):
+        if os.path.lexists(cur):
+            break
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return os.path.realpath(cur)
+        cur = parent
+    if os.path.isdir(cur):
+        return os.path.realpath(cur)
+    parent = os.path.dirname(cur)
+    if not parent:
+        parent = cur
+    return os.path.realpath(parent)
+
+def is_case_insensitive_fs(dir_path):
+    try:
+        base_st = os.stat(dir_path)
+        dev = base_st.st_dev
+    except OSError:
+        return sys.platform in ("darwin", "win32", "cygwin", "msys") or os.path.normcase("A") == os.path.normcase("a")
+
+    cur = dir_path
+    while True:
+        try:
+            cur_st = os.stat(cur)
+        except OSError:
+            break
+        if cur_st.st_dev != dev:
+            break
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        try:
+            parent_st = os.stat(parent)
+        except OSError:
+            break
+        if parent_st.st_dev != dev:
+            break
+        name = os.path.basename(cur)
+        if any(c.isascii() and c.isalpha() for c in name):
+            alt = os.path.join(parent, name.swapcase())
+            try:
+                return bool(os.path.samefile(cur, alt))
+            except (FileNotFoundError, NotADirectoryError):
+                return False
+            except OSError:
+                pass
+        cur = parent
+
+    try:
+        checked = 0
+        with os.scandir(dir_path) as it:
+            for entry in it:
+                if checked >= 32:
+                    break
+                try:
+                    est = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if est.st_dev != dev:
+                    continue
+                checked += 1
+                ename = entry.name
+                if any(c.isascii() and c.isalpha() for c in ename):
+                    alt = os.path.join(dir_path, ename.swapcase())
+                    try:
+                        if entry.is_symlink():
+                            st1 = os.lstat(entry.path)
+                            st2 = os.lstat(alt)
+                            return (st1.st_dev, st1.st_ino) == (st2.st_dev, st2.st_ino)
+                        return bool(os.path.samefile(entry.path, alt))
+                    except (FileNotFoundError, NotADirectoryError):
+                        return False
+                    except OSError:
+                        continue
+    except OSError:
+        pass
+
+    return sys.platform in ("darwin", "win32", "cygwin", "msys") or os.path.normcase("A") == os.path.normcase("a")
+
+def build_variants(path_str):
+    norm_p = os.path.normpath(path_str)
+    abs_p = os.path.abspath(path_str)
+    real_p = os.path.realpath(path_str)
+    existing_real_p = resolve_existing_realpath(path_str)
+    existing_real_norm = resolve_existing_realpath(norm_p)
+    all_v = {path_str, norm_p, abs_p, real_p, existing_real_p, existing_real_norm}
+    abs_v = {abs_p, real_p, existing_real_p, existing_real_norm}
+    return all_v, abs_v
+
+def collect_ids(paths):
+    ids = set()
+    for p in paths:
+        for fn in (os.stat, os.lstat):
+            try:
+                st = fn(p)
+                ids.add((st.st_dev, st.st_ino))
+            except (FileNotFoundError, NotADirectoryError):
+                pass
+    return ids
+
+def is_ancestor(anc, desc):
+    if anc == "/":
+        return True
+    return desc.startswith(anc + os.sep)
+
+try:
+    cand_all, cand_abs = build_variants(cand_raw)
+    tel_all, tel_abs = build_variants(tel_raw)
+
+    if cand_all & tel_all:
+        raise SystemExit(0)
+
+    for a in cand_all:
+        for b in tel_all:
+            try:
+                if os.path.samefile(a, b):
+                    raise SystemExit(0)
+            except (FileNotFoundError, NotADirectoryError):
+                pass
+
+    if collect_ids(cand_all) & collect_ids(tel_all):
+        raise SystemExit(0)
+
+    if check_ancestors:
+        for a in cand_abs:
+            for b in tel_abs:
+                if is_ancestor(a, b) or is_ancestor(b, a):
+                    raise SystemExit(0)
+
+    cand_dir = nearest_existing_dir(cand_raw)
+    tel_dir = nearest_existing_dir(tel_raw)
+    if is_case_insensitive_fs(cand_dir) or is_case_insensitive_fs(tel_dir):
+        cand_cf = {p.casefold() for p in cand_all}
+        tel_cf = {p.casefold() for p in tel_all}
+        if cand_cf & tel_cf:
+            raise SystemExit(0)
+        if check_ancestors:
+            cand_abs_cf = {p.casefold() for p in cand_abs}
+            tel_abs_cf = {p.casefold() for p in tel_abs}
+            for a_cf in cand_abs_cf:
+                for b_cf in tel_abs_cf:
+                    if is_ancestor(a_cf, b_cf) or is_ancestor(b_cf, a_cf):
+                        raise SystemExit(0)
+
+    raise SystemExit(1)
+except SystemExit:
+    raise
+except Exception:
+    raise SystemExit(0)
+' "$cand" "$tel" "$check_ancestors" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq 1 ]; then
+      return 1
+    fi
+    return 0
+  fi
+
+  if [ "$cand" = "$tel" ]; then
+    return 0
+  fi
+  cand_abs=$(abspath "$cand")
+  tel_abs=$(abspath "$tel")
+  if [ "$cand_abs" = "$tel_abs" ]; then
+    return 0
+  fi
+  if [ "$check_ancestors" -eq 1 ]; then
+    if is_same_or_inside "$cand_abs" "$tel_abs" || is_same_or_inside "$tel_abs" "$cand_abs"; then
+      return 0
+    fi
+  else
+    if is_same_or_inside "$cand_abs" "$tel_abs"; then
+      return 0
+    fi
+  fi
+  case "$(uname -s 2>/dev/null || true)" in
+    Darwin|MINGW*|MSYS*|CYGWIN*)
+      cand_lc=$(printf '%s' "$cand_abs" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+      tel_lc=$(printf '%s' "$tel_abs" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+      if [ "$cand_lc" = "$tel_lc" ]; then
+        return 0
+      fi
+      if [ "$check_ancestors" -eq 1 ]; then
+        if is_same_or_inside "$cand_lc" "$tel_lc" || is_same_or_inside "$tel_lc" "$cand_lc"; then
+          return 0
+        fi
+      else
+        if is_same_or_inside "$cand_lc" "$tel_lc"; then
+          return 0
+        fi
+      fi
+      ;;
+  esac
+  return 1
+}
+
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --workdir)
@@ -687,6 +930,7 @@ if [ -n "$CONSTRAINTS" ]; then
   CONSTRAINTS=$(abspath "$CONSTRAINTS")
 fi
 
+OUTPUT_RAW="$OUTPUT"
 OUTPUT=$(abspath "$OUTPUT")
 if [ -d "$OUTPUT" ]; then
   OUTPUT=$(cd -P "$OUTPUT" && pwd)
@@ -695,6 +939,7 @@ OUT_DIR=$(dirname "$OUTPUT")
 if [ -z "$LOG_DIR" ]; then
   LOG_DIR="${OUT_DIR}/logs"
 fi
+LOG_DIR_RAW="$LOG_DIR"
 LOG_DIR=$(abspath "$LOG_DIR")
 if [ -d "$LOG_DIR" ]; then
   LOG_DIR=$(cd -P "$LOG_DIR" && pwd)
@@ -707,6 +952,24 @@ fi
 if { [ -n "$VERIFY_CMD" ] || [ "$LOG_DIR_EXPLICIT" -eq 1 ]; } && is_same_or_inside "$LOG_DIR" "$WORKDIR"; then
   printf 'Error: --log-dir must be outside --workdir (%s): %s\n' "$WORKDIR" "$LOG_DIR" >&2
   exit 1
+fi
+
+if [ "$TELEMETRY_FILE_SET" -eq 1 ]; then
+  if telemetry_paths_overlap "$OUTPUT" "$TELEMETRY_FILE" \
+    || { [ "$OUTPUT_RAW" != "$OUTPUT" ] && telemetry_paths_overlap "$OUTPUT_RAW" "$TELEMETRY_FILE"; }; then
+    printf 'Error: --output must not overlap --telemetry-file\n' >&2
+    exit 2
+  fi
+  if [ -n "$VERIFY_CMD" ]; then
+    MS_LOWER=$(printf '%s' "$MILESTONE" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    expected_verify_log="${LOG_DIR}/${MS_LOWER}-r${ROUND}-verify.log"
+    if telemetry_paths_overlap "$expected_verify_log" "$TELEMETRY_FILE" \
+      || telemetry_paths_overlap "$LOG_DIR" "$TELEMETRY_FILE" "direct" \
+      || { [ "$LOG_DIR_RAW" != "$LOG_DIR" ] && telemetry_paths_overlap "$LOG_DIR_RAW" "$TELEMETRY_FILE" "direct"; }; then
+      printf 'Error: verify log or --log-dir must not overlap --telemetry-file\n' >&2
+      exit 2
+    fi
+  fi
 fi
 
 RESOLVED_BASE=""

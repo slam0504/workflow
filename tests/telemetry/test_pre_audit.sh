@@ -231,7 +231,7 @@ run_pre_audit() {
     "$@"
 }
 
-printf '=== 1/9 Omitted telemetry flags (unavailable, backward compat) ===\n'
+printf '=== 1/10 Omitted telemetry flags (unavailable, backward compat) ===\n'
 RUN1="${SCRATCH_TMP}/run1"
 mkdir -p "$RUN1"
 RP1="${RUN1}/review-pack.md"
@@ -245,7 +245,7 @@ sec1=$(extract_section "$RP1" "### 路由遙測")
 assert_contains "case1" "$sec1" "- state: unavailable"
 pass_msg "case1: omitted telemetry flags -> unavailable, exit 0, check-artifacts & confirm-gate clean"
 
-printf '=== 2/9 Missing telemetry file (--opt=val, unavailable, no empty file created) ===\n'
+printf '=== 2/10 Missing telemetry file (--opt=val, unavailable, no empty file created) ===\n'
 RUN2="${SCRATCH_TMP}/run2"
 mkdir -p "$RUN2"
 RP2="${RUN2}/review-pack.md"
@@ -264,7 +264,7 @@ sec2=$(extract_section "$RP2" "### 路由遙測")
 assert_contains "case2" "$sec2" "- state: unavailable"
 pass_msg "case2: nonexistent telemetry file -> unavailable, exit 0, file not created"
 
-printf '=== 3/9 Empty telemetry file (zero state) ===\n'
+printf '=== 3/10 Empty telemetry file (zero state) ===\n'
 RUN3="${SCRATCH_TMP}/run3"
 mkdir -p "$RUN3"
 RP3="${RUN3}/review-pack.md"
@@ -297,7 +297,7 @@ do
 done
 pass_msg "case3: empty telemetry file -> zero state with all zero counters, exit 0"
 
-printf '=== 4/9 Valid file + untripped breaker (should_trip=false) ===\n'
+printf '=== 4/10 Valid file + untripped breaker (should_trip=false) ===\n'
 RUN4="${SCRATCH_TMP}/run4"
 mkdir -p "$RUN4"
 RP4="${RUN4}/review-pack.md"
@@ -335,7 +335,7 @@ do
 done
 pass_msg "case4: valid file + untripped breaker -> available, exit 0, zero trace side effect"
 
-printf '=== 5/9 Valid file + tripped breaker (should_trip=true) + --record-outcome ===\n'
+printf '=== 5/10 Valid file + tripped breaker (should_trip=true) + --record-outcome ===\n'
 RUN5="${SCRATCH_TMP}/run5"
 mkdir -p "$RUN5"
 RP5="${RUN5}/review-pack.md"
@@ -391,7 +391,7 @@ assert summary["breaker_recommend_count"] == 1
 fi
 pass_msg "case5: tripped breaker + outcome -> exit 0, zero trace side effect, exact JSONL parity"
 
-printf '=== 6/9 Default allowed-root boundary when --telemetry-allowed-root is omitted ===\n'
+printf '=== 6/10 Default allowed-root boundary when --telemetry-allowed-root is omitted ===\n'
 RUN6="${SCRATCH_TMP}/run6"
 mkdir -p "$RUN6"
 RP6A="${RUN6}/review-pack-inside.md"
@@ -421,7 +421,7 @@ assert_check_artifacts "case6b" "$RP6B"
 assert_no_path_leak "case6b" "$RP6B"
 pass_msg "case6: omitted --telemetry-allowed-root enforces default .scratch boundary (inside=0, outside=2)"
 
-printf '=== 7/9 Fail-closed invalid telemetry targets (corrupt/dotdot/tmp/symlink/downgrade/abort/oversize/bad-breaker) ===\n'
+printf '=== 7/10 Fail-closed invalid telemetry targets (corrupt/dotdot/tmp/symlink/downgrade/abort/oversize/bad-breaker) ===\n'
 RUN7="${SCRATCH_TMP}/run7"
 mkdir -p "$RUN7"
 
@@ -542,7 +542,7 @@ assert_check_artifacts "case7h" "$RP7H"
 assert_no_path_leak "case7h" "$RP7H"
 pass_msg "case7: all 8 fail-closed invalid telemetry cases exited 2 with zero mutation and zero path leak"
 
-printf '=== 8/9 Invalid CLI flag values & combinations (fail-closed exit 2) ===\n'
+printf '=== 8/10 Invalid CLI flag values & combinations (fail-closed exit 2) ===\n'
 RUN8="${SCRATCH_TMP}/run8"
 mkdir -p "$RUN8"
 RP8="${RUN8}/rp-invalid-args.md"
@@ -580,7 +580,7 @@ expect_exit_2 "invalid_outcome_enum" --telemetry-file "$TEL8" --telemetry-allowe
 [ "$(sha256_file "$TEL8")" = "$tel8_sha" ] || fail_msg "case8: telemetry file mutated on invalid CLI combo"
 pass_msg "case8: all 17 invalid flag value & combination checks exited 2 with zero file mutation"
 
-printf '=== 9/9 Internal probe degradation (unknown) & --fixture-only regression ===\n'
+printf '=== 9/10 Internal probe degradation (unknown) & --fixture-only regression ===\n'
 RUN9="${SCRATCH_TMP}/run9"
 SIM_MISSING_DIR="${RUN9}/sim-missing"
 SIM_EXIT3_DIR="${RUN9}/sim-exit3"
@@ -660,4 +660,207 @@ print("\n".join(hits))
 [ -z "$pycache_hits" ] || fail_msg "case9e: unexpected __pycache__ directories: ${pycache_hits}"
 
 pass_msg "case9: internal probe unknown degradation, hard-block preservation, --fixture-only, and zero __pycache__"
+
+printf '=== 10/10 Reject --output / verify log overlapping --telemetry-file (B1 fail-closed) ===\n'
+RUN10="${SCRATCH_TMP}/run10"
+mkdir -p "$RUN10"
+TEL10="${RUN10}/routing-telemetry.jsonl"
+printf '%s\n' '{"schema":"routing-telemetry/1","event_type":"triage","task_id":"T-b1-1","ts":"2026-12-30T12:00:00Z","features":{"changed_files_count":1,"cross_module_edges":0,"similar_failure_count":0,"spec_ambiguity":0.1,"coverage_gap":0.0,"matched_risk_tags":[]},"score":0.1,"risk_level":"low","l0_route":"fast","adopted_route":"standard"}' > "$TEL10"
+tel10_sha=$(sha256_file "$TEL10")
+
+assert_tel10_intact() {
+  local label="$1"
+  local expected_count="$2"
+  local sum_json=""
+  [ "$(sha256_file "$TEL10")" = "$tel10_sha" ] || fail_msg "${label}: TEL10 was mutated"
+  sum_json=$("$PY_BIN" -B "$STATE_GATE" telemetry summarize --json --allowed-root "$RUN10" --file "$TEL10") || fail_msg "${label}: summarize failed"
+  "$PY_BIN" -B -c '
+import json, sys
+data = json.loads(sys.argv[1])
+assert data["state"] == "available", data
+assert data["event_count"] == int(sys.argv[2]), data
+' "$sum_json" "$expected_count" || fail_msg "${label}: unexpected summarize output: ${sum_json}"
+}
+
+# 10a: Direct same path
+rc=0
+err10a=$(run_pre_audit \
+  --output "$TEL10" \
+  --telemetry-file "$TEL10" \
+  --telemetry-allowed-root "$RUN10" 2>&1) || rc=$?
+[ "$rc" -eq 2 ] || fail_msg "case10a: expected exit 2, got ${rc}"
+assert_contains "case10a" "$err10a" "Error: --output must not overlap --telemetry-file"
+assert_tel10_intact "case10a" 1
+
+# 10b: Same path with write flags (--breaker-input + --record-outcome) must block BEFORE writing
+rc=0
+err10b=$(run_pre_audit \
+  --output "$TEL10" \
+  --telemetry-file "$TEL10" \
+  --telemetry-allowed-root "$RUN10" \
+  --breaker-input "$BRK_OK" \
+  --task-id "T-b1-1" \
+  --record-outcome "passed" 2>&1) || rc=$?
+[ "$rc" -eq 2 ] || fail_msg "case10b: expected exit 2, got ${rc}"
+assert_contains "case10b" "$err10b" "Error: --output must not overlap --telemetry-file"
+assert_tel10_intact "case10b" 1
+
+# 10c: Non-canonical path, symlink alias, and hardlink alias
+rc=0
+run_pre_audit \
+  --output "${RUN10}/./sub/../routing-telemetry.jsonl" \
+  --telemetry-file "$TEL10" \
+  --telemetry-allowed-root "$RUN10" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail_msg "case10c_noncanon: expected exit 2, got ${rc}"
+assert_tel10_intact "case10c_noncanon" 1
+
+RP10_SYMLINK="${RUN10}/rp-link.md"
+ln -s "$TEL10" "$RP10_SYMLINK"
+rc=0
+run_pre_audit \
+  --output "$RP10_SYMLINK" \
+  --telemetry-file "$TEL10" \
+  --telemetry-allowed-root "$RUN10" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail_msg "case10c_symlink: expected exit 2, got ${rc}"
+[ -L "$RP10_SYMLINK" ] || fail_msg "case10c_symlink: symlink was replaced"
+assert_tel10_intact "case10c_symlink" 1
+
+RP10_HARDLINK="${RUN10}/rp-hardlink.md"
+ln "$TEL10" "$RP10_HARDLINK"
+rc=0
+run_pre_audit \
+  --output "$RP10_HARDLINK" \
+  --telemetry-file "$TEL10" \
+  --telemetry-allowed-root "$RUN10" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail_msg "case10c_hardlink: expected exit 2, got ${rc}"
+assert_tel10_intact "case10c_hardlink" 1
+
+# 10d: Non-existent telemetry target + --breaker-input must not create the file
+NEW_TEL10="${RUN10}/new-tel.jsonl"
+[ ! -e "$NEW_TEL10" ] || fail_msg "case10d: fixture already exists"
+rc=0
+run_pre_audit \
+  --output "$NEW_TEL10" \
+  --telemetry-file "$NEW_TEL10" \
+  --telemetry-allowed-root "$RUN10" \
+  --breaker-input "$BRK_OK" \
+  --task-id "T-b1-new" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail_msg "case10d: expected exit 2, got ${rc}"
+[ ! -e "$NEW_TEL10" ] || fail_msg "case10d: nonexistent telemetry file must not be created"
+
+# 10e: VERIFY_LOG collision rejected (exit 2), while legitimate --log-dir "$RUN10" succeeds (exit 0)
+mkdir -p "${RUN10}/logs"
+VLOG_TEL10="${RUN10}/logs/m1-r1-verify.log"
+printf '%s\n' '{"schema":"routing-telemetry/1","event_type":"outcome","task_id":"T-b1-vlog","ts":"2026-12-30T12:00:00Z","result":"passed"}' > "$VLOG_TEL10"
+vlog_tel10_sha=$(sha256_file "$VLOG_TEL10")
+RP10_VLOG_COLLIDE="${RUN10}/rp-vlog-collide.md"
+rc=0
+run_pre_audit \
+  --output "$RP10_VLOG_COLLIDE" \
+  --telemetry-file "$VLOG_TEL10" \
+  --telemetry-allowed-root "$RUN10" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail_msg "case10e_collide: expected exit 2, got ${rc}"
+[ "$(sha256_file "$VLOG_TEL10")" = "$vlog_tel10_sha" ] || fail_msg "case10e_collide: VLOG_TEL10 was mutated"
+[ ! -e "$RP10_VLOG_COLLIDE" ] || fail_msg "case10e_collide: review-pack should not be created on early exit 2"
+
+RP10_OK="${RUN10}/rp-ok.md"
+rc=0
+run_pre_audit \
+  --output "$RP10_OK" \
+  --log-dir "$RUN10" \
+  --telemetry-file "$TEL10" \
+  --telemetry-allowed-root "$RUN10" \
+  --breaker-input "$BRK_OK" \
+  --task-id "T-b1-1" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 0 ] || fail_msg "case10e_ok: legitimate --log-dir <run-dir> expected exit 0, got ${rc}"
+assert_check_artifacts "case10e_ok" "$RP10_OK"
+assert_confirm_gate_clean "case10e_ok" "$RP10_OK" "$CLEAN_PREV_AUDIT"
+[ -f "${RUN10}/m1-r1-verify.log" ] || fail_msg "case10e_ok: expected verify log not created"
+sec10e=$(extract_section "$RP10_OK" "### 路由遙測")
+assert_contains "case10e_ok" "$sec10e" "- event_count: 2"
+
+# 10f: Case-insensitive filesystem alias tests (non-existent targets, existing target, verify-log alias, non-colliding uppercase)
+is_ci_fs10=$("$PY_BIN" -B -c '
+import os, sys
+p = os.path.abspath(sys.argv[1])
+parent, name = os.path.split(p)
+alt = os.path.join(parent, name.swapcase())
+try:
+    print("1" if (alt != p and os.path.samefile(p, alt)) else "0")
+except (FileNotFoundError, NotADirectoryError):
+    print("0")
+' "$RUN10")
+
+if [ "$is_ci_fs10" = "1" ]; then
+  # 10f-1: Both paths non-existent, differing only in case + --breaker-input + --task-id
+  NEW_TEL10_UPPER="${RUN10}/NEW-TEL-CASE.JSONL"
+  NEW_TEL10_LOWER="${RUN10}/new-tel-case.jsonl"
+  [ ! -e "$NEW_TEL10_UPPER" ] || fail_msg "case10f_new_alias: upper path already exists"
+  [ ! -e "$NEW_TEL10_LOWER" ] || fail_msg "case10f_new_alias: lower path already exists"
+  rc=0
+  err10f1=$(run_pre_audit \
+    --output "$NEW_TEL10_UPPER" \
+    --telemetry-file "$NEW_TEL10_LOWER" \
+    --telemetry-allowed-root "$RUN10" \
+    --breaker-input "$BRK_OK" \
+    --task-id "T-b1-case-new" 2>&1) || rc=$?
+  [ "$rc" -eq 2 ] || fail_msg "case10f_new_alias: expected exit 2, got ${rc}"
+  assert_contains "case10f_new_alias" "$err10f1" "Error: --output must not overlap --telemetry-file"
+  [ ! -e "$NEW_TEL10_UPPER" ] || fail_msg "case10f_new_alias: upper output must not be created"
+  [ ! -e "$NEW_TEL10_LOWER" ] || fail_msg "case10f_new_alias: lower telemetry file must not be created"
+  "$PY_BIN" -B -c '
+import os, sys
+for entry in os.scandir(sys.argv[1]):
+    if entry.name.casefold() == "new-tel-case.jsonl":
+        raise SystemExit(1)
+' "$RUN10" || fail_msg "case10f_new_alias: case-insensitive scan found unexpected new-tel-case.jsonl artifact"
+
+  # 10f-2: Case alias of existing telemetry file + --breaker-input + --record-outcome
+  tel10_sha=$(sha256_file "$TEL10")
+  rc=0
+  err10f2=$(run_pre_audit \
+    --output "${RUN10}/ROUTING-TELEMETRY.JSONL" \
+    --telemetry-file "$TEL10" \
+    --telemetry-allowed-root "$RUN10" \
+    --breaker-input "$BRK_OK" \
+    --task-id "T-b1-1" \
+    --record-outcome "passed" 2>&1) || rc=$?
+  [ "$rc" -eq 2 ] || fail_msg "case10f_existing_alias: expected exit 2, got ${rc}"
+  assert_contains "case10f_existing_alias" "$err10f2" "Error: --output must not overlap --telemetry-file"
+  assert_tel10_intact "case10f_existing_alias" 2
+
+  # 10f-3: Case alias of non-existent expected VERIFY_LOG
+  rm -rf "${RUN10}/logs"
+  VLOG_TEL10_UPPER="${RUN10}/LOGS/M1-R1-VERIFY.LOG"
+  VLOG_TEL10_LOWER="${RUN10}/logs/m1-r1-verify.log"
+  RP10_CASE_LOG="${RUN10}/rp-case-log.md"
+  [ ! -e "$VLOG_TEL10_LOWER" ] || fail_msg "case10f_vlog_alias: lower verify log already exists"
+  [ ! -e "$RP10_CASE_LOG" ] || fail_msg "case10f_vlog_alias: review-pack already exists"
+  rc=0
+  err10f3=$(run_pre_audit \
+    --output "$RP10_CASE_LOG" \
+    --telemetry-file "$VLOG_TEL10_UPPER" \
+    --telemetry-allowed-root "$RUN10" \
+    --verify-cmd "true" 2>&1) || rc=$?
+  [ "$rc" -eq 2 ] || fail_msg "case10f_vlog_alias: expected exit 2, got ${rc}"
+  assert_contains "case10f_vlog_alias" "$err10f3" "Error: verify log or --log-dir must not overlap --telemetry-file"
+  [ ! -e "$VLOG_TEL10_LOWER" ] || fail_msg "case10f_vlog_alias: lower verify log must not be created"
+  [ ! -e "$VLOG_TEL10_UPPER" ] || fail_msg "case10f_vlog_alias: upper telemetry file must not be created"
+  [ ! -e "$RP10_CASE_LOG" ] || fail_msg "case10f_vlog_alias: review-pack must not be created"
+
+  # 10f-4: Distinct filename in uppercase must not be falsely rejected
+  RP10_UPPER_OK="${RUN10}/REVIEW-PACK-UPPER.MD"
+  rc=0
+  run_pre_audit \
+    --output "$RP10_UPPER_OK" \
+    --telemetry-file "$TEL10" \
+    --telemetry-allowed-root "$RUN10" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || fail_msg "case10f_upper_ok: expected exit 0, got ${rc}"
+  [ -f "$RP10_UPPER_OK" ] || fail_msg "case10f_upper_ok: expected review-pack not created"
+  assert_check_artifacts "case10f_upper_ok" "$RP10_UPPER_OK"
+  assert_confirm_gate_clean "case10f_upper_ok" "$RP10_UPPER_OK" "$CLEAN_PREV_AUDIT"
+  assert_tel10_intact "case10f_upper_ok" 2
+fi
+
+pass_msg "case10: overlap guard rejects direct/write/noncanon/symlink/hardlink/new/verify-log/case-alias collisions (exit 2) while allowing valid --log-dir <run-dir> and distinct uppercase paths (exit 0)"
 printf '[PASS] tests/telemetry/test_pre_audit.sh completed (%s groups passed)\n' "$PASS_COUNT"
