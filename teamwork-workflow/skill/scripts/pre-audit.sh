@@ -20,6 +20,16 @@ BASE_REF=""
 VERIFY_CMD=""
 MAX_LOG_LINES="30"
 FIXTURE_ONLY=0
+TELEMETRY_FILE=""
+TELEMETRY_FILE_SET=0
+TELEMETRY_ALLOWED_ROOT=""
+TELEMETRY_ALLOWED_ROOT_SET=0
+BREAKER_INPUT=""
+BREAKER_INPUT_SET=0
+TASK_ID=""
+TASK_ID_SET=0
+RECORD_OUTCOME=""
+RECORD_OUTCOME_SET=0
 
 usage() {
   printf '%s\n' \
@@ -39,6 +49,12 @@ usage() {
     '  --base-ref <ref>          Optional git base ref for diff (default: HEAD)' \
     '  --verify-cmd <cmd>        Required verification command (isolated Bash with pipefail)' \
     '  --max-log-lines <N>       Max tail lines embedded in review-pack (default: 30)' \
+    '  --telemetry-file <file>   Optional routing-telemetry JSONL path' \
+    '  --telemetry-allowed-root <dir>' \
+    '                            Optional allowed-root boundary for telemetry operations' \
+    '  --breaker-input <json>    Optional circuit-breaker input JSON (requires --telemetry-file & --task-id)' \
+    '  --task-id <id>            Optional task ID for telemetry writes' \
+    '  --record-outcome <result> Optional outcome (passed|failed|reworked|escalated; requires --telemetry-file & --task-id)' \
     '  --fixture-only            Run offline read-only triage & breaker fixture checks and exit' \
     '  -h, --help                Show this help message'
 }
@@ -51,6 +67,22 @@ require_opt_val() {
     printf 'Error: %s requires a non-empty value\n' "$opt" >&2
     exit 1
   fi
+}
+
+require_telemetry_opt_val() {
+  local opt="$1"
+  local argc="$2"
+  local val="${3:-}"
+  if [ "$argc" -lt 2 ] || [ -z "$val" ] || [[ ! "$val" =~ [^[:space:]] ]]; then
+    printf 'Error: %s requires a non-empty value\n' "$opt" >&2
+    exit 2
+  fi
+  case "$val" in
+    --*)
+      printf 'Error: %s requires a non-empty value\n' "$opt" >&2
+      exit 2
+      ;;
+  esac
 }
 
 _tw_resolve_script_dir() {
@@ -421,6 +453,249 @@ run_fixture_only() {
   exit 0
 }
 
+telemetry_paths_overlap() {
+  local cand="${1:-}"
+  local tel="${2:-}"
+  local mode="${3:-all}"
+  local check_ancestors="1"
+  local py_bin="" rc=0
+  local cand_abs="" tel_abs=""
+  local cand_lc="" tel_lc=""
+
+  if [ "$mode" = "direct" ]; then
+    check_ancestors="0"
+  fi
+
+  if [ -z "$cand" ] || [ -z "$tel" ]; then
+    return 0
+  fi
+
+  if py_bin=$(resolve_fixture_python_bin 2>/dev/null); then
+    rc=0
+    PYTHONDONTWRITEBYTECODE=1 "$py_bin" -B -c '
+import os
+import sys
+
+cand_raw = sys.argv[1]
+tel_raw = sys.argv[2]
+check_ancestors = sys.argv[3] == "1"
+
+if not cand_raw or not tel_raw:
+    raise SystemExit(0)
+
+def resolve_existing_realpath(path_str):
+    abs_p = os.path.abspath(path_str)
+    cur = abs_p
+    tail = []
+    while not os.path.lexists(cur):
+        parent, name = os.path.split(cur)
+        if parent == cur:
+            break
+        if name:
+            tail.append(name)
+        cur = parent
+    base_real = os.path.realpath(cur)
+    if tail:
+        return os.path.normpath(os.path.join(base_real, *reversed(tail)))
+    return os.path.normpath(base_real)
+
+def nearest_existing_dir(path_str):
+    cur = os.path.abspath(path_str)
+    while not os.path.exists(cur):
+        if os.path.lexists(cur):
+            break
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return os.path.realpath(cur)
+        cur = parent
+    if os.path.isdir(cur):
+        return os.path.realpath(cur)
+    parent = os.path.dirname(cur)
+    if not parent:
+        parent = cur
+    return os.path.realpath(parent)
+
+def is_case_insensitive_fs(dir_path):
+    try:
+        base_st = os.stat(dir_path)
+        dev = base_st.st_dev
+    except OSError:
+        return sys.platform in ("darwin", "win32", "cygwin", "msys") or os.path.normcase("A") == os.path.normcase("a")
+
+    cur = dir_path
+    while True:
+        try:
+            cur_st = os.stat(cur)
+        except OSError:
+            break
+        if cur_st.st_dev != dev:
+            break
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        try:
+            parent_st = os.stat(parent)
+        except OSError:
+            break
+        if parent_st.st_dev != dev:
+            break
+        name = os.path.basename(cur)
+        if any(c.isascii() and c.isalpha() for c in name):
+            alt = os.path.join(parent, name.swapcase())
+            try:
+                return bool(os.path.samefile(cur, alt))
+            except (FileNotFoundError, NotADirectoryError):
+                return False
+            except OSError:
+                pass
+        cur = parent
+
+    try:
+        checked = 0
+        with os.scandir(dir_path) as it:
+            for entry in it:
+                if checked >= 32:
+                    break
+                try:
+                    est = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if est.st_dev != dev:
+                    continue
+                checked += 1
+                ename = entry.name
+                if any(c.isascii() and c.isalpha() for c in ename):
+                    alt = os.path.join(dir_path, ename.swapcase())
+                    try:
+                        if entry.is_symlink():
+                            st1 = os.lstat(entry.path)
+                            st2 = os.lstat(alt)
+                            return (st1.st_dev, st1.st_ino) == (st2.st_dev, st2.st_ino)
+                        return bool(os.path.samefile(entry.path, alt))
+                    except (FileNotFoundError, NotADirectoryError):
+                        return False
+                    except OSError:
+                        continue
+    except OSError:
+        pass
+
+    return sys.platform in ("darwin", "win32", "cygwin", "msys") or os.path.normcase("A") == os.path.normcase("a")
+
+def build_variants(path_str):
+    norm_p = os.path.normpath(path_str)
+    abs_p = os.path.abspath(path_str)
+    real_p = os.path.realpath(path_str)
+    existing_real_p = resolve_existing_realpath(path_str)
+    existing_real_norm = resolve_existing_realpath(norm_p)
+    all_v = {path_str, norm_p, abs_p, real_p, existing_real_p, existing_real_norm}
+    abs_v = {abs_p, real_p, existing_real_p, existing_real_norm}
+    return all_v, abs_v
+
+def collect_ids(paths):
+    ids = set()
+    for p in paths:
+        for fn in (os.stat, os.lstat):
+            try:
+                st = fn(p)
+                ids.add((st.st_dev, st.st_ino))
+            except (FileNotFoundError, NotADirectoryError):
+                pass
+    return ids
+
+def is_ancestor(anc, desc):
+    if anc == "/":
+        return True
+    return desc.startswith(anc + os.sep)
+
+try:
+    cand_all, cand_abs = build_variants(cand_raw)
+    tel_all, tel_abs = build_variants(tel_raw)
+
+    if cand_all & tel_all:
+        raise SystemExit(0)
+
+    for a in cand_all:
+        for b in tel_all:
+            try:
+                if os.path.samefile(a, b):
+                    raise SystemExit(0)
+            except (FileNotFoundError, NotADirectoryError):
+                pass
+
+    if collect_ids(cand_all) & collect_ids(tel_all):
+        raise SystemExit(0)
+
+    if check_ancestors:
+        for a in cand_abs:
+            for b in tel_abs:
+                if is_ancestor(a, b) or is_ancestor(b, a):
+                    raise SystemExit(0)
+
+    cand_dir = nearest_existing_dir(cand_raw)
+    tel_dir = nearest_existing_dir(tel_raw)
+    if is_case_insensitive_fs(cand_dir) or is_case_insensitive_fs(tel_dir):
+        cand_cf = {p.casefold() for p in cand_all}
+        tel_cf = {p.casefold() for p in tel_all}
+        if cand_cf & tel_cf:
+            raise SystemExit(0)
+        if check_ancestors:
+            cand_abs_cf = {p.casefold() for p in cand_abs}
+            tel_abs_cf = {p.casefold() for p in tel_abs}
+            for a_cf in cand_abs_cf:
+                for b_cf in tel_abs_cf:
+                    if is_ancestor(a_cf, b_cf) or is_ancestor(b_cf, a_cf):
+                        raise SystemExit(0)
+
+    raise SystemExit(1)
+except SystemExit:
+    raise
+except Exception:
+    raise SystemExit(0)
+' "$cand" "$tel" "$check_ancestors" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq 1 ]; then
+      return 1
+    fi
+    return 0
+  fi
+
+  if [ "$cand" = "$tel" ]; then
+    return 0
+  fi
+  cand_abs=$(abspath "$cand")
+  tel_abs=$(abspath "$tel")
+  if [ "$cand_abs" = "$tel_abs" ]; then
+    return 0
+  fi
+  if [ "$check_ancestors" -eq 1 ]; then
+    if is_same_or_inside "$cand_abs" "$tel_abs" || is_same_or_inside "$tel_abs" "$cand_abs"; then
+      return 0
+    fi
+  else
+    if is_same_or_inside "$cand_abs" "$tel_abs"; then
+      return 0
+    fi
+  fi
+  case "$(uname -s 2>/dev/null || true)" in
+    Darwin|MINGW*|MSYS*|CYGWIN*)
+      cand_lc=$(printf '%s' "$cand_abs" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+      tel_lc=$(printf '%s' "$tel_abs" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+      if [ "$cand_lc" = "$tel_lc" ]; then
+        return 0
+      fi
+      if [ "$check_ancestors" -eq 1 ]; then
+        if is_same_or_inside "$cand_lc" "$tel_lc" || is_same_or_inside "$tel_lc" "$cand_lc"; then
+          return 0
+        fi
+      else
+        if is_same_or_inside "$cand_lc" "$tel_lc"; then
+          return 0
+        fi
+      fi
+      ;;
+  esac
+  return 1
+}
+
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --workdir)
@@ -479,6 +754,81 @@ while [ "$#" -gt 0 ]; do
       MAX_LOG_LINES="$2"
       shift 2
       ;;
+    --telemetry-file)
+      require_telemetry_opt_val "$1" "$#" "${2:-}"
+      TELEMETRY_FILE="$2"
+      TELEMETRY_FILE_SET=1
+      shift 2
+      ;;
+    --telemetry-file=*)
+      TELEMETRY_FILE="${1#--telemetry-file=}"
+      if [ -z "$TELEMETRY_FILE" ] || [[ ! "$TELEMETRY_FILE" =~ [^[:space:]] ]]; then
+        printf 'Error: --telemetry-file requires a non-empty value\n' >&2
+        exit 2
+      fi
+      TELEMETRY_FILE_SET=1
+      shift
+      ;;
+    --telemetry-allowed-root)
+      require_telemetry_opt_val "$1" "$#" "${2:-}"
+      TELEMETRY_ALLOWED_ROOT="$2"
+      TELEMETRY_ALLOWED_ROOT_SET=1
+      shift 2
+      ;;
+    --telemetry-allowed-root=*)
+      TELEMETRY_ALLOWED_ROOT="${1#--telemetry-allowed-root=}"
+      if [ -z "$TELEMETRY_ALLOWED_ROOT" ] || [[ ! "$TELEMETRY_ALLOWED_ROOT" =~ [^[:space:]] ]]; then
+        printf 'Error: --telemetry-allowed-root requires a non-empty value\n' >&2
+        exit 2
+      fi
+      TELEMETRY_ALLOWED_ROOT_SET=1
+      shift
+      ;;
+    --breaker-input)
+      require_telemetry_opt_val "$1" "$#" "${2:-}"
+      BREAKER_INPUT="$2"
+      BREAKER_INPUT_SET=1
+      shift 2
+      ;;
+    --breaker-input=*)
+      BREAKER_INPUT="${1#--breaker-input=}"
+      if [ -z "$BREAKER_INPUT" ] || [[ ! "$BREAKER_INPUT" =~ [^[:space:]] ]]; then
+        printf 'Error: --breaker-input requires a non-empty value\n' >&2
+        exit 2
+      fi
+      BREAKER_INPUT_SET=1
+      shift
+      ;;
+    --task-id)
+      require_telemetry_opt_val "$1" "$#" "${2:-}"
+      TASK_ID="$2"
+      TASK_ID_SET=1
+      shift 2
+      ;;
+    --task-id=*)
+      TASK_ID="${1#--task-id=}"
+      if [ -z "$TASK_ID" ] || [[ ! "$TASK_ID" =~ [^[:space:]] ]]; then
+        printf 'Error: --task-id requires a non-empty value\n' >&2
+        exit 2
+      fi
+      TASK_ID_SET=1
+      shift
+      ;;
+    --record-outcome)
+      require_telemetry_opt_val "$1" "$#" "${2:-}"
+      RECORD_OUTCOME="$2"
+      RECORD_OUTCOME_SET=1
+      shift 2
+      ;;
+    --record-outcome=*)
+      RECORD_OUTCOME="${1#--record-outcome=}"
+      if [ -z "$RECORD_OUTCOME" ] || [[ ! "$RECORD_OUTCOME" =~ [^[:space:]] ]]; then
+        printf 'Error: --record-outcome requires a non-empty value\n' >&2
+        exit 2
+      fi
+      RECORD_OUTCOME_SET=1
+      shift
+      ;;
     --fixture-only)
       FIXTURE_ONLY=1
       shift
@@ -497,6 +847,30 @@ done
 
 if [ "$FIXTURE_ONLY" -eq 1 ]; then
   run_fixture_only
+fi
+
+if [ "$TELEMETRY_ALLOWED_ROOT_SET" -eq 1 ] && [ "$TELEMETRY_FILE_SET" -eq 0 ]; then
+  printf 'Error: --telemetry-allowed-root requires --telemetry-file\n' >&2
+  exit 2
+fi
+if [ "$BREAKER_INPUT_SET" -eq 1 ]; then
+  if [ "$TELEMETRY_FILE_SET" -eq 0 ] || [ "$TASK_ID_SET" -eq 0 ]; then
+    printf 'Error: --breaker-input requires both --telemetry-file and --task-id\n' >&2
+    exit 2
+  fi
+fi
+if [ "$RECORD_OUTCOME_SET" -eq 1 ]; then
+  if [ "$TELEMETRY_FILE_SET" -eq 0 ] || [ "$TASK_ID_SET" -eq 0 ]; then
+    printf 'Error: --record-outcome requires both --telemetry-file and --task-id\n' >&2
+    exit 2
+  fi
+  case "$RECORD_OUTCOME" in
+    passed|failed|reworked|escalated) ;;
+    *)
+      printf 'Error: --record-outcome must be one of passed|failed|reworked|escalated\n' >&2
+      exit 2
+      ;;
+  esac
 fi
 
 if [ -z "$WORKDIR" ] || [ -z "$MILESTONES" ] || [ -z "$MILESTONE" ] || [ -z "$ROUND" ] || [ -z "$OUTPUT" ]; then
@@ -556,6 +930,7 @@ if [ -n "$CONSTRAINTS" ]; then
   CONSTRAINTS=$(abspath "$CONSTRAINTS")
 fi
 
+OUTPUT_RAW="$OUTPUT"
 OUTPUT=$(abspath "$OUTPUT")
 if [ -d "$OUTPUT" ]; then
   OUTPUT=$(cd -P "$OUTPUT" && pwd)
@@ -564,6 +939,7 @@ OUT_DIR=$(dirname "$OUTPUT")
 if [ -z "$LOG_DIR" ]; then
   LOG_DIR="${OUT_DIR}/logs"
 fi
+LOG_DIR_RAW="$LOG_DIR"
 LOG_DIR=$(abspath "$LOG_DIR")
 if [ -d "$LOG_DIR" ]; then
   LOG_DIR=$(cd -P "$LOG_DIR" && pwd)
@@ -576,6 +952,24 @@ fi
 if { [ -n "$VERIFY_CMD" ] || [ "$LOG_DIR_EXPLICIT" -eq 1 ]; } && is_same_or_inside "$LOG_DIR" "$WORKDIR"; then
   printf 'Error: --log-dir must be outside --workdir (%s): %s\n' "$WORKDIR" "$LOG_DIR" >&2
   exit 1
+fi
+
+if [ "$TELEMETRY_FILE_SET" -eq 1 ]; then
+  if telemetry_paths_overlap "$OUTPUT" "$TELEMETRY_FILE" \
+    || { [ "$OUTPUT_RAW" != "$OUTPUT" ] && telemetry_paths_overlap "$OUTPUT_RAW" "$TELEMETRY_FILE"; }; then
+    printf 'Error: --output must not overlap --telemetry-file\n' >&2
+    exit 2
+  fi
+  if [ -n "$VERIFY_CMD" ]; then
+    MS_LOWER=$(printf '%s' "$MILESTONE" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    expected_verify_log="${LOG_DIR}/${MS_LOWER}-r${ROUND}-verify.log"
+    if telemetry_paths_overlap "$expected_verify_log" "$TELEMETRY_FILE" \
+      || telemetry_paths_overlap "$LOG_DIR" "$TELEMETRY_FILE" "direct" \
+      || { [ "$LOG_DIR_RAW" != "$LOG_DIR" ] && telemetry_paths_overlap "$LOG_DIR_RAW" "$TELEMETRY_FILE" "direct"; }; then
+      printf 'Error: verify log or --log-dir must not overlap --telemetry-file\n' >&2
+      exit 2
+    fi
+  fi
 fi
 
 RESOLVED_BASE=""
@@ -615,6 +1009,7 @@ CONSTRAINTS_IDX_FILE=""
 CONSTRAINTS_MATCH_NR_FILE=""
 MATCHED_CONSTRAINTS_FILE=""
 TOUCHED_FILES_FILE=""
+TELEMETRY_SECTION_FILE=""
 RP_TMP=""
 OUT_TMP=""
 
@@ -639,6 +1034,7 @@ cleanup() {
     "${CONSTRAINTS_MATCH_NR_FILE:-}" \
     "${MATCHED_CONSTRAINTS_FILE:-}" \
     "${TOUCHED_FILES_FILE:-}" \
+    "${TELEMETRY_SECTION_FILE:-}" \
     "${RP_TMP:-}" \
     "${OUT_TMP:-}"
   if [ -n "${TMP_DIR:-}" ] && [ -d "${TMP_DIR:-}" ]; then
@@ -666,6 +1062,7 @@ CONSTRAINTS_IDX_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-cidx.XXXXXX") || exit 1
 CONSTRAINTS_MATCH_NR_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-cnr.XXXXXX") || exit 1
 MATCHED_CONSTRAINTS_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-cmatched.XXXXXX") || exit 1
 TOUCHED_FILES_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-touched.XXXXXX") || exit 1
+TELEMETRY_SECTION_FILE=$(mktemp "${TMPDIR:-/tmp}/preaudit-tel.XXXXXX") || exit 1
 RP_TMP=$(mktemp "${TMPDIR:-/tmp}/preaudit-rp.XXXXXX") || exit 1
 
 # Extract exact target milestone section
@@ -1104,6 +1501,264 @@ if [ -z "$PENDING_RAG_LINE" ]; then
   PENDING_RAG_LINE="Pending RAG Approvals: unknown (pending_script_failed)"
 fi
 
+telemetry_extract_reason() {
+  local py_bin="$1"
+  local raw_json="$2"
+  local fallback="$3"
+  local parsed=""
+  parsed=$(printf '%s' "$raw_json" | PYTHONDONTWRITEBYTECODE=1 "$py_bin" -B -c '
+import json, re, sys
+fallback = sys.argv[1]
+safe_re = re.compile(r"\A[a-z0-9_:-]{1,48}\Z")
+try:
+    obj = json.loads(sys.stdin.read())
+    val = obj.get("reason") if isinstance(obj, dict) else None
+except Exception:
+    val = None
+if isinstance(val, str) and safe_re.fullmatch(val):
+    sys.stdout.write(val)
+else:
+    sys.stdout.write(fallback)
+' "$fallback" 2>/dev/null || true)
+  if [ -n "$parsed" ]; then
+    printf '%s\n' "$parsed"
+  else
+    printf '%s\n' "$fallback"
+  fi
+}
+
+telemetry_check_breaker_tripped_json() {
+  local py_bin="$1"
+  local raw_json="$2"
+  printf '%s' "$raw_json" | PYTHONDONTWRITEBYTECODE=1 "$py_bin" -B -c '
+import json, sys
+try:
+    obj = json.loads(sys.stdin.read())
+except Exception:
+    raise SystemExit(1)
+ok = (
+    isinstance(obj, dict)
+    and obj.get("command") == "record-breaker"
+    and obj.get("event_type") == "breaker"
+    and obj.get("should_trip") is True
+    and obj.get("executed_abort") is False
+)
+raise SystemExit(0 if ok else 1)
+' >/dev/null 2>&1
+}
+
+telemetry_render_summary_json() {
+  local py_bin="$1"
+  local raw_json="$2"
+  local out_file="$3"
+  printf '%s' "$raw_json" | PYTHONDONTWRITEBYTECODE=1 "$py_bin" -B -c '
+import json, re, sys
+
+safe_re = re.compile(r"\A[a-z0-9_:-]{1,48}\Z")
+try:
+    data = json.loads(sys.stdin.read())
+except Exception:
+    raise SystemExit(1)
+if not isinstance(data, dict):
+    raise SystemExit(1)
+
+state = data.get("state")
+if state == "unavailable":
+    sys.stdout.write("- state: unavailable\n")
+    raise SystemExit(0)
+
+if state == "unknown":
+    raw_reason = data.get("reason")
+    reason = raw_reason if (isinstance(raw_reason, str) and safe_re.fullmatch(raw_reason)) else "unknown_error"
+    sys.stdout.write("- state: unknown (" + reason + ")\n")
+    raise SystemExit(0)
+
+if state not in ("available", "zero"):
+    raise SystemExit(1)
+
+int_fields = (
+    "event_count",
+    "task_count",
+    "triage_count",
+    "breaker_event_count",
+    "outcome_count",
+    "breaker_recommend_count",
+    "downgrade_violations",
+)
+vals = {}
+for key in int_fields:
+    v = data.get(key)
+    if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+        raise SystemExit(1)
+    vals[key] = v
+
+dists = {}
+for dkey in ("l0_route_distribution", "adopted_route_distribution"):
+    d = data.get(dkey)
+    if not isinstance(d, dict):
+        raise SystemExit(1)
+    parts = []
+    for route in ("fast", "standard", "mcts"):
+        rv = d.get(route)
+        if isinstance(rv, bool) or not isinstance(rv, int) or rv < 0:
+            raise SystemExit(1)
+        parts.append(route + "=" + str(rv))
+    dists[dkey] = ", ".join(parts)
+
+eaf = data.get("executed_abort_all_false")
+if not isinstance(eaf, bool):
+    raise SystemExit(1)
+eaf_str = "true" if eaf else "false"
+
+lines = [
+    "- state: " + state,
+    "- event_count: " + str(vals["event_count"]),
+    "- task_count: " + str(vals["task_count"]),
+    "- triage_count: " + str(vals["triage_count"]),
+    "- breaker_event_count: " + str(vals["breaker_event_count"]),
+    "- outcome_count: " + str(vals["outcome_count"]),
+    "- l0_route_distribution: " + dists["l0_route_distribution"],
+    "- adopted_route_distribution: " + dists["adopted_route_distribution"],
+    "- breaker_recommend_count: " + str(vals["breaker_recommend_count"]),
+    "- downgrade_violations: " + str(vals["downgrade_violations"]),
+    "- executed_abort_all_false: " + eaf_str,
+]
+sys.stdout.write("\n".join(lines) + "\n")
+' > "$out_file" 2>/dev/null
+}
+
+run_routing_telemetry() {
+  local state_gate="${_TW_SCRIPT_DIR}/l0-state-gate.py"
+  local py_bin=""
+  local probe_rc=0 probe_out="" probe_reason=""
+  local brk_rc=0 brk_out="" brk_reason=""
+  local out_rc=0 out_out="" out_reason=""
+  local sum_rc=0 sum_out="" sum_reason=""
+  local did_write=0
+  local cmd=()
+
+  if [ "$TELEMETRY_FILE_SET" -eq 0 ]; then
+    printf -- '- state: unavailable\n' > "$TELEMETRY_SECTION_FILE"
+    return 0
+  fi
+
+  if [ ! -f "$state_gate" ] || [ ! -r "$state_gate" ]; then
+    printf -- '- state: unknown (missing_state_gate)\n' > "$TELEMETRY_SECTION_FILE"
+    return 0
+  fi
+
+  if ! py_bin=$(resolve_fixture_python_bin 2>/dev/null); then
+    printf -- '- state: unknown (python_unavailable)\n' > "$TELEMETRY_SECTION_FILE"
+    return 0
+  fi
+
+  # Step A: Pre-write summarize probe (strictly omits --allowed-root when caller omitted it)
+  cmd=("$py_bin" -B "$state_gate" telemetry summarize --json)
+  if [ "$TELEMETRY_ALLOWED_ROOT_SET" -eq 1 ]; then
+    cmd+=(--allowed-root "$TELEMETRY_ALLOWED_ROOT")
+  fi
+  cmd+=(--file "$TELEMETRY_FILE")
+
+  probe_rc=0
+  probe_out=$(PYTHONDONTWRITEBYTECODE=1 "${cmd[@]}" 2>/dev/null) || probe_rc=$?
+
+  if [ "$probe_rc" -eq 2 ]; then
+    probe_reason=$(telemetry_extract_reason "$py_bin" "$probe_out" "telemetry_violation")
+    printf -- '- [硬阻塞:路由遙測違規] 路由遙測檢查失敗（reason: %s）\n' "$probe_reason" >> "$HARD_BLOCKS_FILE"
+    HARD_BLOCK=1
+    printf -- '- state: unknown (%s)\n' "$probe_reason" > "$TELEMETRY_SECTION_FILE"
+    return 0
+  elif [ "$probe_rc" -ne 0 ]; then
+    printf -- '- state: unknown (probe_exit_%s)\n' "$probe_rc" > "$TELEMETRY_SECTION_FILE"
+    return 0
+  fi
+
+  if ! telemetry_render_summary_json "$py_bin" "$probe_out" "$TELEMETRY_SECTION_FILE"; then
+    printf -- '- state: unknown (invalid_summary_json)\n' > "$TELEMETRY_SECTION_FILE"
+    return 0
+  fi
+
+  # Step B: Optional record-breaker (2A recommend-only: rc 0 and tripped rc 1 are both valid success)
+  if [ "$BREAKER_INPUT_SET" -eq 1 ]; then
+    cmd=("$py_bin" -B "$state_gate" telemetry record-breaker --input "$BREAKER_INPUT" --task-id "$TASK_ID")
+    if [ "$TELEMETRY_ALLOWED_ROOT_SET" -eq 1 ]; then
+      cmd+=(--allowed-root "$TELEMETRY_ALLOWED_ROOT")
+    fi
+    cmd+=(--file "$TELEMETRY_FILE")
+
+    brk_rc=0
+    brk_out=$(PYTHONDONTWRITEBYTECODE=1 "${cmd[@]}" 2>/dev/null) || brk_rc=$?
+
+    if [ "$brk_rc" -eq 0 ]; then
+      did_write=1
+    elif [ "$brk_rc" -eq 1 ] && telemetry_check_breaker_tripped_json "$py_bin" "$brk_out"; then
+      did_write=1
+    else
+      if [ "$brk_rc" -eq 1 ]; then
+        brk_reason="breaker_invalid_response"
+      else
+        brk_reason=$(telemetry_extract_reason "$py_bin" "$brk_out" "breaker_exit_${brk_rc}")
+      fi
+      printf -- '- [硬阻塞:路由遙測熔斷記錄失敗] 寫入熔斷遙測失敗（reason: %s）\n' "$brk_reason" >> "$HARD_BLOCKS_FILE"
+      HARD_BLOCK=1
+      printf -- '- state: unknown (%s)\n' "$brk_reason" > "$TELEMETRY_SECTION_FILE"
+      return 0
+    fi
+  fi
+
+  # Step C: Optional record-outcome
+  if [ "$RECORD_OUTCOME_SET" -eq 1 ]; then
+    cmd=("$py_bin" -B "$state_gate" telemetry record-outcome --task-id "$TASK_ID" --result "$RECORD_OUTCOME")
+    if [ "$TELEMETRY_ALLOWED_ROOT_SET" -eq 1 ]; then
+      cmd+=(--allowed-root "$TELEMETRY_ALLOWED_ROOT")
+    fi
+    cmd+=(--file "$TELEMETRY_FILE")
+
+    out_rc=0
+    out_out=$(PYTHONDONTWRITEBYTECODE=1 "${cmd[@]}" 2>/dev/null) || out_rc=$?
+
+    if [ "$out_rc" -eq 0 ]; then
+      did_write=1
+    else
+      out_reason=$(telemetry_extract_reason "$py_bin" "$out_out" "outcome_exit_${out_rc}")
+      printf -- '- [硬阻塞:路由遙測結果記錄失敗] 寫入結果遙測失敗（reason: %s）\n' "$out_reason" >> "$HARD_BLOCKS_FILE"
+      HARD_BLOCK=1
+      printf -- '- state: unknown (%s)\n' "$out_reason" > "$TELEMETRY_SECTION_FILE"
+      return 0
+    fi
+  fi
+
+  # Step D: Post-write summarize to embed exact post-write snapshot
+  if [ "$did_write" -eq 1 ]; then
+    cmd=("$py_bin" -B "$state_gate" telemetry summarize --json)
+    if [ "$TELEMETRY_ALLOWED_ROOT_SET" -eq 1 ]; then
+      cmd+=(--allowed-root "$TELEMETRY_ALLOWED_ROOT")
+    fi
+    cmd+=(--file "$TELEMETRY_FILE")
+
+    sum_rc=0
+    sum_out=$(PYTHONDONTWRITEBYTECODE=1 "${cmd[@]}" 2>/dev/null) || sum_rc=$?
+
+    if [ "$sum_rc" -eq 2 ]; then
+      sum_reason=$(telemetry_extract_reason "$py_bin" "$sum_out" "telemetry_violation")
+      printf -- '- [硬阻塞:路由遙測違規] 寫入後路由遙測摘要檢查失敗（reason: %s）\n' "$sum_reason" >> "$HARD_BLOCKS_FILE"
+      HARD_BLOCK=1
+      printf -- '- state: unknown (%s)\n' "$sum_reason" > "$TELEMETRY_SECTION_FILE"
+      return 0
+    elif [ "$sum_rc" -ne 0 ]; then
+      printf -- '- state: unknown (summarize_exit_%s)\n' "$sum_rc" > "$TELEMETRY_SECTION_FILE"
+      return 0
+    fi
+    if ! telemetry_render_summary_json "$py_bin" "$sum_out" "$TELEMETRY_SECTION_FILE"; then
+      printf -- '- state: unknown (invalid_summary_json)\n' > "$TELEMETRY_SECTION_FILE"
+    fi
+  fi
+
+  return 0
+}
+
+run_routing_telemetry
+
 {
   printf '# Review Pack: %s (Round %s)\n\n' "$MILESTONE" "$ROUND"
   printf '## 審查範圍\n'
@@ -1183,6 +1838,13 @@ fi
   printf '\n### 待審知識庫佇列\n'
   printf -- '- %s\n' "$PENDING_RAG_LINE"
 
+  printf '\n### 路由遙測\n'
+  if [ -s "$TELEMETRY_SECTION_FILE" ]; then
+    cat "$TELEMETRY_SECTION_FILE"
+  else
+    printf -- '- state: unavailable\n'
+  fi
+
   printf '\n## 機械檢查紅旗\n'
   if [ -s "$RED_FLAGS_FILE" ]; then
     cat "$RED_FLAGS_FILE"
@@ -1204,8 +1866,8 @@ fi
 
 mkdir -p "$OUT_DIR"
 OUT_TMP=$(mktemp "${OUT_DIR}/.$(basename "$OUTPUT").tmp.XXXXXX") || exit 1
-python_bin=$(wf_python_bin)
-"$python_bin" -c 'import sys; open(sys.argv[1], encoding="utf-8").read()' "$RP_TMP"
+python_bin=$(resolve_fixture_python_bin)
+PYTHONDONTWRITEBYTECODE=1 "$python_bin" -B -c 'import sys; open(sys.argv[1], encoding="utf-8").read()' "$RP_TMP"
 cat "$RP_TMP" > "$OUT_TMP"
 mv "$OUT_TMP" "$OUTPUT"
 OUT_TMP=""
