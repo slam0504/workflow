@@ -955,6 +955,7 @@ def _cmd_confirm_gate(args: argparse.Namespace) -> int:
 _FORWARDED_SUBCOMMANDS = {
     "triage": "l0-triage.py",
     "circuit-breaker": "l0-circuit-breaker.py",
+    "telemetry": "l0-routing-telemetry.py",
 }
 
 
@@ -1054,6 +1055,24 @@ def _build_parser() -> _StrictArgumentParser:
         default=None,
         help="Optional trace output path (strictly confined to .scratch/)",
     )
+
+    p_tm = sub.add_parser(
+        "telemetry",
+        help="WFRT deterministic routing telemetry validator and summarizer",
+    )
+    p_tm.add_argument(
+        "telemetry_command",
+        nargs="?",
+        choices=("validate", "summarize"),
+        help="Telemetry subcommand (validate|summarize)",
+    )
+    p_tm.add_argument("--file", default=None, help="Path to routing-telemetry JSONL file")
+    p_tm.add_argument(
+        "--allowed-root",
+        default=None,
+        help="Allowed root directory boundary (default: <repo>/.scratch)",
+    )
+    p_tm.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
 
     return parser
 
