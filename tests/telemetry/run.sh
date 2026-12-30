@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Routing telemetry pure-domain and read-only CLI test suite (Bash 3.2 compatible)
+# Routing telemetry pure-domain, read/write CLI, path-isolation & downgrade test suite (Bash 3.2 compatible)
 set -euo pipefail
 
 export PYTHONDONTWRITEBYTECODE=1
@@ -33,13 +33,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
-printf '=== 1/3 Running telemetry pure-domain unit & AST tests ===\n'
+printf '=== 1/6 Running telemetry pure-domain unit & AST tests ===\n'
 "$py_bin" -B -m unittest discover -s tests/telemetry -p "test_domain.py" -v
 
-printf '=== 2/3 Running telemetry validate/summarize CLI boundary tests ===\n'
+printf '=== 2/6 Running telemetry validate/summarize CLI boundary tests ===\n'
 "$py_bin" -B -m unittest discover -s tests/telemetry -p "test_summarize.py" -v
 
-printf '=== 3/3 Running l0-state-gate telemetry CLI smoke checks ===\n'
+printf '=== 3/6 Running telemetry record-* write CLI tests ===\n'
+"$py_bin" -B -m unittest discover -s tests/telemetry -p "test_record.py" -v
+
+printf '=== 4/6 Running telemetry path-isolation & symlink tests ===\n'
+"$py_bin" -B -m unittest discover -s tests/telemetry -p "test_path_isolation.py" -v
+
+printf '=== 5/6 Running telemetry full route downgrade matrix tests ===\n'
+"$py_bin" -B -m unittest discover -s tests/telemetry -p "test_downgrade.py" -v
+
+printf '=== 6/6 Running l0-state-gate telemetry write & read CLI smoke checks ===\n'
 run_expect() {
   local label="$1"
   local expected_rc="$2"
@@ -58,21 +67,29 @@ run_expect() {
 SAMPLE_FILE="${SCRATCH_TMP}/sample.jsonl"
 EMPTY_FILE="${SCRATCH_TMP}/empty.jsonl"
 MISSING_FILE="${SCRATCH_TMP}/missing.jsonl"
+TRIAGE_IN="${SCRATCH_TMP}/triage.json"
+TRIAGE_HIGH_IN="${SCRATCH_TMP}/triage-high.json"
+BREAKER_OK_IN="${SCRATCH_TMP}/breaker-ok.json"
+BREAKER_TRIP_IN="${SCRATCH_TMP}/breaker-trip.json"
 
-printf '%s\n' \
-  '{"schema":"routing-telemetry/1","event_type":"triage","task_id":"a..b","ts":"2026-12-30T12:00:00Z","features":{"changed_files_count":1,"cross_module_edges":0,"similar_failure_count":0,"spec_ambiguity":0.1,"coverage_gap":0.1,"matched_risk_tags":["security_boundary"]},"score":0.85,"risk_level":"high","l0_route":"mcts","adopted_route":"mcts"}' \
-  '{"schema":"routing-telemetry/1","event_type":"breaker","task_id":"a..b","ts":"2026-12-30T12:01:00Z","state":"closed","should_trip":false,"recommended_action":"continue","executed_abort":false,"consecutive_failures":0,"reason_codes":[]}' \
-  '{"schema":"routing-telemetry/1","event_type":"outcome","task_id":"a..b","ts":"2026-12-30T12:02:00Z","result":"passed"}' \
-  > "$SAMPLE_FILE"
 : > "$EMPTY_FILE"
+printf '%s\n' '{"changed_files":1,"cross_module_edges":0,"similar_failure_count":0,"spec_ambiguity":0.1,"coverage_gap":0.1,"risk_tags":[],"force_route":"mcts"}' > "$TRIAGE_IN"
+printf '%s\n' '{"changed_files":2,"cross_module_edges":1,"similar_failure_count":0,"spec_ambiguity":0.2,"coverage_gap":0.1,"risk_tags":["security_boundary"]}' > "$TRIAGE_HIGH_IN"
+printf '%s\n' '{"state":"closed","consecutive_failures":0,"outcome":"success"}' > "$BREAKER_OK_IN"
+printf '%s\n' '{"state":"closed","consecutive_failures":2,"outcome":"failure","changed_files":["outside/secret.py"],"allowed_files":["teamwork-workflow/skill/scripts/"]}' > "$BREAKER_TRIP_IN"
 
-run_expect "validate_sample" 0 validate --allowed-root "$SCRATCH_TMP" --file "$SAMPLE_FILE"
-run_expect "summarize_sample_json" 0 summarize --json --allowed-root "$SCRATCH_TMP" --file "$SAMPLE_FILE"
+run_expect "record_triage_upgrade" 0 record-triage --input "$TRIAGE_IN" --task-id "a..b" --allowed-root "$SCRATCH_TMP" --file "$SAMPLE_FILE"
+run_expect "record_triage_downgrade_rejected" 2 record-triage --input "$TRIAGE_HIGH_IN" --adopted-route "standard" --task-id "a..b" --allowed-root "$SCRATCH_TMP" --file "$SAMPLE_FILE"
+run_expect "record_breaker_closed" 0 record-breaker --input "$BREAKER_OK_IN" --task-id "a..b" --allowed-root "$SCRATCH_TMP" --file "$SAMPLE_FILE"
+run_expect "record_breaker_tripped" 1 record-breaker --input "$BREAKER_TRIP_IN" --task-id "a..b" --allowed-root "$SCRATCH_TMP" --file "$SAMPLE_FILE"
+run_expect "record_outcome_passed" 0 record-outcome --task-id "a..b" --result "passed" --allowed-root "$SCRATCH_TMP" --file "$SAMPLE_FILE"
+run_expect "validate_recorded_sample" 0 validate --allowed-root "$SCRATCH_TMP" --file "$SAMPLE_FILE"
+run_expect "summarize_recorded_sample_json" 0 summarize --json --allowed-root "$SCRATCH_TMP" --file "$SAMPLE_FILE"
 run_expect "validate_empty" 0 validate --allowed-root "$SCRATCH_TMP" --file "$EMPTY_FILE"
 run_expect "summarize_empty_json" 0 summarize --json --allowed-root "$SCRATCH_TMP" --file "$EMPTY_FILE"
 run_expect "summarize_missing_unavailable" 0 summarize --json --allowed-root "$SCRATCH_TMP" --file "$MISSING_FILE"
 run_expect "validate_missing_fail_closed" 2 validate --allowed-root "$SCRATCH_TMP" --file "$MISSING_FILE"
-run_expect "tmp_path_rejected" 2 validate --allowed-root "$SCRATCH_TMP" --file "/tmp/forbidden.jsonl"
+run_expect "tmp_path_rejected" 2 record-outcome --task-id "a..b" --result "passed" --allowed-root "$SCRATCH_TMP" --file "/tmp/forbidden.jsonl"
 
 PROBE_SUBCMD="/""Users/example/test"
 bad_rc=0
