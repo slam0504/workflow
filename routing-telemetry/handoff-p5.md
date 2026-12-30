@@ -7,7 +7,7 @@
 
 ## 完整送審範圍（`ccc36e3..HEAD`，涵蓋紅燈基線與 M7(w) 實作）
 
-本階段送審範圍涵蓋 5 個檔案（紅燈提交 `b954310` 之 2 檔，加本輪 M7(w) 實作與測試 3 檔；受大小限制規範檔、`teamwork-workflow/skill/scripts/*`、`thresholds.json`、`docs/acceptance/*` 與 `tests/test_routing_telemetry_p*.py` 皆未改動）：
+本階段送審範圍涵蓋 5 個檔案（紅燈提交 `b954310` 之 2 檔，加實作提交 `b38af76` 之 3 檔；受大小限制規範檔、`teamwork-workflow/skill/scripts/*` 與 `thresholds.json` 全階段未改動，且實作提交 `b954310..b38af76` 未改動 `docs/acceptance/*` 與 `tests/test_routing_telemetry_p*.py`）：
 
 1. `docs/acceptance/routing-telemetry.tests.md`（紅燈提交 `b954310` 更新；本輪未動）
    - 追加 `WFRT_S05_1` 與 `WFRT_S05_2` 對應至 `tests/test_routing_telemetry_p5_bdd.py`。
@@ -52,6 +52,12 @@
 12. 工作樹潔淨檢查：
     - `git status --porcelain --untracked-files=all` 僅含 `M tests/telemetry/run.sh`、`?? teamwork-workflow/skill/docs/routing-telemetry.md`、`?? tests/integration/routing_telemetry/run.sh`。
     - `git diff --check`：exit `0`；`tests/integration/routing_telemetry/run.sh` 權限 `-rwxr-xr-x` 且零 `WFRT_S\d{2}_\d+` 字串。
+
+13. **R2 補齊全量回歸證據（對應 R1 阻塞）**：
+    - 指令：`PYTHONDONTWRITEBYTECODE=1 bash tests/run-all.sh`（受審版本 `b38af76c2c0dd7ac60ec776ab873d99c0fd885a0`）
+    - 結束碼：exit `0`
+    - 摘要：`Summary: syntax (72 .sh) passed, shellcheck passed (72 scripts), 21 shell suites passed, 2 quality gates passed, bdd-acceptance tests passed, clean working tree verified.`
+    - 持久完整輸出：`/Users/eason/playground/workflow-records/routing-telemetry/run-all-p5.log`
 
 ## 整合者補充（送審前固定資訊）
 
