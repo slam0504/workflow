@@ -33,22 +33,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
-printf '=== 1/7 Running telemetry pure-domain unit & AST tests ===\n'
+printf '=== 1/8 Running telemetry pure-domain unit & AST tests ===\n'
 "$py_bin" -B -m unittest discover -s tests/telemetry -p "test_domain.py" -v
 
-printf '=== 2/7 Running telemetry validate/summarize CLI boundary tests ===\n'
+printf '=== 2/8 Running telemetry validate/summarize CLI boundary tests ===\n'
 "$py_bin" -B -m unittest discover -s tests/telemetry -p "test_summarize.py" -v
 
-printf '=== 3/7 Running telemetry record-* write CLI tests ===\n'
+printf '=== 3/8 Running telemetry record-* write CLI tests ===\n'
 "$py_bin" -B -m unittest discover -s tests/telemetry -p "test_record.py" -v
 
-printf '=== 4/7 Running telemetry path-isolation & symlink tests ===\n'
+printf '=== 4/8 Running telemetry path-isolation & symlink tests ===\n'
 "$py_bin" -B -m unittest discover -s tests/telemetry -p "test_path_isolation.py" -v
 
-printf '=== 5/7 Running telemetry full route downgrade matrix tests ===\n'
+printf '=== 5/8 Running telemetry full route downgrade matrix tests ===\n'
 "$py_bin" -B -m unittest discover -s tests/telemetry -p "test_downgrade.py" -v
 
-printf '=== 6/7 Running l0-state-gate telemetry write & read CLI smoke checks ===\n'
+printf '=== 6/8 Running l0-state-gate telemetry write & read CLI smoke checks ===\n'
 run_expect() {
   local label="$1"
   local expected_rc="$2"
@@ -106,7 +106,10 @@ case "$bad_out" in
 esac
 printf '[PASS] invalid_subcommand_no_leak -> exit %s\n' "$bad_rc"
 
-printf '=== 7/7 Running init-run.sh triage telemetry & path-isolation integration tests ===\n'
+printf '=== 7/8 Running init-run.sh triage telemetry & path-isolation integration tests ===\n'
 /bin/bash tests/telemetry/test_init_run.sh
+
+printf '=== 8/8 Running pre-audit.sh breaker/outcome & four-state review-pack tests ===\n'
+/bin/bash tests/telemetry/test_pre_audit.sh
 
 printf '[PASS] tests/telemetry/run.sh completed successfully\n'
