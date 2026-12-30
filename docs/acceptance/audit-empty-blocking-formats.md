@@ -49,7 +49,7 @@ Scenario: 審計結論為通過時，第 3 節以表格空值列或單行否定�
 
 | 案例 ID | 描述 | 預期結果 | 類型 | 行為狀態 | 自動化手段 | 資料計畫 |
 |---|---|---|---|---|---|---|
-| AEBF_S02_1 | `審計結論：通過` 下，第 3 節 Markdown 表格列出 `[阻塞]` 空值列 | `| [阻塞] | 無 |`、`| **[阻塞]** | None |`、`| [阻塞] | 無（本輪無阻塞） |`、`| [阻塞] | 無 | — |` 執行 `check-artifacts.sh audit` 皆回傳 exit `0` | 正常 | 新增 | integration | fake（於暫存目錄建立含 Markdown 表格之 fixture，以 `/bin/bash` 呼叫 `check-artifacts.sh audit`） |
+| AEBF_S02_1 | `審計結論：通過` 下，第 3 節 Markdown 表格列出 `[阻塞]` 空值列 | 表格列欄位分別為 `[阻塞]`／`無`、`**[阻塞]**`／`None`、`[阻塞]`／`無（本輪無阻塞）`、`[阻塞]`／`無`／`—` 時，執行 `check-artifacts.sh audit` 皆回傳 exit `0` | 正常 | 新增 | integration | fake（於暫存目錄建立含 Markdown 表格之 fixture，以 `/bin/bash` 呼叫 `check-artifacts.sh audit`） |
 | AEBF_S02_2 | `審計結論：通過` 下，第 3 節以單行否定敘述句表達無 `[阻塞]` | `本輪無 [阻塞] 項。`、`無 [阻塞] 問題。`、`未發現 [阻塞] 項目。`、`本輪未發現任何 [阻塞] 項。`、`- 本輪無 [阻塞] 項。` 執行 `check-artifacts.sh audit` 皆回傳 exit `0` | 正常 | 新增 | integration | fake（於暫存目錄建立含否定敘述句之 fixture，以 `/bin/bash` 呼叫 `check-artifacts.sh audit`） |
 
 ## AEBF_S03 反繞過與非通過結論拒絕契約
@@ -63,8 +63,8 @@ Scenario: 企圖以空值格式夾帶實質阻塞內容，或在審計結論為�
 
 | 案例 ID | 描述 | 預期結果 | 類型 | 行為狀態 | 自動化手段 | 資料計畫 |
 |---|---|---|---|---|---|---|
-| AEBF_S03_1 | `審計結論：通過` 下，借新格式夾帶實質阻塞或緊接無縮排文字行一律拒絕 | `- [阻塞] 問題：缺少參數驗證`、`- [阻塞]（無）但缺整合測試`、`| [阻塞] | 缺少參數驗證 |`、`| [阻塞] | 無 | 缺少整合測試 |`、`本輪無 [阻塞] 項，但 [阻塞] 缺測試`、`存在 1 個 [阻塞] 項`、`- [阻塞] 問題：無` 緊接無縮排 `缺少核心驗證` 皆回傳非 `0` 且 stderr 含 `Error:` | 錯誤 | 新增 | integration | fake（於暫存目錄建立各反繞過樣本 fixture，以 `/bin/bash` 呼叫 `check-artifacts.sh audit`） |
-| AEBF_S03_2 | `審計結論：需修正` 下，新支援之清單空值格式仍須被拒絕 | `- [阻塞] 問題：無` 與 `- [阻塞]（無）` 搭配 `審計結論：需修正` 執行 `check-artifacts.sh audit` 皆回傳非 `0` 且 stderr 含 `Error:` | 邊界 | 新增 | integration | fake（於暫存目錄建立 `審計結論：需修正` fixture，以 `/bin/bash` 呼叫 `check-artifacts.sh audit`） |
+| AEBF_S03_1 | `審計結論：通過` 下，借新格式夾帶實質阻塞或緊接無縮排文字行一律拒絕 | `- [阻塞] 問題：缺少參數驗證`、`- [阻塞]（無）但缺整合測試`、表格列 `[阻塞]` 對應 `缺少參數驗證`、表格列 `[阻塞]`／`無`／`缺少整合測試`、`本輪無 [阻塞] 項，但 [阻塞] 缺測試`、`存在 1 個 [阻塞] 項`、`- [阻塞] 問題：無` 緊接無縮排 `缺少核心驗證` 皆回傳非 `0` 且 stderr 含 `Error:` | 錯誤 | 既有 | integration | fake（於暫存目錄建立各反繞過樣本 fixture，以 `/bin/bash` 呼叫 `check-artifacts.sh audit`） |
+| AEBF_S03_2 | `審計結論：需修正` 下，新支援之清單空值格式仍須被拒絕 | `- [阻塞] 問題：無` 與 `- [阻塞]（無）` 搭配 `審計結論：需修正` 執行 `check-artifacts.sh audit` 皆回傳非 `0` 且 stderr 含 `Error:` | 邊界 | 既有 | integration | fake（於暫存目錄建立 `審計結論：需修正` fixture，以 `/bin/bash` 呼叫 `check-artifacts.sh audit`） |
 
 ## AEBF_S04 真實 CLI 入口與既有套件回歸
 
