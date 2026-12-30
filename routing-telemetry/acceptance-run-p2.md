@@ -9,10 +9,10 @@
 - 指定案例（2 個）：WFRT_S02_1、WFRT_S02_2
 - 必驗案例 2 個（指定共 2 個案例，核准例外 0 個；規格共 10 個案例）：通過 2 個、未通過 0 個
 - 指令：PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B bdd-acceptance/tools/junit_runner.py --out {junit_dir} --pattern 'test_routing_telemetry_p*.py' tests
-- 開始：2026-12-30T13:24:48.896+08:00
-- 結束：2026-12-30T13:24:52.630+08:00
+- 開始：2026-12-30T13:33:18.933+08:00
+- 結束：2026-12-30T13:33:22.638+08:00
 - 測試指令結束碼：0
-- HEAD：9370ecaeb0d037aebb29fcb2c5e1fa1680102c8c
+- HEAD：19a9565d7d846bf0e880112e43be9b077657fac0
 - 規格：docs/acceptance/routing-telemetry.md
 - 規格雜湊：cf73e82bd600398a497ee7068b1a6372a9adb6d7
 - 核准紀錄版本：v1
@@ -23,7 +23,7 @@
 - ac_trace.py 所在 commit：10e02df3b0f1a52b958e9f4756825cf8e5e51320
 - ac_trace.py 位於受測工作目錄之外：是
 - 執行型態：事後回放
-- 執行目錄：/Users/eason/playground/workflow-rt-p2/.scratch/ac-runs/568c7aeb
+- 執行目錄：/Users/eason/playground/workflow-rt-p2/.scratch/ac-runs/061ee030
 
 ## 未通過案例
 

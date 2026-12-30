@@ -15,8 +15,8 @@
    - `WFRT_S02_1`（三類寫入、`force_route` 原始建議還原、熔斷無 trace 副作用、統計一致性）與 `WFRT_S02_2`（路徑穿越／`/tmp`／symlink／超限／降級／非白名單鍵拒絕）BDD 驗收測試。
 3. `teamwork-workflow/skill/scripts/l0-routing-telemetry.py`（本輪修改）
    - 新增純領域輔助函式、`record-triage`／`record-breaker`／`record-outcome` 三個寫入子命令、`dir_fd` + `O_NOFOLLOW` 目錄鏈防護與原子 `O_APPEND` 寫入。
-4. `tests/telemetry/test_record.py`（本輪新增）
-   - 驗證三類寫入、預先評估單筆輸出、`risk_tags` 過濾、熔斷原因去後綴與零 trace 副作用、近 1 MiB／8 KiB 寫前攔截及 Python 3.9 `RecursionError` 處理。
+4. `tests/telemetry/test_record.py`（本輪新增，R2 擴充至 10 項）
+   - 驗證三類寫入、預先評估單筆輸出、`risk_tags` 過濾、熔斷原因去後綴與零 trace 副作用、近 1 MiB／8 KiB 寫前攔截、Python 3.9 `RecursionError` 處理，以及缺尾換行安全補齊與 1 MiB 邊界零變動回歸測試。
 5. `tests/telemetry/test_path_isolation.py`（本輪新增）
    - 驗證 `/tmp`、`/private/tmp`、`..`、NUL／控制字元、檔案／父目錄／`allowed_root` 本身與祖先 symlink、授權邊界外路徑之讀寫拒絕、零寫入殘留與零路徑洩漏。
 6. `tests/telemetry/test_downgrade.py`（本輪新增）
@@ -42,26 +42,35 @@
   - 未修改 `l0-triage.py`、`l0-circuit-breaker.py`、`l0-state-gate.py`、`tests/test_routing_telemetry_p*.py` 與 `docs/acceptance/*`。
   - `tests/telemetry/` 新增測試均不含 `WFRT_S\d{2}_\d+` 識別碼。
 
-## 實測驗證結果
+## R2 阻塞修正（對應 `review-p2-r1.md`）
 
-於 `/Users/eason/playground/workflow-rt-p2` 以 `/usr/bin/python3`（`Python 3.9.6`）與 `/bin/bash`（`GNU bash, version 3.2.57(1)-release`）搭配 `PYTHONDONTWRITEBYTECODE=1` 實測：
+1. **`l0-routing-telemetry.py`（`append_telemetry_event` 持鎖缺尾換行安全處理）**：
+   - 開檔旗標改為 `os.O_RDWR | os.O_CREAT | os.O_APPEND | O_NOFOLLOW`（權限 `0o644`，維持 `dir_fd=parent_fd`）。
+   - 於持有 `fcntl.flock(fd, fcntl.LOCK_EX)` 且 `os.fstat(fd)` 確認 `stat.S_ISREG(st.st_mode)` 後，若 `st.st_size > 0` 則以 `os.pread(fd, 1, st.st_size - 1)` 檢查最後 1 位元組；非 `b"\n"` 時設 `payload_bytes = b"\n" + line_bytes`，否則維持 `line_bytes`。
+   - 再次檢查 `st.st_size + len(payload_bytes) > MAX_FILE_BYTES`，超限即拋出 `_TelemetryOversizeError("file_too_large")` 且零位元組寫入（原檔位元組不變）；保留開檔前 `os.lstat` 快速拒絕，純領域層零 I/O 隔離不變。
+2. **`tests/telemetry/test_record.py`（新增 3 組真實 CLI 回歸測試，皆不含 `WFRT_S\d{2}_\d+`）**：
+   - `test_record_outcome_appends_safely_when_existing_file_lacks_trailing_newline`：既有一筆合法 `outcome` JSONL 不帶尾 `\n`，執行 `record-outcome` 追加第二筆後回 exit `0`、兩筆紀錄完整保留，且 `validate` 與 `summarize --json` 皆 exit `0`、`event_count == 2`、`outcome_count == 2`。
+   - `test_record_outcome_missing_trailing_newline_at_1mib_boundary_rejected_unchanged`：建立不帶尾 `\n` 且「既有大小 + 1 byte `\n` + 新行位元組 = `MAX_FILE_BYTES + 1`（1,048,577 bytes）」之合法檔，呼叫 `record-outcome` 回 exit `2`（`reason == "file_too_large"`）且原檔 SHA-256 逐位元組不變。
+   - `test_record_outcome_existing_trailing_newline_appends_without_blank_line`：既有檔帶尾 `\n` 時追加不產生多餘空白行，檔案精確 2 行且 `validate`／`summarize` 通過。
 
-1. `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B -m unittest discover -s tests/telemetry -p "test_domain.py" -v`：exit `0`，`Ran 9 tests`（`OK`）。
-2. `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B -m unittest discover -s tests/telemetry -p "test_summarize.py" -v`：exit `0`，`Ran 10 tests`（`OK`）。
-3. `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B -m unittest discover -s tests/telemetry -p "test_record.py" -v`：exit `0`，`Ran 7 tests`（`OK`）。
-4. `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B -m unittest discover -s tests/telemetry -p "test_path_isolation.py" -v`：exit `0`，`Ran 3 tests`（`OK`）。
-5. `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B -m unittest discover -s tests/telemetry -p "test_downgrade.py" -v`：exit `0`，`Ran 3 tests`（`OK`）。
-6. `PYTHONDONTWRITEBYTECODE=1 bash tests/telemetry/run.sh`：exit `0`，32 個單元／CLI 測試與 13 項冒煙檢查全過。
-7. `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B bdd-acceptance/tools/junit_runner.py --out .scratch/test-green-p2 --pattern 'test_routing_telemetry_p*.py' tests`（確認 `junit.xml` 含 4 筆唯一 testcase 後已刪除 `.scratch/test-green-p2`）：exit `0`，`Ran 4 tests: 0 failure(s), 0 error(s), 0 skipped`（`WFRT_S01_1`、`WFRT_S01_2`、`WFRT_S02_1`、`WFRT_S02_2`）；測試前後 `.scratch/circuit-breaker` 皆不存在，確認零 trace 副作用。
-8. `PYTHONDONTWRITEBYTECODE=1 bash tests/triage/run.sh`：exit `0`，16 項測試＋5 項批次檢查＋M1 parity 全過。
-9. `PYTHONDONTWRITEBYTECODE=1 bash tests/breaker/run.sh`：exit `0`，11 項測試＋12 項 CLI 檢查全過。
-10. `PYTHONDONTWRITEBYTECODE=1 bash tests/integration/triage_breaker/run.sh`：exit `0`，triage／breaker 轉發、`pre-audit --fixture-only` 與既有硬阻塞回歸全過。
-11. `git status --porcelain --untracked-files=all` 與 `git diff --check`：exit `0`，僅含允許修改／新增之 5 檔，無 `__pycache__`、無 `.scratch/test-green-p2` 或 `.scratch/circuit-breaker` 殘留。
+## 實測驗證結果（R2 修正後）
+
+於 `/Users/eason/playground/workflow-rt-p2` 搭配 `PYTHONDONTWRITEBYTECODE=1` 實測：
+
+- **Python 3.9.6（`/usr/bin/python3 -B`）**：
+  1. `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B -m unittest discover -s tests/telemetry -p "test_domain.py" -v`：exit `0`，`Ran 9 tests`（`OK`）。
+  2. `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B -m unittest discover -s tests/telemetry -p "test_record.py" -v`：exit `0`，`Ran 10 tests`（`OK`，含 3 組新增 R2 回歸測試）。
+  3. `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B -m unittest discover -s tests/telemetry -p "test_path_isolation.py" -v`：exit `0`，`Ran 3 tests`（`OK`）。
+  4. `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B -m unittest discover -s tests/telemetry -p "test_downgrade.py" -v`：exit `0`，`Ran 3 tests`（`OK`）。
+  5. `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B bdd-acceptance/tools/junit_runner.py --out .scratch/test-r2-p2 --pattern 'test_routing_telemetry_p*.py' tests`（通過後已刪除 `.scratch/test-r2-p2`）：exit `0`，`Ran 4 tests: 0 failure(s), 0 error(s), 0 skipped`。
+- **Python 3.15.2（`PATH="/opt/homebrew/bin:$PATH"`，`/opt/homebrew/bin/python3`）＋ Bash 3.2**：
+  6. `PATH="/opt/homebrew/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/telemetry/run.sh`：exit `0`，35 個單元／CLI 測試（9 + 10 + 10 + 3 + 3）與 13 項冒煙檢查全過。
 
 ## 整合者補充（送審前固定資訊）
 
 - 基準 SHA（`origin/feat/routing-telemetry`）：`254048f6a010839c19086345921afceb94702c52`
-- 受審 SHA（`origin/feat/routing-telemetry-p2-write-cli`）：`9370ecaeb0d037aebb29fcb2c5e1fa1680102c8c`
+- R1 受審 SHA（`origin/feat/routing-telemetry-p2-write-cli`）：`9370ecaeb0d037aebb29fcb2c5e1fa1680102c8c`
+- R2 受審 SHA（`origin/feat/routing-telemetry-p2-write-cli`）：`19a9565d7d846bf0e880112e43be9b077657fac0`
 - 紅燈證據：`/Users/eason/playground/workflow-records/routing-telemetry/red-p2.md`（紅燈 commit `589e143767c46518dd9371a0c9b69f9a7cbe8c09`）
 - 核准紀錄：`/Users/eason/playground/workflow-records/routing-telemetry/acceptance-approval-v1.md`（v1）
 - 本階段驗收報告：`/Users/eason/playground/workflow-records/routing-telemetry/acceptance-run-p2.md`（`--run --cases WFRT_S02_1 WFRT_S02_2` 2/2 通過，Python 3.9.6，exit 3）
