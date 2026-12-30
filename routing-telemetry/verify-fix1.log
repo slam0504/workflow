@@ -1,0 +1,453 @@
+=== Post-commit verification on HEAD=105861646c2ecb0325ae8dd74be7f6e49ea86371 ===
+=== 1/10 Omitted telemetry flags (unavailable, backward compat) ===
+[PASS] case1: omitted telemetry flags -> unavailable, exit 0, check-artifacts & confirm-gate clean
+=== 2/10 Missing telemetry file (--opt=val, unavailable, no empty file created) ===
+[PASS] case2: nonexistent telemetry file -> unavailable, exit 0, file not created
+=== 3/10 Empty telemetry file (zero state) ===
+[PASS] case3: empty telemetry file -> zero state with all zero counters, exit 0
+=== 4/10 Valid file + untripped breaker (should_trip=false) ===
+[PASS] case4: valid file + untripped breaker -> available, exit 0, zero trace side effect
+=== 5/10 Valid file + tripped breaker (should_trip=true) + --record-outcome ===
+[PASS] case5: tripped breaker + outcome -> exit 0, zero trace side effect, exact JSONL parity
+=== 6/10 Default allowed-root boundary when --telemetry-allowed-root is omitted ===
+[PASS] case6: omitted --telemetry-allowed-root enforces default .scratch boundary (inside=0, outside=2)
+=== 7/10 Fail-closed invalid telemetry targets (corrupt/dotdot/tmp/symlink/downgrade/abort/oversize/bad-breaker) ===
+[PASS] case7: all 8 fail-closed invalid telemetry cases exited 2 with zero mutation and zero path leak
+=== 8/10 Invalid CLI flag values & combinations (fail-closed exit 2) ===
+[PASS] case8: all 17 invalid flag value & combination checks exited 2 with zero file mutation
+=== 9/10 Internal probe degradation (unknown) & --fixture-only regression ===
+[PASS] case9: internal probe unknown degradation, hard-block preservation, --fixture-only, and zero __pycache__
+=== 10/10 Reject --output / verify log overlapping --telemetry-file (B1 fail-closed) ===
+[PASS] case10: overlap guard rejects direct/write/noncanon/symlink/hardlink/new/verify-log collisions (exit 2) while allowing valid --log-dir <run-dir> (exit 0)
+[PASS] tests/telemetry/test_pre_audit.sh completed (10 groups passed)
+=== 1/10 Omitted telemetry flags (unavailable, backward compat) ===
+[PASS] case1: omitted telemetry flags -> unavailable, exit 0, check-artifacts & confirm-gate clean
+=== 2/10 Missing telemetry file (--opt=val, unavailable, no empty file created) ===
+[PASS] case2: nonexistent telemetry file -> unavailable, exit 0, file not created
+=== 3/10 Empty telemetry file (zero state) ===
+[PASS] case3: empty telemetry file -> zero state with all zero counters, exit 0
+=== 4/10 Valid file + untripped breaker (should_trip=false) ===
+[PASS] case4: valid file + untripped breaker -> available, exit 0, zero trace side effect
+=== 5/10 Valid file + tripped breaker (should_trip=true) + --record-outcome ===
+[PASS] case5: tripped breaker + outcome -> exit 0, zero trace side effect, exact JSONL parity
+=== 6/10 Default allowed-root boundary when --telemetry-allowed-root is omitted ===
+[PASS] case6: omitted --telemetry-allowed-root enforces default .scratch boundary (inside=0, outside=2)
+=== 7/10 Fail-closed invalid telemetry targets (corrupt/dotdot/tmp/symlink/downgrade/abort/oversize/bad-breaker) ===
+[PASS] case7: all 8 fail-closed invalid telemetry cases exited 2 with zero mutation and zero path leak
+=== 8/10 Invalid CLI flag values & combinations (fail-closed exit 2) ===
+[PASS] case8: all 17 invalid flag value & combination checks exited 2 with zero file mutation
+=== 9/10 Internal probe degradation (unknown) & --fixture-only regression ===
+[PASS] case9: internal probe unknown degradation, hard-block preservation, --fixture-only, and zero __pycache__
+=== 10/10 Reject --output / verify log overlapping --telemetry-file (B1 fail-closed) ===
+[PASS] case10: overlap guard rejects direct/write/noncanon/symlink/hardlink/new/verify-log collisions (exit 2) while allowing valid --log-dir <run-dir> (exit 0)
+[PASS] tests/telemetry/test_pre_audit.sh completed (10 groups passed)
+=== 1/8 Running telemetry pure-domain unit & AST tests ===
+test_breaker_reason_codes_closed_whitelist_and_counterexamples (test_domain.TestTelemetryPureDomain) ... ok
+test_executed_abort_rejects_all_non_literal_false_including_zero (test_domain.TestTelemetryPureDomain) ... ok
+test_full_route_downgrade_matrix (test_domain.TestTelemetryPureDomain) ... ok
+test_numeric_and_timestamp_edge_cases (test_domain.TestTelemetryPureDomain) ... ok
+test_pure_domain_ast_has_zero_io_imports_and_no_open (test_domain.TestTelemetryPureDomain) ... ok
+test_risk_tags_closed_whitelist_accepts_all_canonical_and_rejects_unregistered (test_domain.TestTelemetryPureDomain) ... ok
+test_task_id_allows_internal_double_dot_and_rejects_traversal_and_bad_prefixes (test_domain.TestTelemetryPureDomain) ... ok
+test_valid_risk_tags_matches_triage_hard_risk_tags_exactly (test_domain.TestTelemetryPureDomain) ... ok
+test_zero_and_available_summaries_enforce_strict_int_types (test_domain.TestTelemetryPureDomain) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.029s
+
+OK
+=== 2/8 Running telemetry validate/summarize CLI boundary tests ===
+test_domain_invalid_jsonl_events_rejected_by_cli (test_summarize.TestTelemetrySummarizeCli) ... ok
+test_duplicate_json_key_nan_and_directory_target_rejected (test_summarize.TestTelemetrySummarizeCli) ... ok
+test_empty_file_returns_zero_state_with_strict_int_zeros (test_summarize.TestTelemetrySummarizeCli) ... ok
+test_file_exceeding_1mib_rejected_as_file_too_large (test_summarize.TestTelemetrySummarizeCli) ... ok
+test_invalid_subcommand_does_not_leak_local_path (test_summarize.TestTelemetrySummarizeCli) ... ok
+test_line_exceeding_8kib_rejected_as_line_too_large (test_summarize.TestTelemetrySummarizeCli) ... ok
+test_missing_file_unavailable_vs_validate_exit_2 (test_summarize.TestTelemetrySummarizeCli) ... ok
+test_symlinks_file_parent_and_dangling_rejected (test_summarize.TestTelemetrySummarizeCli) ... ok
+test_tmp_private_tmp_traversal_and_default_scratch_boundaries (test_summarize.TestTelemetrySummarizeCli) ... ok
+test_valid_validate_and_summarize_json_and_text (test_summarize.TestTelemetrySummarizeCli) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 3.301s
+
+OK
+=== 3/8 Running telemetry record-* write CLI tests ===
+test_prewrite_size_limits_and_python39_recursion_error_handling (test_record.TestTelemetryRecordCli) ... ok
+test_record_breaker_closed_tripped_reason_sanitization_and_zero_trace_side_effects (test_record.TestTelemetryRecordCli) ... ok
+test_record_breaker_empty_sample_and_non_whitelist_fail_closed (test_record.TestTelemetryRecordCli) ... ok
+test_record_outcome_all_valid_results_and_invalid_rejections (test_record.TestTelemetryRecordCli) ... ok
+test_record_outcome_appends_safely_when_existing_file_lacks_trailing_newline (test_record.TestTelemetryRecordCli) ... ok
+test_record_outcome_existing_trailing_newline_appends_without_blank_line (test_record.TestTelemetryRecordCli) ... ok
+test_record_outcome_missing_trailing_newline_at_1mib_boundary_rejected_unchanged (test_record.TestTelemetryRecordCli) ... ok
+test_record_triage_preevaluated_single_output_and_tamper_rejection (test_record.TestTelemetryRecordCli) ... ok
+test_record_triage_raw_list_files_force_route_and_tag_filtering (test_record.TestTelemetryRecordCli) ... ok
+test_record_triage_rejects_non_whitelist_keys_without_modifying_file (test_record.TestTelemetryRecordCli) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 3.944s
+
+OK
+=== 4/8 Running telemetry path-isolation & symlink tests ===
+test_nul_control_chars_and_cli_unknown_flags_never_leak_paths (test_path_isolation.TestTelemetryPathIsolation) ... ok
+test_read_commands_also_reject_allowed_root_and_ancestor_symlinks (test_path_isolation.TestTelemetryPathIsolation) ... ok
+test_write_commands_reject_tmp_traversal_symlinks_and_outside_root (test_path_isolation.TestTelemetryPathIsolation) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 4.636s
+
+OK
+=== 5/8 Running telemetry full route downgrade matrix tests ===
+test_combined_upgrade_plus_cli_downgrade_and_preeval_downgrade_rejected (test_downgrade.TestTelemetryDowngradeMatrix) ... ok
+test_full_9_cell_matrix_via_cli_adopted_route (test_downgrade.TestTelemetryDowngradeMatrix) ... ok
+test_full_9_cell_matrix_via_json_force_route_and_requested_route (test_downgrade.TestTelemetryDowngradeMatrix) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 2.839s
+
+OK
+=== 6/8 Running l0-state-gate telemetry write & read CLI smoke checks ===
+[PASS] record_triage_upgrade -> exit 0
+[PASS] record_triage_downgrade_rejected -> exit 2
+[PASS] record_breaker_closed -> exit 0
+[PASS] record_breaker_tripped -> exit 1
+[PASS] record_outcome_passed -> exit 0
+[PASS] validate_recorded_sample -> exit 0
+[PASS] summarize_recorded_sample_json -> exit 0
+[PASS] validate_empty -> exit 0
+[PASS] summarize_empty_json -> exit 0
+[PASS] summarize_missing_unavailable -> exit 0
+[PASS] validate_missing_fail_closed -> exit 2
+[PASS] tmp_path_rejected -> exit 2
+[PASS] invalid_subcommand_no_leak -> exit 2
+=== 7/8 Running init-run.sh triage telemetry & path-isolation integration tests ===
+[PASS] compliant --triage-input only exits 0
+[PASS] default: request.md exists
+[PASS] default: progress.md exists
+[PASS] default: routing-telemetry.jsonl exists
+[PASS] default: check-artifacts request passes
+[PASS] default: telemetry validate passes
+[PASS] default: summarize --json matches expected mcts distribution
+[PASS] compliant --triage-input + --adopted-route upgrade exits 0
+[PASS] upgrade: telemetry validate passes
+[PASS] upgrade: summarize --json shows l0=fast, adopted=standard
+[PASS] symlink + --opt=val form exits 0
+[PASS] symlink + --opt=val: telemetry validate passes
+[PASS] adopted-route without triage-input rejected (exit 2)
+[PASS] adopted-route without triage-input rejected: no routing-telemetry.jsonl
+[PASS] missing --triage-input value rejected (exit 2)
+[PASS] missing --triage-input value rejected: no routing-telemetry.jsonl
+[PASS] empty --triage-input= rejected (exit 2)
+[PASS] empty --triage-input= rejected: no routing-telemetry.jsonl
+[PASS] empty --adopted-route= rejected (exit 2)
+[PASS] empty --adopted-route= rejected: no routing-telemetry.jsonl
+[PASS] downgrade mcts->standard rejected (exit 2)
+[PASS] downgrade mcts->standard rejected: no routing-telemetry.jsonl
+[PASS] corrupt JSON rejected (exit 2)
+[PASS] corrupt JSON rejected: no routing-telemetry.jsonl
+[PASS] forbidden prompt key rejected (exit 2)
+[PASS] forbidden prompt key rejected: no routing-telemetry.jsonl
+[PASS] invalid topic traversal rejected (exit 2)
+[PASS] invalid topic traversal rejected: no routing-telemetry.jsonl
+[PASS] forbidden /tmp run-dir rejected without creating telemetry
+[PASS] symlink parent rejected with zero directory side effect (exit 2)
+[PASS] symlink parent rejected with zero directory side effect: no side-effect at .scratch/init-run-test-Va4ITt/outside_target/nested
+[PASS] symlink run-dir rejected without writing telemetry (exit 2)
+[PASS] symlink run-dir rejected without writing telemetry: no side-effect at .scratch/init-run-test-Va4ITt/outside_target/routing-telemetry.jsonl
+[PASS] symlink run-dir: no request.md
+[PASS] symlink run-dir: no progress.md
+[PASS] symlink run-dir with trailing slash rejected without writing telemetry (exit 2)
+[PASS] symlink run-dir with trailing slash rejected without writing telemetry: no side-effect at .scratch/init-run-test-Va4ITt/outside_target/routing-telemetry.jsonl
+[PASS] nested non-existent run-dir downgrade leaves zero top-level dir (exit 2)
+[PASS] nested non-existent run-dir downgrade leaves zero top-level dir: no side-effect at .scratch/init-run-test-Va4ITt/no_side_effect_downgrade
+[PASS] nested non-existent run-dir corrupt JSON leaves zero top-level dir (exit 2)
+[PASS] nested non-existent run-dir corrupt JSON leaves zero top-level dir: no side-effect at .scratch/init-run-test-Va4ITt/no_side_effect_corrupt
+[PASS] nested non-existent run-dir with valid input exits 0
+[PASS] nested ok: request.md exists
+[PASS] nested ok: progress.md exists
+[PASS] nested ok: routing-telemetry.jsonl exists
+[PASS] nested ok: check-artifacts request passes
+[PASS] nested ok: telemetry validate passes
+[PASS] nested ok: summarize --json matches expected fast distribution
+[PASS] backward compat plain exits 0
+[PASS] compat plain: request.md exists
+[PASS] compat plain: progress.md exists
+[PASS] compat plain: no routing-telemetry.jsonl
+[PASS] compat plain: check-artifacts request passes
+[PASS] backward compat --with-domain-review exits 0
+[PASS] compat domain: request.md exists
+[PASS] compat domain: progress.md exists
+[PASS] compat domain: no routing-telemetry.jsonl
+[PASS] compat domain: domain review section present
+Summary: 58 passed, 0 failed
+=== 8/8 Running pre-audit.sh breaker/outcome & four-state review-pack tests ===
+=== 1/10 Omitted telemetry flags (unavailable, backward compat) ===
+[PASS] case1: omitted telemetry flags -> unavailable, exit 0, check-artifacts & confirm-gate clean
+=== 2/10 Missing telemetry file (--opt=val, unavailable, no empty file created) ===
+[PASS] case2: nonexistent telemetry file -> unavailable, exit 0, file not created
+=== 3/10 Empty telemetry file (zero state) ===
+[PASS] case3: empty telemetry file -> zero state with all zero counters, exit 0
+=== 4/10 Valid file + untripped breaker (should_trip=false) ===
+[PASS] case4: valid file + untripped breaker -> available, exit 0, zero trace side effect
+=== 5/10 Valid file + tripped breaker (should_trip=true) + --record-outcome ===
+[PASS] case5: tripped breaker + outcome -> exit 0, zero trace side effect, exact JSONL parity
+=== 6/10 Default allowed-root boundary when --telemetry-allowed-root is omitted ===
+[PASS] case6: omitted --telemetry-allowed-root enforces default .scratch boundary (inside=0, outside=2)
+=== 7/10 Fail-closed invalid telemetry targets (corrupt/dotdot/tmp/symlink/downgrade/abort/oversize/bad-breaker) ===
+[PASS] case7: all 8 fail-closed invalid telemetry cases exited 2 with zero mutation and zero path leak
+=== 8/10 Invalid CLI flag values & combinations (fail-closed exit 2) ===
+[PASS] case8: all 17 invalid flag value & combination checks exited 2 with zero file mutation
+=== 9/10 Internal probe degradation (unknown) & --fixture-only regression ===
+[PASS] case9: internal probe unknown degradation, hard-block preservation, --fixture-only, and zero __pycache__
+=== 10/10 Reject --output / verify log overlapping --telemetry-file (B1 fail-closed) ===
+[PASS] case10: overlap guard rejects direct/write/noncanon/symlink/hardlink/new/verify-log collisions (exit 2) while allowing valid --log-dir <run-dir> (exit 0)
+[PASS] tests/telemetry/test_pre_audit.sh completed (10 groups passed)
+[PASS] tests/telemetry/run.sh completed successfully
+=== 1/8 Running telemetry pure-domain unit & AST tests ===
+test_breaker_reason_codes_closed_whitelist_and_counterexamples (test_domain.TestTelemetryPureDomain.test_breaker_reason_codes_closed_whitelist_and_counterexamples) ... ok
+test_executed_abort_rejects_all_non_literal_false_including_zero (test_domain.TestTelemetryPureDomain.test_executed_abort_rejects_all_non_literal_false_including_zero) ... ok
+test_full_route_downgrade_matrix (test_domain.TestTelemetryPureDomain.test_full_route_downgrade_matrix) ... ok
+test_numeric_and_timestamp_edge_cases (test_domain.TestTelemetryPureDomain.test_numeric_and_timestamp_edge_cases) ... ok
+test_pure_domain_ast_has_zero_io_imports_and_no_open (test_domain.TestTelemetryPureDomain.test_pure_domain_ast_has_zero_io_imports_and_no_open) ... ok
+test_risk_tags_closed_whitelist_accepts_all_canonical_and_rejects_unregistered (test_domain.TestTelemetryPureDomain.test_risk_tags_closed_whitelist_accepts_all_canonical_and_rejects_unregistered) ... ok
+test_task_id_allows_internal_double_dot_and_rejects_traversal_and_bad_prefixes (test_domain.TestTelemetryPureDomain.test_task_id_allows_internal_double_dot_and_rejects_traversal_and_bad_prefixes) ... ok
+test_valid_risk_tags_matches_triage_hard_risk_tags_exactly (test_domain.TestTelemetryPureDomain.test_valid_risk_tags_matches_triage_hard_risk_tags_exactly) ... ok
+test_zero_and_available_summaries_enforce_strict_int_types (test_domain.TestTelemetryPureDomain.test_zero_and_available_summaries_enforce_strict_int_types) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.027s
+
+OK
+=== 2/8 Running telemetry validate/summarize CLI boundary tests ===
+test_domain_invalid_jsonl_events_rejected_by_cli (test_summarize.TestTelemetrySummarizeCli.test_domain_invalid_jsonl_events_rejected_by_cli) ... ok
+test_duplicate_json_key_nan_and_directory_target_rejected (test_summarize.TestTelemetrySummarizeCli.test_duplicate_json_key_nan_and_directory_target_rejected) ... ok
+test_empty_file_returns_zero_state_with_strict_int_zeros (test_summarize.TestTelemetrySummarizeCli.test_empty_file_returns_zero_state_with_strict_int_zeros) ... ok
+test_file_exceeding_1mib_rejected_as_file_too_large (test_summarize.TestTelemetrySummarizeCli.test_file_exceeding_1mib_rejected_as_file_too_large) ... ok
+test_invalid_subcommand_does_not_leak_local_path (test_summarize.TestTelemetrySummarizeCli.test_invalid_subcommand_does_not_leak_local_path) ... ok
+test_line_exceeding_8kib_rejected_as_line_too_large (test_summarize.TestTelemetrySummarizeCli.test_line_exceeding_8kib_rejected_as_line_too_large) ... ok
+test_missing_file_unavailable_vs_validate_exit_2 (test_summarize.TestTelemetrySummarizeCli.test_missing_file_unavailable_vs_validate_exit_2) ... ok
+test_symlinks_file_parent_and_dangling_rejected (test_summarize.TestTelemetrySummarizeCli.test_symlinks_file_parent_and_dangling_rejected) ... ok
+test_tmp_private_tmp_traversal_and_default_scratch_boundaries (test_summarize.TestTelemetrySummarizeCli.test_tmp_private_tmp_traversal_and_default_scratch_boundaries) ... ok
+test_valid_validate_and_summarize_json_and_text (test_summarize.TestTelemetrySummarizeCli.test_valid_validate_and_summarize_json_and_text) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 3.736s
+
+OK
+=== 3/8 Running telemetry record-* write CLI tests ===
+test_prewrite_size_limits_and_python39_recursion_error_handling (test_record.TestTelemetryRecordCli.test_prewrite_size_limits_and_python39_recursion_error_handling) ... ok
+test_record_breaker_closed_tripped_reason_sanitization_and_zero_trace_side_effects (test_record.TestTelemetryRecordCli.test_record_breaker_closed_tripped_reason_sanitization_and_zero_trace_side_effects) ... ok
+test_record_breaker_empty_sample_and_non_whitelist_fail_closed (test_record.TestTelemetryRecordCli.test_record_breaker_empty_sample_and_non_whitelist_fail_closed) ... ok
+test_record_outcome_all_valid_results_and_invalid_rejections (test_record.TestTelemetryRecordCli.test_record_outcome_all_valid_results_and_invalid_rejections) ... ok
+test_record_outcome_appends_safely_when_existing_file_lacks_trailing_newline (test_record.TestTelemetryRecordCli.test_record_outcome_appends_safely_when_existing_file_lacks_trailing_newline) ... ok
+test_record_outcome_existing_trailing_newline_appends_without_blank_line (test_record.TestTelemetryRecordCli.test_record_outcome_existing_trailing_newline_appends_without_blank_line) ... ok
+test_record_outcome_missing_trailing_newline_at_1mib_boundary_rejected_unchanged (test_record.TestTelemetryRecordCli.test_record_outcome_missing_trailing_newline_at_1mib_boundary_rejected_unchanged) ... ok
+test_record_triage_preevaluated_single_output_and_tamper_rejection (test_record.TestTelemetryRecordCli.test_record_triage_preevaluated_single_output_and_tamper_rejection) ... ok
+test_record_triage_raw_list_files_force_route_and_tag_filtering (test_record.TestTelemetryRecordCli.test_record_triage_raw_list_files_force_route_and_tag_filtering) ... ok
+test_record_triage_rejects_non_whitelist_keys_without_modifying_file (test_record.TestTelemetryRecordCli.test_record_triage_rejects_non_whitelist_keys_without_modifying_file) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 4.323s
+
+OK
+=== 4/8 Running telemetry path-isolation & symlink tests ===
+test_nul_control_chars_and_cli_unknown_flags_never_leak_paths (test_path_isolation.TestTelemetryPathIsolation.test_nul_control_chars_and_cli_unknown_flags_never_leak_paths) ... ok
+test_read_commands_also_reject_allowed_root_and_ancestor_symlinks (test_path_isolation.TestTelemetryPathIsolation.test_read_commands_also_reject_allowed_root_and_ancestor_symlinks) ... ok
+test_write_commands_reject_tmp_traversal_symlinks_and_outside_root (test_path_isolation.TestTelemetryPathIsolation.test_write_commands_reject_tmp_traversal_symlinks_and_outside_root) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 5.239s
+
+OK
+=== 5/8 Running telemetry full route downgrade matrix tests ===
+test_combined_upgrade_plus_cli_downgrade_and_preeval_downgrade_rejected (test_downgrade.TestTelemetryDowngradeMatrix.test_combined_upgrade_plus_cli_downgrade_and_preeval_downgrade_rejected) ... ok
+test_full_9_cell_matrix_via_cli_adopted_route (test_downgrade.TestTelemetryDowngradeMatrix.test_full_9_cell_matrix_via_cli_adopted_route) ... ok
+test_full_9_cell_matrix_via_json_force_route_and_requested_route (test_downgrade.TestTelemetryDowngradeMatrix.test_full_9_cell_matrix_via_json_force_route_and_requested_route) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 3.139s
+
+OK
+=== 6/8 Running l0-state-gate telemetry write & read CLI smoke checks ===
+[PASS] record_triage_upgrade -> exit 0
+[PASS] record_triage_downgrade_rejected -> exit 2
+[PASS] record_breaker_closed -> exit 0
+[PASS] record_breaker_tripped -> exit 1
+[PASS] record_outcome_passed -> exit 0
+[PASS] validate_recorded_sample -> exit 0
+[PASS] summarize_recorded_sample_json -> exit 0
+[PASS] validate_empty -> exit 0
+[PASS] summarize_empty_json -> exit 0
+[PASS] summarize_missing_unavailable -> exit 0
+[PASS] validate_missing_fail_closed -> exit 2
+[PASS] tmp_path_rejected -> exit 2
+[PASS] invalid_subcommand_no_leak -> exit 2
+=== 7/8 Running init-run.sh triage telemetry & path-isolation integration tests ===
+[PASS] compliant --triage-input only exits 0
+[PASS] default: request.md exists
+[PASS] default: progress.md exists
+[PASS] default: routing-telemetry.jsonl exists
+[PASS] default: check-artifacts request passes
+[PASS] default: telemetry validate passes
+[PASS] default: summarize --json matches expected mcts distribution
+[PASS] compliant --triage-input + --adopted-route upgrade exits 0
+[PASS] upgrade: telemetry validate passes
+[PASS] upgrade: summarize --json shows l0=fast, adopted=standard
+[PASS] symlink + --opt=val form exits 0
+[PASS] symlink + --opt=val: telemetry validate passes
+[PASS] adopted-route without triage-input rejected (exit 2)
+[PASS] adopted-route without triage-input rejected: no routing-telemetry.jsonl
+[PASS] missing --triage-input value rejected (exit 2)
+[PASS] missing --triage-input value rejected: no routing-telemetry.jsonl
+[PASS] empty --triage-input= rejected (exit 2)
+[PASS] empty --triage-input= rejected: no routing-telemetry.jsonl
+[PASS] empty --adopted-route= rejected (exit 2)
+[PASS] empty --adopted-route= rejected: no routing-telemetry.jsonl
+[PASS] downgrade mcts->standard rejected (exit 2)
+[PASS] downgrade mcts->standard rejected: no routing-telemetry.jsonl
+[PASS] corrupt JSON rejected (exit 2)
+[PASS] corrupt JSON rejected: no routing-telemetry.jsonl
+[PASS] forbidden prompt key rejected (exit 2)
+[PASS] forbidden prompt key rejected: no routing-telemetry.jsonl
+[PASS] invalid topic traversal rejected (exit 2)
+[PASS] invalid topic traversal rejected: no routing-telemetry.jsonl
+[PASS] forbidden /tmp run-dir rejected without creating telemetry
+[PASS] symlink parent rejected with zero directory side effect (exit 2)
+[PASS] symlink parent rejected with zero directory side effect: no side-effect at .scratch/init-run-test-BWVkgz/outside_target/nested
+[PASS] symlink run-dir rejected without writing telemetry (exit 2)
+[PASS] symlink run-dir rejected without writing telemetry: no side-effect at .scratch/init-run-test-BWVkgz/outside_target/routing-telemetry.jsonl
+[PASS] symlink run-dir: no request.md
+[PASS] symlink run-dir: no progress.md
+[PASS] symlink run-dir with trailing slash rejected without writing telemetry (exit 2)
+[PASS] symlink run-dir with trailing slash rejected without writing telemetry: no side-effect at .scratch/init-run-test-BWVkgz/outside_target/routing-telemetry.jsonl
+[PASS] nested non-existent run-dir downgrade leaves zero top-level dir (exit 2)
+[PASS] nested non-existent run-dir downgrade leaves zero top-level dir: no side-effect at .scratch/init-run-test-BWVkgz/no_side_effect_downgrade
+[PASS] nested non-existent run-dir corrupt JSON leaves zero top-level dir (exit 2)
+[PASS] nested non-existent run-dir corrupt JSON leaves zero top-level dir: no side-effect at .scratch/init-run-test-BWVkgz/no_side_effect_corrupt
+[PASS] nested non-existent run-dir with valid input exits 0
+[PASS] nested ok: request.md exists
+[PASS] nested ok: progress.md exists
+[PASS] nested ok: routing-telemetry.jsonl exists
+[PASS] nested ok: check-artifacts request passes
+[PASS] nested ok: telemetry validate passes
+[PASS] nested ok: summarize --json matches expected fast distribution
+[PASS] backward compat plain exits 0
+[PASS] compat plain: request.md exists
+[PASS] compat plain: progress.md exists
+[PASS] compat plain: no routing-telemetry.jsonl
+[PASS] compat plain: check-artifacts request passes
+[PASS] backward compat --with-domain-review exits 0
+[PASS] compat domain: request.md exists
+[PASS] compat domain: progress.md exists
+[PASS] compat domain: no routing-telemetry.jsonl
+[PASS] compat domain: domain review section present
+Summary: 58 passed, 0 failed
+=== 8/8 Running pre-audit.sh breaker/outcome & four-state review-pack tests ===
+=== 1/10 Omitted telemetry flags (unavailable, backward compat) ===
+[PASS] case1: omitted telemetry flags -> unavailable, exit 0, check-artifacts & confirm-gate clean
+=== 2/10 Missing telemetry file (--opt=val, unavailable, no empty file created) ===
+[PASS] case2: nonexistent telemetry file -> unavailable, exit 0, file not created
+=== 3/10 Empty telemetry file (zero state) ===
+[PASS] case3: empty telemetry file -> zero state with all zero counters, exit 0
+=== 4/10 Valid file + untripped breaker (should_trip=false) ===
+[PASS] case4: valid file + untripped breaker -> available, exit 0, zero trace side effect
+=== 5/10 Valid file + tripped breaker (should_trip=true) + --record-outcome ===
+[PASS] case5: tripped breaker + outcome -> exit 0, zero trace side effect, exact JSONL parity
+=== 6/10 Default allowed-root boundary when --telemetry-allowed-root is omitted ===
+[PASS] case6: omitted --telemetry-allowed-root enforces default .scratch boundary (inside=0, outside=2)
+=== 7/10 Fail-closed invalid telemetry targets (corrupt/dotdot/tmp/symlink/downgrade/abort/oversize/bad-breaker) ===
+[PASS] case7: all 8 fail-closed invalid telemetry cases exited 2 with zero mutation and zero path leak
+=== 8/10 Invalid CLI flag values & combinations (fail-closed exit 2) ===
+[PASS] case8: all 17 invalid flag value & combination checks exited 2 with zero file mutation
+=== 9/10 Internal probe degradation (unknown) & --fixture-only regression ===
+[PASS] case9: internal probe unknown degradation, hard-block preservation, --fixture-only, and zero __pycache__
+=== 10/10 Reject --output / verify log overlapping --telemetry-file (B1 fail-closed) ===
+[PASS] case10: overlap guard rejects direct/write/noncanon/symlink/hardlink/new/verify-log collisions (exit 2) while allowing valid --log-dir <run-dir> (exit 0)
+[PASS] tests/telemetry/test_pre_audit.sh completed (10 groups passed)
+[PASS] tests/telemetry/run.sh completed successfully
+=== 1/6 init-run.sh with --triage-input and upgraded --adopted-route ===
+[PASS] step 1: init-run.sh -> exit 0
+=== 2/6 pre-audit.sh with tripped breaker (2A recommend-only, non-aborting) ===
+[PASS] step 2: pre-audit.sh (tripped breaker) -> exit 0
+=== 3/6 l0-state-gate.py telemetry record-outcome (escalated) ===
+[PASS] step 3: record-outcome -> exit 0
+=== 4/6 pre-audit.sh final snapshot & check-artifacts.sh ===
+[PASS] step 4: pre-audit.sh final & check-artifacts.sh -> exit 0
+=== 5/6 l0-state-gate.py telemetry validate & summarize --json ===
+[PASS] step 5: validate & summarize --json -> exit 0
+=== 6/6 Strict parity check across JSONL, review-pack-final.md, summarize --json & zero trace side effect ===
+[PASS] step 6: 3-way snapshot parity verified (10/10 fields + state, zero trace side effect)
+[PASS] tests/integration/routing_telemetry/run.sh completed successfully
+=== 1/5 Running four-state contract checks ===
+[PASS] state_count_3 -> Pending RAG Approvals: 3 (exit 0)
+[PASS] state_zero -> Pending RAG Approvals: 0 (exit 0)
+[PASS] state_unavailable_unset -> Pending RAG Approvals: unavailable (exit 0)
+[PASS] state_unavailable_missing_file -> Pending RAG Approvals: unavailable (exit 0)
+[PASS] state_unavailable_explicit_empty -> Pending RAG Approvals: unavailable (exit 0)
+[PASS] state_unavailable_staging_err -> Pending RAG Approvals: unavailable (exit 0)
+[PASS] state_unknown_query_fail_with_zero -> Pending RAG Approvals: unknown (exit_1_CORPUS_ROOT_REQUIRED) (exit 0)
+[PASS] state_unknown_exit_2 -> Pending RAG Approvals: unknown (exit_2) (exit 0)
+[PASS] state_unknown_ok_false_zero -> Pending RAG Approvals: unknown (ok_false) (exit 0)
+[PASS] state_unknown_malformed_json -> Pending RAG Approvals: unknown (invalid_json) (exit 0)
+[PASS] state_unknown_empty_output -> Pending RAG Approvals: unknown (empty_output) (exit 0)
+[PASS] state_unknown_missing_count -> Pending RAG Approvals: unknown (missing_pending_count) (exit 0)
+[PASS] state_unknown_null_count -> Pending RAG Approvals: unknown (missing_pending_count) (exit 0)
+[PASS] state_unknown_bool_count -> Pending RAG Approvals: unknown (non_int_pending_count) (exit 0)
+[PASS] state_unknown_float_count -> Pending RAG Approvals: unknown (non_int_pending_count) (exit 0)
+[PASS] state_unknown_str_count -> Pending RAG Approvals: unknown (non_int_pending_count) (exit 0)
+[PASS] state_unknown_negative_count -> Pending RAG Approvals: unknown (negative_pending_count) (exit 0)
+[PASS] state_unknown_timeout -> Pending RAG Approvals: unknown (timeout) (exit 0)
+[PASS] tests/pending/test_four_states.sh completed successfully
+=== 2/5 Checking CLI precedence, forwarding, and help/usage ===
+[PASS] WORKFLOW_RAG_HARNESS_ROOT -> Pending RAG Approvals: 5
+[PASS] WORKFLOW_RAG_QUEUE_SCRIPT overrides HARNESS_ROOT -> Pending RAG Approvals: 3
+[PASS] --rag-queue precedence & arg forwarding -> Pending RAG Approvals: 4
+[PASS] --help (exit 0) and invalid flag (exit 2)
+=== 3/5 Checking real rag_queue.py integration (via WORKFLOW_RAG_QUEUE_SCRIPT or sibling repo) ===
+[PASS] real rag_queue (2 drafts) -> Pending RAG Approvals: 2
+[PASS] real rag_queue (0 drafts) -> Pending RAG Approvals: 0
+[PASS] real rag_queue (missing staging) -> Pending RAG Approvals: unavailable
+=== 4/5 Checking pre-audit.sh end-to-end review-pack integration ===
+[PASS] pre-audit.sh (unavailable) -> exit 0 & review-pack valid
+[PASS] pre-audit.sh (query failure non-blocking) -> exit 0 & unknown (exit_2)
+[PASS] pre-audit.sh (hard block preserved) -> exit 2 & Pending RAG Approvals: 3
+[PASS] pre-audit.sh (real rag_queue 2 drafts) -> exit 0 & Pending RAG Approvals: 2
+=== 5/5 Checking zero __pycache__ creation ===
+[PASS] no __pycache__ created
+[PASS] tests/pending/run.sh completed successfully
+=== 1/4 Testing l0-state-gate.py triage wiring ===
+[PASS] triage_low_fast -> exit 0 (data.get('ok') is True and data.get('route') == 'fast' and data.get('risk_level') == 'low')
+[PASS] triage_high_risk_no_downgrade -> exit 0 (data.get('ok') is True and data.get('risk_level') == 'high' and data.get('route') == 'mcts')
+[PASS] triage_illegal_downgrade_rejected -> exit 2 (data.get('ok') is False)
+[PASS] triage_missing_input_arg_json_error -> exit 2 (data.get('gate') == 'l0-triage' and data.get('ok') is False and bool(data.get('reason')))
+[PASS] triage_batch_benchmark_pass -> exit 0 (data.get('ok') is True)
+=== 2/4 Testing l0-state-gate.py circuit-breaker wiring ===
+[PASS] breaker_not_tripped -> exit 0 (data.get('ok') is True and data.get('should_trip') is False and data.get('executed_abort') is False)
+[PASS] breaker_trip_3_failures -> exit 1 (data.get('ok') is False and data.get('should_trip') is True and data.get('executed_abort') is False and data.get('recommended_action') == 'abort_replan')
+[PASS] breaker_tmp_trace_rejected -> exit 2 (data.get('ok') is False)
+[PASS] breaker_missing_input_arg_json_error -> exit 2 (data.get('gate') == 'l0-circuit-breaker' and data.get('ok') is False and bool(data.get('reasons')))
+[PASS] breaker_batch_benchmark_pass -> exit 0 (data.get('ok') is True and data.get('should_trip') is False)
+=== 3/4 Testing pre-audit.sh --fixture-only ===
+[PASS] pre_audit_fixture_only_pass -> exit 0
+[PASS] pre_audit_fixture_only_missing_fixtures_exit_2 -> exit 2
+=== 4/4 Testing existing route-plan & pre-audit hard-block non-regression ===
+[PASS] route_plan_rejects_non_id_dependency -> exit 2
+[PASS] pre_audit_normal_hard_block_exit_2 -> exit 2
+[PASS] pre_audit_normal_hard_block_details (out-of-scope blocker + verify skipped)
+[PASS] tests/integration/triage_breaker/run.sh completed successfully
+.........................
+----------------------------------------------------------------------
+Ran 25 tests in 83.924s
+
+OK
+OK: teamwork-workflow/skill/SKILL.md 15764 <= 16000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: teamwork-workflow/skill/references/roles.md 13906 <= 14000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: teamwork-workflow/skill/references/artifacts.md 7886 <= 8000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: teamwork-workflow/skill/references/audit-checklist.md 5814 <= 7000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: teamwork-workflow/skill/references/runtime-adapters.md 6857 <= 7000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: teamwork-workflow/skill/references/memory-rag.md 4014 <= 6000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: teamwork-workflow/teamwork-spec.md 19030 <= 24000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: git-branch-workflow/skill/SKILL.md 15497 <= 20000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: bdd-acceptance/skill/SKILL.md 30088 <= 36000 bytes (config: worktree:workflow-qa/doc-size-limits.conf)
+OK: agent-neutrality check passed (12 targets checked, 1 exempted by file allowlist)
+=== ALL POST-COMMIT FIX1 SUITES PASSED ===
