@@ -423,7 +423,107 @@ check_audit_detail() {
       }
       return 0
     }
-    function is_empty_blocking_placeholder(kind, idx, base_ind, header, block, v,    nlines, blines, bi, s, ls, kw, rem, open_p, close_p, p, tail) {
+    function is_empty_kw_or_paren(ls, allow_summary, strict_note,    kw, rem, open_p, close_p, p, tail, inner, empty_note) {
+      # Keep multi-byte UTF-8 punctuation out of [...] under LC_ALL=C.
+      kw = "(無阻塞問題|無阻塞項目|無阻塞項|無阻塞|無發現|無|none|n/a)"
+      empty_note = "(((本輪|本次|此輪|目前|本階段|審查|審計)[[:space:]]*)?(無阻塞問題|無阻塞項目|無阻塞項|無阻塞|無發現|無任何阻塞(問題|項目|項)?|未發現(任何)?阻塞(問題|項目|項)?|未見(任何)?阻塞(問題|項目|項)?|查無(任何)?阻塞(問題|項目|項)?|無)|none|n/a|no[[:space:]]+(blocking[[:space:]]+)?issues?|no[[:space:]]+blockers?)"
+      if (ls ~ ("^" kw "(。|\\.)?(\\*\\*)?$")) return 1
+      if (allow_summary && ls ~ ("^" kw "(。|\\.)(\\*\\*)?[[:space:]]*[^[:space:]].*$")) return 1
+
+      if (ls ~ /^(（|\()/) {
+        open_p = (substr(ls, 1, 1) == "(") ? "(" : "（"
+        close_p = (open_p == "(") ? ")" : "）"
+        p = index(ls, close_p)
+        if (p > length(open_p)) {
+          inner = substr(ls, length(open_p) + 1, p - length(open_p) - 1)
+          sub(/^[[:space:]]+/, "", inner)
+          sub(/[[:space:]]+$/, "", inner)
+          tail = substr(ls, p + length(close_p))
+          if (inner ~ ("^" kw "(。|\\.)?$") && tail ~ /^(\*\*)?(。|\.)?(\*\*)?$/) return 1
+        }
+        return 0
+      }
+
+      if (ls ~ ("^" kw "[[:space:]]*(（|\\()")) {
+        rem = ls
+        sub(("^" kw "[[:space:]]*"), "", rem)
+        open_p = (substr(rem, 1, 1) == "(") ? "(" : "（"
+        close_p = (open_p == "(") ? ")" : "）"
+        if (substr(rem, 1, length(open_p)) == open_p) {
+          p = index(rem, close_p)
+          if (p > length(open_p) + 1) {
+            tail = substr(rem, p + length(close_p))
+            if (tail ~ /^(\*\*)?(。|\.)?(\*\*)?$/) {
+              if (!strict_note) return 1
+              inner = substr(rem, length(open_p) + 1, p - length(open_p) - 1)
+              sub(/^[[:space:]]+/, "", inner)
+              sub(/[[:space:]]+$/, "", inner)
+              if (inner ~ ("^" empty_note "(。|\\.)?$")) return 1
+            }
+          }
+        }
+      }
+      return 0
+    }
+    function is_empty_table_cell_value(cell,    c, lc) {
+      c = cell
+      sub(/^[[:space:]]+/, "", c)
+      sub(/[[:space:]]+$/, "", c)
+      sub(/^\*\*/, "", c)
+      sub(/\*\*$/, "", c)
+      sub(/^[[:space:]]+/, "", c)
+      sub(/[[:space:]]+$/, "", c)
+      if (c == "") return 2
+      lc = tolower(c)
+      # Keep multi-byte UTF-8 punctuation out of [...] under LC_ALL=C.
+      if (lc ~ /^(—|–|-|--)$/) return 1
+      return is_empty_kw_or_paren(lc, 0, 1)
+    }
+    function is_empty_blocking_table_row(idx, line, sec, v,    row, ncells, cells, ci, res, has_val, r) {
+      if (v != "審計結論：通過" || sec != 3) return 0
+      if (line !~ /^[[:space:]]*\|/) return 0
+      row = line
+      sub(/^[[:space:]]*\|/, "", row)
+      sub(/\|[[:space:]]*$/, "", row)
+      ncells = split(row, cells, "|")
+      if (ncells < 2) return 0
+      sub(/^[[:space:]]+/, "", cells[1])
+      sub(/[[:space:]]+$/, "", cells[1])
+      if (cells[1] !~ /^(\*\*)?\[阻塞\](\*\*)?([[:space:]]*(阻塞)?(問題|項目|項|清單))?(\*\*)?([[:space:]]*(：|:))?$/) {
+        return 0
+      }
+      has_val = 0
+      for (ci = 2; ci <= ncells; ci++) {
+        res = is_empty_table_cell_value(cells[ci])
+        if (res == 0) return 0
+        if (res == 1) has_val = 1
+      }
+      if (!has_val) return 0
+      for (r = idx + 1; r <= n; r++) {
+        if (is_blank[r]) break
+        if (is_fence[r]) return 0
+        if (is_audit_boundary(lines[r]) || is_tagged_finding_list(lines[r]) || is_blocking_heading(lines[r]) || is_blocking_list(lines[r])) {
+          break
+        }
+        if (lines[r] ~ /^[[:space:]]*\|/) continue
+        return 0
+      }
+      return 1
+    }
+    function is_empty_blocking_negation_line(idx, line, sec, v,    t) {
+      if (v != "審計結論：通過" || sec != 3) return 0
+      if (has_raw_body_after("item", idx, indent[idx])) return 0
+      t = line
+      sub(/^[[:space:]]+/, "", t)
+      sub(/[[:space:]]+$/, "", t)
+      sub(/^([-*+][[:space:]]+|[0-9]+[.)][[:space:]]+)/, "", t)
+      sub(/^\*\*/, "", t)
+      sub(/\*\*$/, "", t)
+      sub(/^[[:space:]]+/, "", t)
+      sub(/[[:space:]]+$/, "", t)
+      return (t ~ /^((本輪|本次|此輪|目前|本階段|審查|審計)[[:space:]]*)?(無(任何)?|沒有(任何)?|並無(任何)?|未發現(任何)?|未見(任何)?|查無(任何)?|均無(任何)?|皆無(任何)?)[[:space:]]*(\*\*)?\[阻塞\](\*\*)?([[:space:]]*(阻塞)?(問題|項目|項|清單))?(\*\*)?[[:space:]]*(。|\.)?$/) ? 1 : 0
+    }
+    function is_empty_blocking_placeholder(kind, idx, base_ind, header, block, v,    nlines, blines, bi, s, has_cat) {
       if (v != "審計結論：通過") return 0
       if (has_raw_body_after(kind, idx, base_ind)) return 0
       nlines = split(block, blines, "\n")
@@ -437,30 +537,11 @@ check_audit_detail() {
       if (s ~ /^#+[[:space:]]+/) {
         sub(/^#+[[:space:]]+/, "", s)
       } else {
-        sub(/^([-*][[:space:]]+|[0-9]+[.)][[:space:]]+)/, "", s)
+        sub(/^([-*+][[:space:]]+|[0-9]+[.)][[:space:]]+)/, "", s)
       }
-      sub(/^(\*\*)?\[阻塞\](\*\*)?((：|:))?(\*\*)?[[:space:]]*(\*\*)?/, "", s)
-      ls = tolower(s)
-
-      # Keep multi-byte UTF-8 punctuation out of [...] under LC_ALL=C.
-      kw = "(無阻塞問題|無阻塞項目|無阻塞項|無阻塞|無發現|無|none|n/a)"
-      if (ls ~ ("^" kw "(。|\\.)?(\\*\\*)?$")) return 1
-      if (ls ~ ("^" kw "(。|\\.)(\\*\\*)?[[:space:]]*[^[:space:]].*$")) return 1
-
-      if (ls ~ ("^" kw "[[:space:]]*(（|\\()")) {
-        rem = ls
-        sub(("^" kw "[[:space:]]*"), "", rem)
-        open_p = (substr(rem, 1, 1) == "(") ? "(" : "（"
-        close_p = (open_p == "(") ? ")" : "）"
-        if (substr(rem, 1, length(open_p)) == open_p) {
-          p = index(rem, close_p)
-          if (p > length(open_p) + 1) {
-            tail = substr(rem, p + length(close_p))
-            if (tail ~ /^((。|\.)?(\*\*)?)$/) return 1
-          }
-        }
-      }
-      return 0
+      sub(/^(\*\*)?\[阻塞\](\*\*)?([[:space:]]*(：|:))?(\*\*)?[[:space:]]*(\*\*)?/, "", s)
+      has_cat = sub(/^(阻塞)?(問題|項目|項|清單)(\*\*)?[[:space:]]*((：|:)[[:space:]]*)?(\*\*)?[[:space:]]*/, "", s)
+      return is_empty_kw_or_paren(tolower(s), has_cat ? 0 : 1, has_cat ? 1 : 0)
     }
     function check_block_evidence(kind, line_no, base_ind, header, block) {
       if (is_empty_blocking_placeholder(kind, line_no, base_ind, header, block, verdict)) return
@@ -542,7 +623,9 @@ check_audit_detail() {
         if (verdict == "審計結論：通過" && !is_blocking_list(lines[i]) &&
             !is_blocking_heading(lines[i]) &&
             (section == 3 || s ~ /^[[:space:]]*\|/ || s ~ /^[[:space:]]*([-*+][[:space:]]+|[0-9]+[.)][[:space:]]+)?(\*\*)?\[阻塞/) &&
-            s ~ /\[阻塞([[:space:]]+[^]]+)?\]/) {
+            s ~ /\[阻塞([[:space:]]+[^]]+)?\]/ &&
+            !is_empty_blocking_table_row(i, lines[i], section, verdict) &&
+            !is_empty_blocking_negation_line(i, lines[i], section, verdict)) {
           printf "Error: audit pass conflicts with blocking item at line %d\n", i > "/dev/stderr"
           exit 1
         }
