@@ -49,5 +49,41 @@
 - 紅燈 SHA（`origin/feat/routing-telemetry-p3-init-run`）：`e4b2e32990fdc626e7d07b1ba8b11fd542f4291f`
 - 紅燈證據：`/Users/eason/playground/workflow-records/routing-telemetry/red-p3.md`
 - 核准紀錄：`/Users/eason/playground/workflow-records/routing-telemetry/acceptance-approval-v1.md`（v1）
-- 受審 SHA：`e8c5c1defa43184ae87a4dd3da0012667c6cf09b`
+- 受審 SHA（R1）：`e8c5c1defa43184ae87a4dd3da0012667c6cf09b`
 - 本階段驗收報告：`/Users/eason/playground/workflow-records/routing-telemetry/acceptance-run-p3.md（--run --cases WFRT_S03_1 WFRT_S03_2 2/2 通過，Python 3.9.6，exit 3）`
+
+## R2 修正紀錄（回應 `review-p3-r1.md` 阻塞問題與建議 S3）
+
+### 變更檔案（嚴格限於 3 檔實作／測試檔）
+
+1. **`teamwork-workflow/skill/scripts/init-run.sh`**：
+   - 消除 `--triage-input` 路徑下在呼叫 `l0-state-gate.py telemetry record-triage` 之前執行 `mkdir -p "$RUN_DIR"` 的寫入副作用。
+   - 新增 `_has_ctrl_or_backslash()` 與 `_init_prepare_safe_run_dir()` 執行零副作用路徑預檢：
+     - 拒絕空白路徑、控制字元（`\001-\037`、`\177`）、反斜線 `\`、`/tmp`／`/private/tmp`、含 `..` 路徑段與 `/` 根目錄（exit `2`）。
+     - 在不跟隨 symlink 的前提下將 `<run-dir>` 轉為正規化絕對路徑 `ABS_RUN_DIR`（相對路徑接在 `$(pwd -L)` 後並逐段移除空段與 `.`）；僅在 macOS（`Darwin`）且前段為 `/var` 且 `readlink /var` 為 `private/var` 時改由 `/private/var` 起算，不豁免使用者目錄或 `.scratch` 內任何 symlink。
+     - 自 `/` 逐層檢查 `ABS_RUN_DIR` 的所有已存在元件：任一元件為 symlink（`-L`）或非目錄檔案（`-e && ! -d`）即刻回傳 exit `2`，不建立任何目錄；記錄最深已存在目錄為 `EXISTING_ANCHOR`（若為 `/`、`/tmp` 或 `/private/tmp` 則回傳 exit `2`）。
+   - 直接呼叫 `l0-state-gate.py telemetry record-triage --allowed-root "$EXISTING_ANCHOR" --file "${ABS_RUN_DIR}/routing-telemetry.jsonl"`（並視需要帶 `--adopted-route`），由 `l0-routing-telemetry.py` 在完成輸入、白名單、`task_id` 與禁降級驗證後才透過 `dir_fd` + `O_NOFOLLOW` + `os.mkdir(..., dir_fd=...)` 建立缺少的子目錄並落盤；僅在 `record-triage` 回傳 `0` 後才寫入 `request.md` 與 `progress.md`。
+   - 未傳 `--triage-input`（且未傳 `--adopted-route`）時維持原有 `mkdir -p` 與產物邏輯，100% 向後相容。
+
+2. **`tests/telemetry/test_init_run.sh`**：
+   - 補齊 4 組入口路徑隔離與零副作用回歸測試（新增 19 項斷言，總計 58 passed, 0 failed；未含 `WFRT_S\d{2}_\d+`）：
+     - 父目錄為 symlink（`link_parent -> outside_target`，傳入 `link_parent/nested/subrun`）：回傳 exit `2`，`outside_target/nested` 完全未被建立。
+     - `<run-dir>` 本身為 symlink（含無尾斜線與帶尾斜線 `link_parent/`）：回傳 exit `2`，`outside_target/routing-telemetry.jsonl`、`request.md`、`progress.md` 皆不存在。
+     - 多層不存在目錄遇降級（`--adopted-route standard`）與毀損 JSON（`no_side_effect_*/mid/leaf`）：回傳 exit `2`，最上層 `no_side_effect_*` 目錄完全不存在。
+     - 多層不存在目錄遇合法 `--triage-input`（`nested_ok/mid/leaf`）：回傳 exit `0`，`request.md`、`progress.md`、`routing-telemetry.jsonl` 均通過 `check-artifacts.sh request`、`telemetry validate` 與 `telemetry summarize --json`。
+
+3. **`tests/telemetry/run.sh`**（回應建議 S3）：
+   - 將原 `1/6`..`6/6` 調整為 `1/7`..`7/7`，新增第 `7/7` 步執行 `/bin/bash tests/telemetry/test_init_run.sh`，並保持 Bash 3.2 與 `shellcheck -S warning` 通過。
+
+### R2 實測驗證結果（`PYTHONDONTWRITEBYTECODE=1`，Python 3.9.6）
+
+1. `/bin/bash -n teamwork-workflow/skill/scripts/init-run.sh tests/telemetry/test_init_run.sh tests/telemetry/run.sh`：exit `0`。
+2. `PATH="/opt/homebrew/bin:$PATH" shellcheck -S warning teamwork-workflow/skill/scripts/init-run.sh tests/telemetry/test_init_run.sh tests/telemetry/run.sh`：exit `0`（無任何警告或診斷）。
+3. `PYTHONDONTWRITEBYTECODE=1 /bin/bash tests/telemetry/test_init_run.sh`：exit `0`，`Summary: 58 passed, 0 failed`。
+4. `PYTHONDONTWRITEBYTECODE=1 bash tests/telemetry/run.sh`：exit `0`，7/7 階段全過（35 個 unittest：9 + 10 + 10 + 3 + 3、13 項 `l0-state-gate.py` 冒煙檢查、58 項 `test_init_run.sh` 斷言），結尾 `[PASS] tests/telemetry/run.sh completed successfully`。
+5. `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B bdd-acceptance/tools/junit_runner.py --out .scratch/test-r2-p3 --pattern 'test_routing_telemetry_p3_bdd.py' tests && rm -rf .scratch/test-r2-p3`：exit `0`，`Ran 2 tests: 0 failure(s), 0 error(s), 0 skipped`。
+6. `PYTHONDONTWRITEBYTECODE=1 bash teamwork-workflow/tests/selftest.sh`：exit `0`，`Selftest summary: PASS=235 FAIL=0`。
+7. 工作區衛生檢查：`git status --porcelain --untracked-files=all` 僅含 `M teamwork-workflow/skill/scripts/init-run.sh`、`M tests/telemetry/run.sh`、`M tests/telemetry/test_init_run.sh`；`git diff --check` exit `0`；無 `__pycache__`／`.pyc` 或本次測試 `.scratch` 殘留（既有 `.scratch/ac-runs` 未更動）；`grep -rnE 'WFRT_S[0-9]{2}_[0-9]+' tests/telemetry/test_init_run.sh tests/telemetry/run.sh` 無匹配。
+
+- R1 受審 SHA：`e8c5c1defa43184ae87a4dd3da0012667c6cf09b`
+- R2 受審 SHA：`6bb01c738259ef88641ff6d853f502bfeffeb558`
