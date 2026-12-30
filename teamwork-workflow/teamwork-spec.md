@@ -85,11 +85,11 @@
      - 跳審時必產出 `<run-dir>/audit-m<N>-skip.md`（含跳過理由、變更檔案清單、自核證據）並通過 `check-artifacts.sh skip`，`progress.md` 記 `skipped-audit`。**Final Success Audit 不可免除**。
    - **單里程碑審計合併與里程碑審計（雙層阻塞＋確認輪 `3C`）**：
      - 若全程僅 **1 個非 skip 里程碑**，免跑重複的 Milestone Audit，於 `pre-audit.sh` 通過後直接執行 `invoke-auditor.sh --mode final`（附 `--slice` 與 `--review-pack`）。
-     - 多里程碑時，每個非 skip 里程碑完成後執行 `invoke-auditor.sh --mode milestone`（附 `--slice`、`--review-pack`，僅修正輪次 `R >= 2` 且已有前輪報告時帶入 `--prev-audit`；遇 `host-subtask` exit 5 時由 Host 開全新獨立唯讀子任務寫入保留的 `.pending.*` 後執行印出的 `--finalize-candidate` 完成 `check-artifacts.sh audit` 驗證與發布（失敗保留 `.rejected`）），審查者強制讀檔舉證，接獲批評採對抗查證（預設批評可能是錯的、不表決）。
+     - 多里程碑時，每個非 skip 里程碑完成後執行 `invoke-auditor.sh --mode milestone`（低風險里程碑審計可帶 `--tier fast`，Plan Audit／高風險里程碑／Final Audit 維持 `default`／`high`；附 `--slice`、`--review-pack`，僅修正輪次 `R >= 2` 且已有前輪報告時帶入 `--prev-audit`；遇 `host-subtask` exit 5 時由 Host 開全新獨立唯讀子任務寫入保留的 `.pending.*` 後執行印出的 `--finalize-candidate` 完成 `check-artifacts.sh audit` 驗證與發布（失敗保留 `.rejected`）），審查者強制讀檔舉證，接獲批評採對抗查證（預設批評可能是錯的、不表決）。與 `git-branch-workflow` 併用時，同一里程碑或修補採單軌獨立唯讀把關（不重複疊審、不省略審查）。
      - **第一層硬阻塞**（測試／驗證失敗、AC 未達、假測試／mock 承重支／刪改既有測試、越界修改、未實作 stub、安全／權限／資料損毀）一律 `審計結論：需修正`。
      - **第二層發現**僅同時滿足重大三條件列 `[阻塞]`，其餘歸 `[建議]`；領域盲點依 `proactive-review.md` 區分 `[阻塞]` 與 `[領域提醒]`（已標 `[非目標]`／`[略過]`／`豁免：` 者不得列 `[阻塞]`）。
      - 連續第 3 輪修正仍未過且**已無第一層硬阻塞**時，使用者可選進入單次確認輪 `--confirm-round`（`3C`，僅審第 3 輪修正 diff；若引入第一層硬阻塞仍必 `需修正`）。
-     - `審計結論：通過` → 更新 `progress.md`，進入下一里程碑；指令非 0 或無合法結論行 → 停止並回報，不得自行判定通過。
+     - `審計結論：通過` → 更新 `progress.md` 並同步核對 Self-Succession 門檻，達標即依第 3 節產出 `handover.md` 換實例或請使用者開新對話，不得硬撐完剩餘里程碑；未達標再進入下一里程碑；指令非 0 或無合法結論行 → 停止並回報，不得自行判定通過。
 3. **Self-Succession（自我接班）**：
    - 觸發門檻（滿足任一）：每完成 **3–4 個輕量里程碑**（高耦合／重型里程碑可提前於 2 個交接）、累計派發超過 **8 次子任務**、單一里程碑退回 **≥ 2 輪**、或宿主回報上下文（context）使用率 **> 55%**。
    - 寫入 `handover.md` 並通過 `check-artifacts.sh handover`：
@@ -103,4 +103,4 @@
 
 ## 3. 與 `git-branch-workflow` 的協作邊界
 
-若目標專案為 git repo 且需修改追蹤檔案，分支命名、worktree 合併、`Reviewed-SHA` 與紀錄分支以 `git-branch-workflow` 為準；Teamwork 交接檔專責跨階段規劃、自我接班與里程碑審計。
+若目標專案為 git repo 且需修改追蹤檔案，分支命名、worktree 合併、`Reviewed-SHA` 與紀錄分支以 `git-branch-workflow` 為準；Teamwork 交接檔專責跨階段規劃、自我接班與里程碑審計。兩者併用時，同一里程碑或修補維持單軌獨立唯讀把關（不重複疊審、不省略審查）。

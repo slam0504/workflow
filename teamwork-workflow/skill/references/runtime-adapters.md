@@ -1,6 +1,6 @@
 # Runtime Adapters（跨 AI Agent 轉接與角色配置說明）
 
-本文件說明 Teamwork 如何透過 repo 根目錄的 Agent 註冊表 `agents.d/*.sh`、本機設定檔 `roles.conf` 與通用調度器 `lib/wf-dispatch.sh`，將中立角色與相對模型等級（`high` / `default` / `fast` / `lite`）轉接至實際執行的 AI Agent（本檔屬白名單 adapter 參考文件）。
+本文件說明如何透過 repo 根目錄 `agents.d/*.sh`、`roles.conf` 與 `lib/wf-dispatch.sh`，將中立角色與相對等級（`high` / `default` / `fast` / `lite`）轉接至各 AI Agent（白名單 adapter 參考文件）。
 
 ---
 
@@ -20,7 +20,7 @@
 規格書、規劃書與交接檔一律只寫 `high` / `default` / `fast` / `lite`，不硬寫具體模型名：
 
 - **`default`**：沿用目前 session 預設模型（調度器不額外傳遞模型旗標）。
-- **`high` / `fast` / `lite`**：透過 `wf-dispatch.sh --tier <tier>` 轉交 `agents.d/<id>.sh` 的 `agent_<id>_tier_model` 解析（目前 `agy.sh` 對映 `pro` / `flash` / `flash_lite`，`claude.sh` 對映 `opus` / `sonnet` / `haiku`，`codex.sh` 交由預設設定或明確 `--model` 覆寫；完整與最新映射請直接以 `agents.d/*.sh` 為準）。
+- **`high` / `fast` / `lite`**：透過 `wf-dispatch.sh --tier <tier>` 轉交 `agents.d/<id>.sh` 的 `agent_<id>_tier_model` 解析（`agy.sh` 對映 `pro` / `flash` / `flash_lite`，`claude.sh` 對映 `opus` / `sonnet` / `haiku`，`codex.sh` 交由預設設定或 `--model` 覆寫；最新映射以 `agents.d/*.sh` 為準）。非 `default` 等級派發原生 subagent 時**必顯式傳入對應模型參數，不得留空或沿用預設 `inherit`**（AGY 對應 `Model: "flash"`／`"flash_lite"`／`"pro"`）。
 - **`--model <m>`**：明確指定模型時優先於 `--tier`。
 
 ---
@@ -50,7 +50,7 @@
    - 不得降級放行非唯讀命令，而是輸出保留的 prompt 檔路徑與候選輸出路徑並回傳 **exit 5**。
    - Host 必須依輸出指引開啟**全新獨立唯讀子任務**（維持嚴格**唯讀**，**禁止於同一對話（session）自我審查**）寫入保留的 `.pending.*`，再執行印出的 `--finalize-candidate` 完成正規化／`check-artifacts.sh` 驗證與發布（失敗留 `.rejected`）。
 
-> 舊有固定入口腳本已收斂為固定 `--agent` 的向後相容 wrapper（不依賴 `roles.conf`），新流程請一律使用 `invoke-planner.sh` 與 `invoke-auditor.sh`。
+> 舊有固定腳本已收斂為向後相容 wrapper，新流程一律使用 `invoke-planner.sh` 與 `invoke-auditor.sh`。
 
 ### 純規劃審計、跨專案 `--workdir` 與敏感掃描護欄
 
@@ -65,7 +65,7 @@
 | 抽象能力 | 有原生 subagent / 排程之宿主 | 純對話／單一 session 宿主降級策略 |
 |---|---|---|
 | **向使用者提問確認** | 宿主問答工具或純文字提問 | 純文字提問 |
-| **派發子任務（Explorer / Orchestrator / Builder）** | 派發隔離 subagent（依中立 tier 對應宿主參數） | 由主 session 依里程碑**循序執行** |
+| **派發子任務（Explorer / Orchestrator / Builder）** | 派發隔離 subagent；非 `default` 等級必顯式傳入對應模型參數，不得留預設 `inherit`（AGY 用 `Model: "flash"`／`"flash_lite"`／`"pro"`） | 由主 session 依里程碑**循序執行** |
 | **平行寫檔隔離** | 原生 branch/worktree 隔離或標準 `git worktree` | 依里程碑循序執行（無 git repo 則嚴格切分不重疊路徑） |
 | **巡檢與防卡死機制** | **事件驅動為主＋單次條件逾時防呆**（收到子代理回覆即取消計時器；僅於逾時且 `check-stale.sh <run-dir>/progress.md --alert-only` 回傳 exit `1`（`STALE`）時喚醒 Sentinel）；僅具傳統週期排程者退回低頻週期巡檢（搭配 `--alert-only`） | **被動巡檢**：於里程碑交接點執行 `check-stale.sh` |
 | **Self-Succession（自我接班）** | Sentinel 終止舊 Orchestrator 並派全新實例讀 `handover.md` | 寫完 `handover.md` 後提示使用者開新對話或 `/compact` 續跑 |

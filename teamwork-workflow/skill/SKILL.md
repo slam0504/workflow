@@ -12,9 +12,7 @@ description: >-
 
 本 Skill 實作宿主中立（Agent-Agnostic）的多 Agent 自主協作工作流，規範來源見 [teamwork-spec.md](../teamwork-spec.md)。
 
-開始前，請依你目前所處的 AI Agent 宿主查閱 [references/runtime-adapters.md](./references/runtime-adapters.md)，確認：
-- 中立模型等級（`high` / `default` / `fast` / `lite`）對應的宿主參數
-- 子任務派發、工作區隔離、主動／被動巡檢與自我接班的實際執行方式
+開始前請查閱 [references/runtime-adapters.md](./references/runtime-adapters.md) 確認中立等級（`high` / `default` / `fast` / `lite`）對應之宿主參數、派發／隔離、巡檢與接班方式：
 - **沙盒自包含與隔離**：用 `install.sh --project-dir <dir> [--copy]`（卸載 `uninstall.sh --project-dir <dir>`）建 `.workflow/`；支援 `--isolation`（`--isolation`>`WORKFLOW_ISOLATION`>`roles.conf`），`auto` 缺外部 CLI 走 `host-subtask`（exit 5）維持獨立唯讀、禁止同對話自我審查
 - **跨專案與去識別化**：多專案將 `--workdir` 指共同上層；敏感／憑證僅去識別化記行號與鍵名，不得輸出原值明文
 
@@ -38,7 +36,7 @@ description: >-
 | **Utility**（可選） | 宿主 subagent | `lite` | 機械搬運／摘要 |
 | **Auditor** | 依 `roles.conf`（`role.auditor`）解析 | 獨立唯讀程序或 `host-subtask` | Milestone Audit 與 Final Success Audit |
 
-詳細 Prompt 模板、讀檔／精簡回報與舉證／對抗查證規範見 [references/roles.md](./references/roles.md)；記憶層與知識庫單點約束快取規範見 [references/memory-rag.md](./references/memory-rag.md)；主動領域盲點檢查與分級觸發契約見 [references/proactive-review.md](./references/proactive-review.md)。
+詳細規範見 [roles.md](./references/roles.md)（Prompt／精簡回報／舉證）、[memory-rag.md](./references/memory-rag.md)（約束快取）與 [proactive-review.md](./references/proactive-review.md)（領域盲點檢查）。
 
 ---
 
@@ -51,14 +49,14 @@ description: >-
 2. **結構化訪談**：向使用者提問釐清目標、非目標、邊界限制、**可執行的驗收標準**（聚焦 *What* 而非 *How*）與驗證指令。
 2b. **領域盲點閘門（Domain Blind-Spot Gate）**：依 [references/proactive-review.md](./references/proactive-review.md) 於 `request.md` 宣告 `任務類型` 與 `任務級別`；若級別為 `中等`／`複雜` 或類型含 `評估`／`架構`／`採購`（**簡單任務免問**），先反問 **3–5 條**領域隱性前提（每條附「納入／列為非目標／略過」），將決策結果寫入 `## 領域隱性前提與盲點確認`。
 3. **寫入 `request.md`**：依 [references/artifacts.md](./references/artifacts.md) 格式產出，執行 `bash ./scripts/check-artifacts.sh request <run-dir>/request.md`，並請使用者確認。
-4. **盤點現況與單點約束快取（既有專案）**：以 `fast` 等級執行唯讀 `Explorer` 產出 `<run-dir>/context-map.md`；若啟用知識庫或本機記憶，依 [references/memory-rag.md](./references/memory-rag.md) 透過 `bash ./scripts/scaffold-artifact.sh --type constraints --topic <slug> --output <run-dir>/constraints.md` 建立單點約束快取（全新專案無既定約束可略過）。
+4. **盤點現況與單點約束快取（既有專案）**：以 `fast` 等級執行唯讀 `Explorer`（必顯式依 `tier` 指定模型，禁讓 `fast` 繼承主 session 模型）產出 `<run-dir>/context-map.md`；若啟用知識庫或本機記憶，依 [references/memory-rag.md](./references/memory-rag.md) 透過 `bash ./scripts/scaffold-artifact.sh --type constraints --topic <slug> --output <run-dir>/constraints.md` 建立單點約束快取（全新專案可略過）。
 4b. **前置平行探勘（Swarm Research，可選）**：需求涉多子系統比較、技術選型或大規模唯讀查證時，先以純文字／JSON 任務清單發散探勘：
    ```bash
    bash ./scripts/invoke-swarm.sh \
      --workdir <target-repo-dir> --tasks <run-dir>/research-tasks.txt \
      --output-dir <run-dir>/swarm-out --output <run-dir>/research-synthesis.md
    ```
-   - 每次調研使用新的 `--output-dir`。彙整時會核對 `.swarm-run/context` 的工作目錄、Git HEAD（若有）及各任務的 ID、目標與範圍。目錄內舊報告無法證明來源時須重新調度。
+   - 每次用新 `--output-dir`；彙整核對 `.swarm-run/context`（工作目錄、HEAD 與各任務清單），無法證明來源的舊報告須重跑。
    - 預設 `--tier fast`、`--max-parallel 3`、嚴格唯讀與防續接護欄（違規 exit 4）；遇 **exit 5**（`host-subtask`）時，由 Host 依保留之獨立 prompt 開啟**全新唯讀子任務**補齊各 `task-<id>.md` 後，執行 `--synthesize-only` 彙整為 `research-synthesis.md`（自動經 `check-artifacts.sh research-synthesis` 驗證）。
 5. **交給 Planner 規劃**（依 `roles.conf` 解析 `role.planner` 並經中立調度層執行唯讀規劃；若有前置調研彙整則加上 `--research <run-dir>/research-synthesis.md` 供客觀事實與方案選項參考）：
    ```bash
@@ -74,7 +72,7 @@ description: >-
    - 若需半號插隊（如 `M2.5`），必先補齊子任務條目並通過 `check-artifacts.sh milestones`。
 6. **規劃預審與確認（含「不審直接交」例外）**：
    - 可彙整 `<run-dir>/review-pack.md`（`check-artifacts.sh review-pack`）以 `invoke-auditor.sh --mode plan --review-pack ...` 依「重大三條件」（見 `roles.md`）預審；確認後進 Phase 2。
-   - 僅當已有合法 `milestones.md` 但規劃預審第 3 輪／確認輪仍未過或預審 CLI 失敗時，交由使用者三選一：**修訂重審 / 停下 / 明示「不審直接交」**。
+   - 合法 `milestones.md` 遇預審 3 輪／確認輪未過或預審 CLI 失敗時，由使用者三選一：**修訂重審 / 停下 / 明示「不審直接交」**。
    - 使用者明示「不審直接交」時，須於 `milestones.md` 頂部與 `progress.md` 標記 `Plan-Audit-Status: unreviewed (user-override)` 並列出未解除風險；**不可由 Agent 自決**，且**嚴禁**偽造為 Phase 2 `audit-*.md` 通過。
 
 ---
@@ -88,8 +86,8 @@ description: >-
 
 ### 2. 里程碑迴圈（Orchestrator / Sentinel）
 對每個可執行的里程碑 `M<N>`（無相依衝突且宿主支援平行時可並行）：
-1. **里程碑精準切片**：執行 `bash ./scripts/slice-milestone.sh --milestones <run-dir>/milestones.md --milestone M<N> --request <run-dir>/request.md [--constraints <run-dir>/constraints.md] --output <run-dir>/slice-m<N>.md`，僅將共用契約、目標里程碑、對應 AC 與命中路徑約束交給 Builder／Auditor，降低無關上下文。
-2. **執行／派發 Builder**：依 `slice-m<N>.md` 指定的檔案邊界與模型等級（預設 `fast`）實作並跑自動化測試；平行寫檔必使用隔離工作區（原生 worktree 或標準 `git worktree`）。派工顯式附上檔案路徑與總行數，回報遵守「1 行結論＋最多 5 行事實＋長 log 存檔」。
+1. **里程碑精準切片**：執行 `bash ./scripts/slice-milestone.sh --milestones <run-dir>/milestones.md --milestone M<N> --request <run-dir>/request.md [--constraints <run-dir>/constraints.md] --output <run-dir>/slice-m<N>.md`，僅傳入共用契約、目標里程碑、AC 與命中約束。
+2. **執行／派發 Builder**：依 `slice-m<N>.md` 檔案邊界與模型等級（預設 `fast`，派工必顯式依 `tier` 指定模型，禁讓 `fast` 繼承主 session 模型）實作並跑測試；平行寫檔必用隔離 worktree。派工附路徑與行數，回報採「1 行結論＋最多 5 行事實＋長 log 存檔」。
 3. **零 Token 前置機械閘門（`pre-audit.sh`）**：收集實測輸出與 diff 後、送審前先執行：
    ```bash
    bash ./scripts/pre-audit.sh \
@@ -98,7 +96,7 @@ description: >-
      [--constraints <run-dir>/constraints.md] --base-ref <milestone-base-sha> \
      --verify-cmd "<cmd>" --output <run-dir>/review-pack.md
    ```
-   - 必須宣告 `允許修改檔案` 並傳入 `--verify-cmd`。缺項或越界時回傳 2，跳過指令。驗收使用 Bash `pipefail`，管線任一段失敗即為非零。若某指令預期回傳非零，請在驗收腳本明確核對該結束碼。
+   - 必含 `允許修改檔案` 與 `--verify-cmd`（缺項或越界直接 exit 2）。驗收採 Bash `pipefail`，預期非零者須於腳本明確核對結束碼。
    - 若 Builder 已 commit 變更，須傳入 `--base-ref <milestone-base-sha>`（該里程碑起點 SHA）；否則預設僅比對 `HEAD` 未提交變動。
    - 若回傳 **exit 2**（越界改檔、範圍外未追蹤殘留檔、驗收指令失敗或污染工作樹），直接依 `review-pack.md` 退回 Builder 修正，不消耗 Auditor 輪次；通過（exit 0）再送審。
 4. **純文件／微改動 `SKIP` 留痕（僅限白名單）**：
@@ -121,11 +119,12 @@ description: >-
      --output <run-dir>/audit-m<N>-r<R>.md
    ```
    - 僅修正輪次（`R >= 2`）且已有前輪審計報告時，才帶入 `--prev-audit <run-dir>/audit-m<N>-r<R-1>.md`（首輪 `R = 1` 不得傳入不存在的 `r0`）。
+   - **風險分級與單軌把關**：低風險里程碑審計可帶 `--tier fast`，Plan Audit／高風險里程碑／Final Audit 維持 `default`／`high`；與 `git-branch-workflow` 併用時，同一里程碑或修補採單軌獨立唯讀把關（不重複疊審、不省略審查）。
    - 若回傳 **exit 5**（`host-subtask`），由 Host 開**全新獨立唯讀子任務**寫入 `.pending.*`，執行印出的 `--finalize-candidate` 驗證發布（失敗留 `.rejected`、不覆前報告）。
 6. **依雙層阻塞與審計結論決策**（細節見 [references/audit-checklist.md](./references/audit-checklist.md)）：
    - 第一層硬阻塞（測試／AC 失敗、假測試、越界修改、stub、安全／權限／資料損毀）必判 `需修正`；第二層發現僅同時滿足重大三條件列 `[阻塞]`。
    - **領域盲點攔截**（詳見 [references/proactive-review.md](./references/proactive-review.md)）：已標 `[非目標]`／`[略過]`／`豁免：` 者不得列 `[阻塞]`；未決策且符重大三條件之高風險盲點可列 `[阻塞]`（附證據），其餘標 `[領域提醒]` 上報使用者。
-   - `審計結論：通過` → 更新 `progress.md`（含最新 `Updated-At`），進入下一里程碑。
+   - `審計結論：通過` → 更新 `progress.md`（含最新 `Updated-At`）並同步核對 Self-Succession 門檻，達標即依第 3 節產出 `handover.md` 換實例或請使用者開新對話，不得硬撐完剩餘里程碑；未達標再進下一里程碑。
    - `審計結論：需修正` → 先對抗查證（預設批評可能是錯的、不表決），確認後以乾淨上下文派新 Builder 修正；連續 **2 輪**未過升級模型等級（`fast -> default -> high`）；連續 **3 輪**仍未過且**已無第一層硬阻塞**時，由使用者決定是否加上 `--confirm-round --confirm-scope <diff-range-or-file>`（明確綁定受審範圍）進入單次確認輪 `3C`（僅審修正 diff）。
    - 其他非 0 結束（且非 exit 5 已完成子任務補驗）或無合法結論行 → 停止並上報，禁止自行判定通過。
 
