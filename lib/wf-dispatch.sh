@@ -106,9 +106,146 @@ wf_abspath() {
   esac
 }
 
+_wf_validate_pi_readonly_cmd() {
+  local arg="" next_arg=""
+  local has_print=0 has_no_session=0 has_tools=0 has_model=0
+  local tools_val="" rest="" item="" tool_count=0
+
+  if [ "$#" -lt 1 ]; then
+    printf 'Error: guardrail violation: empty pi readonly command\n' >&2
+    return 4
+  fi
+
+  case "$1" in
+    pi|*/pi) ;;
+    *)
+      printf 'Error: guardrail violation: invalid pi command binary "%s"\n' "$1" >&2
+      return 4
+      ;;
+  esac
+
+  for arg in "$@"; do
+    case "$arg" in
+      *rag_draft*|*stage_draft*|*rebuild*|--write|--write=*)
+        printf 'Error: guardrail violation: forbidden writable RAG argument "%s" in readonly command\n' "$arg" >&2
+        return 4
+        ;;
+    esac
+  done
+
+  shift
+  while [ "$#" -gt 0 ]; do
+    arg="$1"
+    next_arg="${2:-}"
+
+    case "$arg" in
+      -p|--print)
+        has_print=1
+        shift
+        ;;
+      --no-session)
+        has_no_session=1
+        shift
+        ;;
+      --tools)
+        if [ "$has_tools" -eq 1 ]; then
+          printf 'Error: guardrail violation: duplicate --tools flag in pi readonly command\n' >&2
+          return 4
+        fi
+        if [ "$#" -lt 2 ] || [ -z "$next_arg" ]; then
+          printf 'Error: guardrail violation: --tools requires a non-empty value in pi readonly command\n' >&2
+          return 4
+        fi
+        tools_val="$next_arg"
+        case ",${tools_val}," in
+          *,,*)
+            printf 'Error: guardrail violation: empty tool entry in pi --tools "%s"\n' "$tools_val" >&2
+            return 4
+            ;;
+        esac
+        tool_count=0
+        rest="${tools_val},"
+        while [ -n "$rest" ]; do
+          item="${rest%%,*}"
+          rest="${rest#*,}"
+          case "$item" in
+            read|grep|find|ls)
+              tool_count=$((tool_count + 1))
+              ;;
+            *)
+              printf 'Error: guardrail violation: disallowed tool "%s" in pi --tools (allowed: read,grep,find,ls)\n' "$item" >&2
+              return 4
+              ;;
+          esac
+        done
+        if [ "$tool_count" -lt 1 ]; then
+          printf 'Error: guardrail violation: pi --tools must specify at least one readonly tool\n' >&2
+          return 4
+        fi
+        has_tools=1
+        shift 2
+        ;;
+      --tools=*)
+        printf 'Error: guardrail violation: disallowed "--tools=..." form in pi readonly command ("%s")\n' "$arg" >&2
+        return 4
+        ;;
+      --model|-m)
+        if [ "$has_model" -eq 1 ]; then
+          printf 'Error: guardrail violation: duplicate model flag "%s" in pi readonly command\n' "$arg" >&2
+          return 4
+        fi
+        if [ "$#" -lt 2 ] || [ -z "$next_arg" ]; then
+          printf 'Error: guardrail violation: %s requires a non-empty model value in pi readonly command\n' "$arg" >&2
+          return 4
+        fi
+        if ! wf_pi_validate_model "$next_arg"; then
+          printf 'Error: guardrail violation: invalid pi model "%s"\n' "$next_arg" >&2
+          return 4
+        fi
+        has_model=1
+        shift 2
+        ;;
+      -c|-c=*|-c?*|--continue|--continue=*|-r|-r=*|-r?*|--resume|--resume=*|--resume-session|--resume-session=*|--session|--session=*|--session-id|--session-id=*|--fork-session|--fork-session=*)
+        printf 'Error: guardrail violation: forbidden continuation/session flag "%s" in pi readonly command\n' "$arg" >&2
+        return 4
+        ;;
+      --)
+        printf 'Error: guardrail violation: option terminator "--" is forbidden in pi readonly command\n' >&2
+        return 4
+        ;;
+      *)
+        printf 'Error: guardrail violation: unknown or disallowed argument "%s" in pi readonly command\n' "$arg" >&2
+        return 4
+        ;;
+    esac
+  done
+
+  if [ "$has_print" -ne 1 ]; then
+    printf 'Error: guardrail violation: pi readonly command requires -p or --print\n' >&2
+    return 4
+  fi
+  if [ "$has_no_session" -ne 1 ]; then
+    printf 'Error: guardrail violation: pi readonly command requires --no-session\n' >&2
+    return 4
+  fi
+  if [ "$has_tools" -ne 1 ]; then
+    printf 'Error: guardrail violation: pi readonly command requires --tools\n' >&2
+    return 4
+  fi
+
+  return 0
+}
+
 wf_validate_readonly_cmd() {
   local arg="" next_arg="" prev_arg=""
   local has_readonly=0
+
+  case "${1:-}" in
+    pi|*/pi)
+      _wf_validate_pi_readonly_cmd "$@"
+      return $?
+      ;;
+  esac
 
   for arg in "$@"; do
     case "$arg" in
@@ -633,6 +770,7 @@ PROMPT_FILE=$(wf_abspath "$PROMPT_FILE")
 OUTPUT=$(wf_abspath "$OUTPUT")
 
 AGENT=""
+RESOLVED_CFG_FILE=""
 CFG_ISOLATION=""
 CFG_RAG_ROOT=""
 CFG_RAG_DB=""
@@ -642,6 +780,9 @@ CFG_AC_CONFIG_DIR=""
 CFG_AC_LOCAL_CONFIG=""
 if [ -n "$AGENT_ARG" ]; then
   AGENT="$AGENT_ARG"
+  if [ -n "$CONFIG_ARG" ]; then
+    RESOLVED_CFG_FILE="$CONFIG_ARG"
+  fi
   if ! wf_load_agent "$AGENT"; then
     printf 'Error: unknown or unregistered agent "%s"\n' "$AGENT" >&2
     exit 2
@@ -652,6 +793,7 @@ else
   else
     CFG_FILE=$(wf_config_path "$CONFIG_ARG")
   fi
+  RESOLVED_CFG_FILE="$CFG_FILE"
   if [ ! -f "$CFG_FILE" ] || [ ! -r "$CFG_FILE" ]; then
     printf 'Error: config file not found: %s (run install.sh to create roles.conf, or pass --agent <id>)\n' "$CFG_FILE" >&2
     exit 2
@@ -995,6 +1137,8 @@ if [ "$USE_HOST_SUBTASK" -eq 1 ]; then
   fi
   if [ "$READONLY_CLI" = "unverified" ]; then
     printf 'Notice: agent "%s" has no verified readonly CLI (readonly_cli=unverified). 需由 host 開獨立唯讀子任務執行（不得於同一實作對話自我審查），並將結果寫入上述 output 路徑。\n' "$AGENT" >&2
+  elif [ "$AGENT" = "pi" ]; then
+    printf 'Notice: isolation=%s for agent "%s". 需由 host 透過 pi-subagents 開獨立唯讀子任務執行（不得於同一實作對話自我審查），並將結果寫入上述 output 路徑。\n' "${EFFECTIVE_ISOLATION:-host-subtask}" "$AGENT" >&2
   else
     printf 'Notice: isolation=%s for agent "%s". 需由 host 開獨立唯讀子任務執行（不得於同一實作對話自我審查），並將結果寫入上述 output 路徑。\n' "${EFFECTIVE_ISOLATION:-host-subtask}" "$AGENT" >&2
   fi
@@ -1099,8 +1243,14 @@ RESOLVED_MODEL=""
 if [ -n "$MODEL" ]; then
   RESOLVED_MODEL="$MODEL"
 elif [ -n "$TIER" ] && [ "$TIER" != "default" ]; then
-  if ! RESOLVED_MODEL=$(wf_tier_model "$AGENT" "$TIER"); then
-    exit 1
+  if [ -n "$RESOLVED_CFG_FILE" ]; then
+    if ! RESOLVED_MODEL=$(wf_tier_model "$AGENT" "$TIER" "$RESOLVED_CFG_FILE"); then
+      exit 1
+    fi
+  else
+    if ! RESOLVED_MODEL=$(wf_tier_model "$AGENT" "$TIER"); then
+      exit 1
+    fi
   fi
 fi
 
@@ -1111,6 +1261,12 @@ if [ -n "$RESOLVED_MODEL" ]; then
       exit 4
       ;;
   esac
+  if [ "$AGENT" = "pi" ]; then
+    if ! wf_pi_validate_model "$RESOLVED_MODEL"; then
+      printf 'Error: guardrail violation: invalid pi model "%s"\n' "$RESOLVED_MODEL" >&2
+      exit 4
+    fi
+  fi
   MODEL_FLAG=""
   if ! MODEL_FLAG=$(wf_agent_model_flag "$AGENT"); then
     printf 'Error: guardrail violation: wf_agent_model_flag failed for agent "%s"\n' "$AGENT" >&2
@@ -1132,6 +1288,11 @@ if ! wf_validate_readonly_cmd "${CMD[@]}"; then
   exit 4
 fi
 
+PI_MCP_AVAIL=1
+if [ "$AGENT" = "pi" ]; then
+  PI_MCP_AVAIL=$(wf_pi_mcp_available)
+fi
+
 if [ "$DRY_RUN" -eq 1 ]; then
   printf '[DRY-RUN] agent: %s\n' "$AGENT"
   printf '[DRY-RUN] isolation: external-cli\n'
@@ -1141,6 +1302,13 @@ if [ "$DRY_RUN" -eq 1 ]; then
   printf '[DRY-RUN] command:'
   printf ' %q' "${CMD[@]}"
   printf ' < <prompt>\n'
+  if [ "$AGENT" = "pi" ]; then
+    if [ "$PI_MCP_AVAIL" = "1" ]; then
+      printf '[DRY-RUN] pi-mcp: available\n'
+    else
+      printf '[DRY-RUN] pi-mcp: unavailable (degraded-prefetch)\n'
+    fi
+  fi
   if [ "$RAG_ACTIVE" -eq 1 ]; then
     printf '[DRY-RUN] rag: %s\n' "$RAG_SUMMARY"
   fi
@@ -1155,15 +1323,28 @@ if ! RESOLVED_CLI_BIN=$(wf_resolve_cli_bin "$CLI_BIN"); then
 fi
 CMD[0]="$RESOLVED_CLI_BIN"
 
+PI_REPORT_FILE="$PROMPT_FILE"
+if [ "${WORKFLOW_PI_REPORT_FILE+x}" = "x" ]; then
+  PI_REPORT_FILE="$WORKFLOW_PI_REPORT_FILE"
+fi
+
 PROMPT_TMP=$(mktemp "${OUT_PARENT}/.wf-prompt.tmp.XXXXXX")
 cat "$PROMPT_FILE" > "$PROMPT_TMP"
 if [ "$RAG_ACTIVE" -eq 1 ]; then
   RAG_GUIDANCE=$(_wf_build_rag_guidance "$ROLE" "$RESOLVED_RAG_ROOT" "$RESOLVED_RAG_DB")
   printf '\n\n%s\n' "$RAG_GUIDANCE" >> "$PROMPT_TMP"
+  if [ "$AGENT" = "pi" ] && [ "$PI_MCP_AVAIL" != "1" ]; then
+    PI_RAG_PREFETCH=$(wf_pi_prefetch_rag "$ROLE" "$RESOLVED_RAG_ROOT" "$RESOLVED_RAG_DB" "$PROMPT_FILE" "$PI_REPORT_FILE")
+    printf '\n\n%s\n' "$PI_RAG_PREFETCH" >> "$PROMPT_TMP"
+  fi
 fi
 if [ "$AC_ACTIVE" -eq 1 ]; then
   AC_GUIDANCE=$(_wf_build_ac_guidance "$ROLE" "$RESOLVED_AC_ROOT" "$RESOLVED_AC_PYTHON" "$RESOLVED_AC_CONFIG_DIR" "$RESOLVED_AC_LOCAL_CONFIG")
   printf '\n\n%s\n' "$AC_GUIDANCE" >> "$PROMPT_TMP"
+  if [ "$AGENT" = "pi" ] && [ "$PI_MCP_AVAIL" != "1" ]; then
+    PI_AC_PREFETCH=$(wf_pi_prefetch_ac "$ROLE" "$RESOLVED_AC_ROOT" "$RESOLVED_AC_PYTHON" "$PROMPT_FILE" "$PI_REPORT_FILE" "$RESOLVED_AC_CONFIG_DIR" "$RESOLVED_AC_LOCAL_CONFIG" "$WORKDIR")
+    printf '\n\n%s\n' "$PI_AC_PREFETCH" >> "$PROMPT_TMP"
+  fi
 fi
 
 case "$OUTPUT_MODE" in
