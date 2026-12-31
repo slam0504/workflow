@@ -753,10 +753,14 @@ wf_cfg_write_full() {
   local ac_local_config="${14:-}"
   local isolation="${15:-}"
   local inline_budget="${16:-}"
+  local pi_family="${17:-}"
+  local pi_tier_high="${18:-}"
+  local pi_tier_fast="${19:-}"
+  local pi_tier_lite="${20:-}"
   local cfg_dir tmp_file val
 
-  if [ "$#" -ne 16 ]; then
-    printf 'Usage: wf_cfg_write_full <file> <repo_root> <agents_csv> <host> <planner> <auditor> <reviewer> <skills_csv> <rag_root> <rag_db> <ac_root> <ac_python> <ac_config_dir> <ac_local_config> <isolation> <inline_budget>\n' >&2
+  if [ "$#" -ne 16 ] && [ "$#" -ne 20 ]; then
+    printf 'Usage: wf_cfg_write_full <file> <repo_root> <agents_csv> <host> <planner> <auditor> <reviewer> <skills_csv> <rag_root> <rag_db> <ac_root> <ac_python> <ac_config_dir> <ac_local_config> <isolation> <inline_budget> [pi_family pi_tier_high pi_tier_fast pi_tier_lite]\n' >&2
     return 1
   fi
 
@@ -765,7 +769,7 @@ wf_cfg_write_full() {
     return 2
   fi
 
-  for val in "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$isolation" "$inline_budget"; do
+  for val in "$repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_root" "$rag_db" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$isolation" "$inline_budget" "$pi_family" "$pi_tier_high" "$pi_tier_fast" "$pi_tier_lite"; do
     if ! _wf_value_is_safe "$val"; then
       printf 'Error: unsafe character (newline, $, or backtick) in config value\n' >&2
       return 2
@@ -815,6 +819,18 @@ wf_cfg_write_full() {
     fi
     if [ -n "$ac_local_config" ]; then
       printf 'ac_local_config=%s\n' "$ac_local_config"
+    fi
+    if [ -n "$pi_family" ]; then
+      printf 'pi_family=%s\n' "$pi_family"
+    fi
+    if [ -n "$pi_tier_high" ]; then
+      printf 'pi_tier_high=%s\n' "$pi_tier_high"
+    fi
+    if [ -n "$pi_tier_fast" ]; then
+      printf 'pi_tier_fast=%s\n' "$pi_tier_fast"
+    fi
+    if [ -n "$pi_tier_lite" ]; then
+      printf 'pi_tier_lite=%s\n' "$pi_tier_lite"
     fi
   } > "$tmp_file"; then
     rm -f "$tmp_file"
@@ -1310,6 +1326,7 @@ candidates = [
     ("toml", os.path.join(home, ".codex", "config.toml")),
     ("json", os.path.join(home, ".gemini", "config", "mcp_config.json")),
     ("json", os.path.join(home, ".gemini", "antigravity", "mcp_config.json")),
+    ("json", os.path.join(home, ".pi", "agent", "mcp.json")),
 ]
 
 for fmt, path in candidates:

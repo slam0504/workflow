@@ -70,6 +70,10 @@ usage() {
   wf_msgln install.usage.opt_ac_python
   wf_msgln install.usage.opt_ac_config_dir
   wf_msgln install.usage.opt_ac_local_config
+  printf '  --pi-family <family>       Pi underlying model family (claude|openai|gemini|custom)\n'
+  printf '  --pi-tier-high <p/m>       Pi model override for high tier (<provider>/<model>)\n'
+  printf '  --pi-tier-fast <p/m>       Pi model override for fast tier (<provider>/<model>)\n'
+  printf '  --pi-tier-lite <p/m>       Pi model override for lite tier (<provider>/<model>)\n'
   printf '  --link                     Enable cross-tool linking (auto-detect RAG / agent-context)\n'
   printf '  --no-link                  Disable cross-tool linking (standalone mode)\n'
   wf_msgln install.usage.opt_help
@@ -384,6 +388,7 @@ run_status() {
   local proj_phys="${3:-}"
   local cfg_repo_root cfg_agents cfg_host cfg_planner cfg_auditor cfg_reviewer cfg_skills
   local cfg_isolation cfg_inline_budget
+  local cfg_pi_family cfg_pi_tier_high cfg_pi_tier_fast cfg_pi_tier_lite pi_mcp_avail
   local cfg_rag_root cfg_rag_db harness_state rag_mode mcp_state mcp_rc mcp_cfg_path
   local cfg_ac_root cfg_ac_python cfg_ac_config_dir cfg_ac_local_config
   local ac_mcp_state ac_mcp_rc ac_mcp_cfg_path ac_doc_raw ac_doc_state ac_doc_detail
@@ -405,6 +410,10 @@ run_status() {
   cfg_skills=$(wf_cfg_get "$cfg_path" skills || true)
   cfg_isolation=$(wf_cfg_get "$cfg_path" isolation || true)
   cfg_inline_budget=$(wf_cfg_get "$cfg_path" inline_budget || true)
+  cfg_pi_family=$(wf_cfg_get "$cfg_path" pi_family || true)
+  cfg_pi_tier_high=$(wf_cfg_get "$cfg_path" pi_tier_high || true)
+  cfg_pi_tier_fast=$(wf_cfg_get "$cfg_path" pi_tier_fast || true)
+  cfg_pi_tier_lite=$(wf_cfg_get "$cfg_path" pi_tier_lite || true)
   cfg_rag_root=$(wf_cfg_get "$cfg_path" rag_harness_root || true)
   cfg_rag_db=$(wf_cfg_get "$cfg_path" rag_db_path || true)
   cfg_ac_root=$(wf_cfg_get "$cfg_path" ac_root || true)
@@ -429,6 +438,30 @@ run_status() {
   fi
   if [ -n "$cfg_inline_budget" ]; then
     printf 'inline_budget: %s\n' "$cfg_inline_budget"
+  fi
+  if _csv_has "$cfg_agents" "pi" || [ -n "$cfg_pi_family" ] || [ -n "$cfg_pi_tier_high" ] || [ -n "$cfg_pi_tier_fast" ] || [ -n "$cfg_pi_tier_lite" ]; then
+    if [ -n "$cfg_pi_family" ]; then
+      printf 'pi_family: %s\n' "$cfg_pi_family"
+    elif _csv_has "$cfg_agents" "pi"; then
+      printf 'pi_family: claude (default)\n'
+    fi
+    if [ -n "$cfg_pi_tier_high" ]; then
+      printf 'pi_tier_high: %s\n' "$cfg_pi_tier_high"
+    fi
+    if [ -n "$cfg_pi_tier_fast" ]; then
+      printf 'pi_tier_fast: %s\n' "$cfg_pi_tier_fast"
+    fi
+    if [ -n "$cfg_pi_tier_lite" ]; then
+      printf 'pi_tier_lite: %s\n' "$cfg_pi_tier_lite"
+    fi
+    if _csv_has "$cfg_agents" "pi"; then
+      pi_mcp_avail=$(wf_pi_mcp_available "$opt_home" 2>/dev/null || printf '0\n')
+      if [ "$pi_mcp_avail" = "1" ]; then
+        printf 'pi_mcp_adapter: available\n'
+      else
+        printf 'pi_mcp_adapter: unavailable (CLI prefetch fallback)\n'
+      fi
+    fi
   fi
   printf 'Symlinks:\n'
 
@@ -579,6 +612,10 @@ opt_project_dir=""
 opt_copy=0
 opt_isolation=""
 opt_config=""
+opt_pi_family=""
+opt_pi_tier_high=""
+opt_pi_tier_fast=""
+opt_pi_tier_lite=""
 opt_with_rag=""
 opt_rag_db=""
 opt_rag_repo_url=""
@@ -589,6 +626,10 @@ opt_ac_local_config=""
 has_opt_home=0
 has_opt_project_dir=0
 has_opt_isolation=0
+has_opt_pi_family=0
+has_opt_pi_tier_high=0
+has_opt_pi_tier_fast=0
+has_opt_pi_tier_lite=0
 has_opt_with_rag=0
 has_opt_rag_db=0
 has_opt_rag_repo_url=0
@@ -660,6 +701,34 @@ while [ "$#" -gt 0 ]; do
     --config)
       [ "$#" -ge 2 ] || { printf 'Error: --config requires a value\n' >&2; exit 1; }
       opt_config=$(_wf_norm_win_drive_path "$2")
+      shift 2
+      ;;
+    --pi-family)
+      [ "$#" -ge 2 ] || { printf 'Error: --pi-family requires a value\n' >&2; exit 2; }
+      wf_pi_valid_family "$2" || exit 2
+      has_opt_pi_family=1
+      opt_pi_family="$2"
+      shift 2
+      ;;
+    --pi-tier-high)
+      [ "$#" -ge 2 ] || { printf 'Error: --pi-tier-high requires a value\n' >&2; exit 2; }
+      wf_pi_validate_model "$2" || exit 2
+      has_opt_pi_tier_high=1
+      opt_pi_tier_high="$2"
+      shift 2
+      ;;
+    --pi-tier-fast)
+      [ "$#" -ge 2 ] || { printf 'Error: --pi-tier-fast requires a value\n' >&2; exit 2; }
+      wf_pi_validate_model "$2" || exit 2
+      has_opt_pi_tier_fast=1
+      opt_pi_tier_fast="$2"
+      shift 2
+      ;;
+    --pi-tier-lite)
+      [ "$#" -ge 2 ] || { printf 'Error: --pi-tier-lite requires a value\n' >&2; exit 2; }
+      wf_pi_validate_model "$2" || exit 2
+      has_opt_pi_tier_lite=1
+      opt_pi_tier_lite="$2"
       shift 2
       ;;
     --with-rag)
@@ -1038,6 +1107,68 @@ def_host=$(printf '%s\n' "$assign_out" | sed -n 's/^host=//p')
 def_planner=$(printf '%s\n' "$assign_out" | sed -n 's/^planner=//p')
 def_auditor=$(printf '%s\n' "$assign_out" | sed -n 's/^auditor=//p')
 
+if ! _csv_has "$agents_csv" "pi"; then
+  if [ "$has_opt_pi_family" -eq 1 ] || [ "$has_opt_pi_tier_high" -eq 1 ] || [ "$has_opt_pi_tier_fast" -eq 1 ] || [ "$has_opt_pi_tier_lite" -eq 1 ]; then
+    printf 'Error: --pi-family and --pi-tier-* require pi to be included in --agents\n' >&2
+    exit 2
+  fi
+fi
+
+pi_family=""
+pi_tier_high=""
+pi_tier_fast=""
+pi_tier_lite=""
+if _csv_has "$agents_csv" "pi"; then
+  existing_pi_family=""
+  existing_pi_tier_high=""
+  existing_pi_tier_fast=""
+  existing_pi_tier_lite=""
+  if [ -n "$cfg_path" ] && [ -f "$cfg_path" ] && [ ! -L "$cfg_path" ] && wf_cfg_validate "$cfg_path" >/dev/null 2>&1; then
+    existing_pi_family=$(wf_cfg_get "$cfg_path" pi_family 2>/dev/null || true)
+    existing_pi_tier_high=$(wf_cfg_get "$cfg_path" pi_tier_high 2>/dev/null || true)
+    existing_pi_tier_fast=$(wf_cfg_get "$cfg_path" pi_tier_fast 2>/dev/null || true)
+    existing_pi_tier_lite=$(wf_cfg_get "$cfg_path" pi_tier_lite 2>/dev/null || true)
+  fi
+
+  if [ "$has_opt_pi_family" -eq 1 ]; then
+    d_pi_family="$opt_pi_family"
+  elif [ -n "${WORKFLOW_PI_FAMILY:-}" ]; then
+    wf_pi_valid_family "$WORKFLOW_PI_FAMILY" || exit 2
+    d_pi_family="$WORKFLOW_PI_FAMILY"
+  elif [ -n "$existing_pi_family" ]; then
+    d_pi_family="$existing_pi_family"
+  else
+    d_pi_family="claude"
+  fi
+
+  if [ "$has_opt_pi_tier_high" -eq 1 ]; then
+    d_pi_tier_high="$opt_pi_tier_high"
+  elif [ -n "${WORKFLOW_PI_TIER_HIGH:-}" ]; then
+    wf_pi_validate_model "$WORKFLOW_PI_TIER_HIGH" || exit 2
+    d_pi_tier_high="$WORKFLOW_PI_TIER_HIGH"
+  else
+    d_pi_tier_high="$existing_pi_tier_high"
+  fi
+
+  if [ "$has_opt_pi_tier_fast" -eq 1 ]; then
+    d_pi_tier_fast="$opt_pi_tier_fast"
+  elif [ -n "${WORKFLOW_PI_TIER_FAST:-}" ]; then
+    wf_pi_validate_model "$WORKFLOW_PI_TIER_FAST" || exit 2
+    d_pi_tier_fast="$WORKFLOW_PI_TIER_FAST"
+  else
+    d_pi_tier_fast="$existing_pi_tier_fast"
+  fi
+
+  if [ "$has_opt_pi_tier_lite" -eq 1 ]; then
+    d_pi_tier_lite="$opt_pi_tier_lite"
+  elif [ -n "${WORKFLOW_PI_TIER_LITE:-}" ]; then
+    wf_pi_validate_model "$WORKFLOW_PI_TIER_LITE" || exit 2
+    d_pi_tier_lite="$WORKFLOW_PI_TIER_LITE"
+  else
+    d_pi_tier_lite="$existing_pi_tier_lite"
+  fi
+fi
+
 rag_enabled=0
 rag_harness_root=""
 rag_db_path=""
@@ -1067,6 +1198,12 @@ if [ "$opt_non_interactive" -eq 1 ]; then
     skills_csv=$(_normalize_skills_csv "$opt_skills") || exit $?
   else
     skills_csv="$WF_ALL_SKILLS"
+  fi
+  if _csv_has "$agents_csv" "pi"; then
+    pi_family="$d_pi_family"
+    pi_tier_high="$d_pi_tier_high"
+    pi_tier_fast="$d_pi_tier_fast"
+    pi_tier_lite="$d_pi_tier_lite"
   fi
 else
   wf_msgln install.prompt.default_roles "$def_host" "$def_planner" "$def_auditor"
@@ -1118,6 +1255,53 @@ else
   ans_skills=$(_trim_ws "$ans_skills")
   raw_skills="${ans_skills:-$d_skills}"
   skills_csv=$(_normalize_skills_csv "$raw_skills") || exit $?
+
+  if _csv_has "$agents_csv" "pi"; then
+    printf 'Pi model family (1: claude, 2: openai, 3: gemini, 4: custom) [%s]: ' "$d_pi_family"
+    ans_pi_family=""
+    _wf_read_line ans_pi_family || true
+    ans_pi_family=$(_trim_ws "$ans_pi_family")
+    case "$ans_pi_family" in
+      "") pi_family="$d_pi_family" ;;
+      1) pi_family="claude" ;;
+      2) pi_family="openai" ;;
+      3) pi_family="gemini" ;;
+      4) pi_family="custom" ;;
+      *) pi_family="$ans_pi_family" ;;
+    esac
+    wf_pi_valid_family "$pi_family" || exit 2
+
+    _pi_prompt_tier() {
+      local t_name="$1"
+      local t_def="$2"
+      local ans_t=""
+      if [ -n "$t_def" ]; then
+        printf 'Pi tier %s model [%s] (Enter to keep, - to clear): ' "$t_name" "$t_def" >&2
+      elif [ "$pi_family" = "custom" ]; then
+        printf 'Pi tier %s model [unset; custom family has no default] (<provider>/<model> or Enter to skip): ' "$t_name" >&2
+      else
+        printf 'Pi tier %s model [%s default] (Enter for default, or <provider>/<model>): ' "$t_name" "$pi_family" >&2
+      fi
+      _wf_read_line ans_t || true
+      ans_t=$(_trim_ws "$ans_t")
+      case "$ans_t" in
+        "")
+          printf '%s\n' "$t_def"
+          ;;
+        -|none|NONE)
+          printf '\n'
+          ;;
+        *)
+          wf_pi_validate_model "$ans_t" || return 2
+          printf '%s\n' "$ans_t"
+          ;;
+      esac
+    }
+
+    pi_tier_high=$(_pi_prompt_tier "high" "$d_pi_tier_high") || exit $?
+    pi_tier_fast=$(_pi_prompt_tier "fast" "$d_pi_tier_fast") || exit $?
+    pi_tier_lite=$(_pi_prompt_tier "lite" "$d_pi_tier_lite") || exit $?
+  fi
 fi
 
 # Unified cross-tool linking (docs/link-contract.md)
@@ -1563,10 +1747,65 @@ _print_dry_run_config() {
   if [ -n "$ac_local_config" ]; then
     printf '  ac_local_config=%s\n' "$ac_local_config"
   fi
+  if [ -n "$pi_family" ]; then
+    printf '  pi_family=%s\n' "$pi_family"
+  fi
+  if [ -n "$pi_tier_high" ]; then
+    printf '  pi_tier_high=%s\n' "$pi_tier_high"
+  fi
+  if [ -n "$pi_tier_fast" ]; then
+    printf '  pi_tier_fast=%s\n' "$pi_tier_fast"
+  fi
+  if [ -n "$pi_tier_lite" ]; then
+    printf '  pi_tier_lite=%s\n' "$pi_tier_lite"
+  fi
+}
+
+_install_cfg_state() {
+  local expected_content actual_content p_cfg
+  p_cfg=$(_wf_strip_trailing_slash "$cfg_path")
+  if [ -z "$p_cfg" ]; then
+    printf '%s\n' "missing"
+    return 0
+  fi
+  if [ -L "$p_cfg" ]; then
+    printf '%s\n' "conflict-foreign-link"
+    return 0
+  fi
+  if [ ! -e "$p_cfg" ]; then
+    printf '%s\n' "missing"
+    return 0
+  fi
+  if [ ! -f "$p_cfg" ]; then
+    printf '%s\n' "conflict-file"
+    return 0
+  fi
+  if expected_content=$({
+      wf_format_cfg_content_full "$target_repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$effective_isolation" "$effective_inline_budget"
+      if [ -n "$pi_family" ]; then
+        printf 'pi_family=%s\n' "$pi_family"
+      fi
+      if [ -n "$pi_tier_high" ]; then
+        printf 'pi_tier_high=%s\n' "$pi_tier_high"
+      fi
+      if [ -n "$pi_tier_fast" ]; then
+        printf 'pi_tier_fast=%s\n' "$pi_tier_fast"
+      fi
+      if [ -n "$pi_tier_lite" ]; then
+        printf 'pi_tier_lite=%s\n' "$pi_tier_lite"
+      fi
+    } && printf 'X') \
+    && actual_content=$(tr -d '\r' < "$p_cfg" && printf 'X') \
+    && [ "$expected_content" = "$actual_content" ] \
+    && wf_cfg_validate "$p_cfg" >/dev/null 2>&1; then
+    printf '%s\n' "ok"
+  else
+    printf '%s\n' "conflict-file"
+  fi
 }
 
 _write_resolved_cfg() {
-  wf_cfg_write_full "$cfg_path" "$target_repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$effective_isolation" "$effective_inline_budget"
+  wf_cfg_write_full "$cfg_path" "$target_repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$effective_isolation" "$effective_inline_budget" "$pi_family" "$pi_tier_high" "$pi_tier_fast" "$pi_tier_lite"
 }
 
 _collect_tree_items() {
@@ -1935,6 +2174,18 @@ _build_rerun_cmd() {
       cmd="${cmd} --ac-local-config $(_shell_quote "$ac_local_config")"
     fi
   fi
+  if [ -n "$pi_family" ]; then
+    cmd="${cmd} --pi-family $(_shell_quote "$pi_family")"
+  fi
+  if [ -n "$pi_tier_high" ]; then
+    cmd="${cmd} --pi-tier-high $(_shell_quote "$pi_tier_high")"
+  fi
+  if [ -n "$pi_tier_fast" ]; then
+    cmd="${cmd} --pi-tier-fast $(_shell_quote "$pi_tier_fast")"
+  fi
+  if [ -n "$pi_tier_lite" ]; then
+    cmd="${cmd} --pi-tier-lite $(_shell_quote "$pi_tier_lite")"
+  fi
   cmd="${cmd} --backup"
   printf '%s\n' "$cmd"
 }
@@ -2000,6 +2251,74 @@ _print_next_steps() {
   fi
 }
 
+_rag_mcp_has_existing_entry() {
+  local fmt="$1"
+  local cfg_path="$2"
+  local server_name="$3"
+  local py_bin rag_mod py_cfg py_mod
+
+  [ -e "$cfg_path" ] || return 1
+  py_bin=$(wf_python_bin 2>/dev/null) || return 1
+  rag_mod="${REPO_ROOT%/}/lib/rag_mcp_config.py"
+  py_cfg="$cfg_path"
+  py_mod="$rag_mod"
+  if _wf_is_windows || [ "${WF_TEST_FORCE_WINDOWS:-0}" = "1" ]; then
+    py_cfg=$(_wf_to_py_path "$cfg_path") || return 1
+    py_mod=$(_wf_to_py_path "$rag_mod") || return 1
+  fi
+
+  "$py_bin" -B -I -c '
+import importlib.util
+import json
+import os
+import sys
+
+fmt, cfg_path, server_name, mod_path = sys.argv[1:5]
+real_path = os.path.realpath(cfg_path)
+if not os.path.isfile(real_path):
+    sys.exit(1)
+
+if fmt == "json":
+    with open(real_path, "r", encoding="utf-8") as f:
+        raw = f.read()
+    if not raw.strip():
+        sys.exit(1)
+    data = json.loads(raw)
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    sys.exit(0 if isinstance(servers, dict) and server_name in servers else 1)
+
+if fmt == "toml":
+    data = None
+    has_section = False
+    try:
+        import tomllib
+        with open(real_path, "rb") as f:
+            data = tomllib.load(f)
+    except ImportError:
+        if os.path.isfile(mod_path):
+            spec = importlib.util.spec_from_file_location("_wf_rag_mod", mod_path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            raw = mod.read_target_text(real_path)
+            if raw is None or not raw.strip():
+                sys.exit(1)
+            parser = mod._TomlParser(raw)
+            parser.parse()
+            data = parser.root
+            target_path = ("mcp_servers", server_name)
+            has_section = any(sec.path[:2] == target_path for sec in parser.sections)
+    if has_section:
+        sys.exit(0)
+    if isinstance(data, dict):
+        servers = data.get("mcp_servers")
+        if isinstance(servers, dict) and server_name in servers:
+            sys.exit(0)
+    sys.exit(1)
+
+sys.exit(1)
+' "$fmt" "$py_cfg" "$server_name" "$py_mod" 2>/dev/null
+}
+
 _apply_rag_mcp_for_agents() {
   local dry_run="$1"
   local rest_a a rag_m rc
@@ -2051,6 +2370,8 @@ _apply_ac_mcp_for_agents() {
   return 0
 }
 
+rag_mcp_conflict=0
+rag_mcp_conflict_target=""
 need_rag_clone=0
 if [ "$rag_enabled" -eq 1 ]; then
   rag_harness_root=$(_normalize_and_validate_rag_path "rag_harness_root" "$rag_harness_root") || exit $?
@@ -2083,9 +2404,18 @@ if [ "$rag_enabled" -eq 1 ]; then
           exit 2
         fi
         mcp_rc=0
-        wf_rag_mcp_state "$agent" "$opt_home" "$rag_harness_root" "$rag_db_path" >/dev/null || mcp_rc=$?
+        rag_mcp_state=$(wf_rag_mcp_state "$agent" "$opt_home" "$rag_harness_root" "$rag_db_path") || mcp_rc=$?
         if [ "$mcp_rc" -ne 0 ]; then
           exit "$mcp_rc"
+        fi
+        if [ "$rag_mcp_state" = "mismatch" ] && [ "$rag_mcp_conflict" -eq 0 ]; then
+          rag_mcp_fmt=$(wf_agent_mcp_config_format "$agent" 2>/dev/null || true)
+          rag_mcp_cfg=$(wf_rag_mcp_config_path "$agent" "$opt_home" 2>/dev/null || true)
+          if [ -n "$rag_mcp_fmt" ] && [ -n "$rag_mcp_cfg" ] \
+            && _rag_mcp_has_existing_entry "$rag_mcp_fmt" "$rag_mcp_cfg" "$WF_RAG_MCP_SERVER_NAME"; then
+            rag_mcp_conflict=1
+            rag_mcp_conflict_target="$rag_mcp_cfg"
+          fi
         fi
       fi
     done
@@ -2168,11 +2498,11 @@ if [ "$copy_dst_root_conflict" -eq 1 ]; then
       cfg_state="missing"
       ;;
     *)
-      cfg_state=$(wf_config_state_full "$cfg_path" "$target_repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$effective_isolation" "$effective_inline_budget")
+      cfg_state=$(_install_cfg_state)
       ;;
   esac
 else
-  cfg_state=$(wf_config_state_full "$cfg_path" "$target_repo_root" "$agents_csv" "$host" "$planner" "$auditor" "$reviewer" "$skills_csv" "$rag_harness_root" "$rag_db_path" "$ac_root" "$ac_python" "$ac_config_dir" "$ac_local_config" "$effective_isolation" "$effective_inline_budget")
+  cfg_state=$(_install_cfg_state)
 fi
 if [ "$cfg_state" = "conflict-file" ] || [ "$cfg_state" = "conflict-foreign-link" ]; then
   if [ "$opt_backup" -ne 1 ]; then
@@ -2201,6 +2531,11 @@ if [ "$has_conflict" -eq 1 ]; then
   rerun_cmd=$(_build_rerun_cmd)
   wf_msgln install.conflict.rerun_hint "$rerun_cmd" >&2
   exit 1
+fi
+
+if [ "$rag_mcp_conflict" -eq 1 ] && [ "$opt_backup" -ne 1 ]; then
+  printf 'Error: conflict: existing %s entry in %s differs from expected configuration (use --backup to back up and update)\n' "$WF_RAG_MCP_SERVER_NAME" "$rag_mcp_conflict_target" >&2
+  exit 4
 fi
 
 if [ "$ac_mcp_conflict" -eq 1 ] && [ "$opt_backup" -ne 1 ]; then

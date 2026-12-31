@@ -21,6 +21,8 @@ REPO_ROOT=$(_wf_resolve_self_dir)
 COMMON_LIB="${REPO_ROOT}/lib/workflow-common.sh"
 INSTALLER_LIB="${REPO_ROOT}/lib/installer-lib.sh"
 I18N_LIB="${REPO_ROOT}/lib/i18n.sh"
+RAG_MCP_LIB="${REPO_ROOT}/lib/rag-mcp-config.sh"
+AC_MCP_LIB="${REPO_ROOT}/lib/ac-mcp-config.sh"
 
 # shellcheck source=lib/workflow-common.sh
 source "$COMMON_LIB"
@@ -28,6 +30,14 @@ source "$COMMON_LIB"
 source "$INSTALLER_LIB"
 # shellcheck source=lib/i18n.sh
 source "$I18N_LIB"
+if [ -f "$RAG_MCP_LIB" ]; then
+  # shellcheck source=lib/rag-mcp-config.sh
+  source "$RAG_MCP_LIB"
+fi
+if [ -f "$AC_MCP_LIB" ]; then
+  # shellcheck source=lib/ac-mcp-config.sh
+  source "$AC_MCP_LIB"
+fi
 if [ -n "${WORKFLOW_HOME:-}" ]; then
   WORKFLOW_HOME=$(_wf_norm_win_drive_path "$WORKFLOW_HOME")
 fi
@@ -384,6 +394,12 @@ if ! cfg_skills=$(wf_cfg_get "$cfg_path" skills); then
   printf 'Error: missing "skills" key in config: %s\n' "$cfg_path" >&2
   exit 2
 fi
+cfg_rag_root=$(wf_cfg_get "$cfg_path" rag_harness_root 2>/dev/null || true)
+cfg_rag_db=$(wf_cfg_get "$cfg_path" rag_db_path 2>/dev/null || true)
+cfg_ac_root=$(wf_cfg_get "$cfg_path" ac_root 2>/dev/null || true)
+cfg_ac_python=$(wf_cfg_get "$cfg_path" ac_python 2>/dev/null || true)
+cfg_ac_config_dir=$(wf_cfg_get "$cfg_path" ac_config_dir 2>/dev/null || true)
+cfg_ac_local_config=$(wf_cfg_get "$cfg_path" ac_local_config 2>/dev/null || true)
 unique_agents=$(_dedup_csv "$cfg_agents")
 unique_skills=$(_dedup_csv "$cfg_skills")
 if [ -z "$unique_skills" ]; then
@@ -538,6 +554,45 @@ if [ "$has_opt_project_dir" -eq 0 ] && _csv_has "$unique_agents" "agy"; then
   esac
 fi
 
+pi_mcp_path=""
+pi_remove_rag_mcp=0
+pi_remove_ac_mcp=0
+pi_keep_rag_mcp=0
+pi_keep_ac_mcp=0
+if [ "$has_opt_project_dir" -eq 0 ] && _csv_has "$unique_agents" "pi"; then
+  if { [ -n "$cfg_rag_root" ] && [ -n "$cfg_rag_db" ]; } || { [ -n "$cfg_ac_root" ] && [ -n "$cfg_ac_python" ]; }; then
+    if [ "$(type -t wf_rag_mcp_config_path 2>/dev/null || true)" = "function" ]; then
+      pi_mcp_path=$(wf_rag_mcp_config_path "pi" "$opt_home" 2>/dev/null || true)
+    elif [ "$(type -t wf_ac_mcp_config_path 2>/dev/null || true)" = "function" ]; then
+      pi_mcp_path=$(wf_ac_mcp_config_path "pi" "$opt_home" 2>/dev/null || true)
+    fi
+    if [ -n "$pi_mcp_path" ] && { [ -e "$pi_mcp_path" ] || [ -L "$pi_mcp_path" ]; }; then
+      if _path_has_symlink_component "$pi_mcp_path"; then
+        printf 'Error: refusing unsafe or symlinked pi mcp config: %s\n' "$pi_mcp_path" >&2
+        has_unsafe=1
+      elif [ ! -f "$pi_mcp_path" ]; then
+        printf 'Error: pi mcp config path is not a regular file: %s\n' "$pi_mcp_path" >&2
+        has_unsafe=1
+      else
+        if [ -n "$cfg_rag_root" ] && [ -n "$cfg_rag_db" ] && [ "$(type -t wf_rag_mcp_state 2>/dev/null || true)" = "function" ]; then
+          pi_rag_state=$(wf_rag_mcp_state "pi" "$opt_home" "$cfg_rag_root" "$cfg_rag_db" 2>/dev/null || printf 'error\n')
+          case "$pi_rag_state" in
+            unchanged) pi_remove_rag_mcp=1 ;;
+            mismatch) pi_keep_rag_mcp=1 ;;
+          esac
+        fi
+        if [ -n "$cfg_ac_root" ] && [ -n "$cfg_ac_python" ] && [ "$(type -t wf_ac_mcp_check 2>/dev/null || true)" = "function" ]; then
+          pi_ac_state=$(wf_ac_mcp_check "pi" "$opt_home" "$cfg_ac_root" "$cfg_ac_python" "$cfg_ac_config_dir" "$cfg_ac_local_config" 2>/dev/null || printf 'error\n')
+          case "$pi_ac_state" in
+            unchanged) pi_remove_ac_mcp=1 ;;
+            conflict) pi_keep_ac_mcp=1 ;;
+          esac
+        fi
+      fi
+    fi
+  fi
+fi
+
 if [ "$has_unsafe" -ne 0 ]; then
   printf 'Error: aborted before removing any files due to unsafe directory or path checks\n' >&2
   exit 2
@@ -616,6 +671,110 @@ done
 
 if [ "$legacy_agy_status" = "ready" ]; then
   wf_cleanup_legacy_agy_skills "$REPO_ROOT" "$opt_home" "$is_dry_run" 1 "$WF_ALL_SKILLS" "$protected_skills_dirs_nl" || exit $?
+fi
+
+if [ "$pi_keep_rag_mcp" -eq 1 ]; then
+  printf '[KEEP] mcp (pi/ai-harness-rag): modified or foreign entry preserved (%s)\n' "$pi_mcp_path"
+fi
+if [ "$pi_keep_ac_mcp" -eq 1 ]; then
+  printf '[KEEP] mcp (pi/agent-context): modified or foreign entry preserved (%s)\n' "$pi_mcp_path"
+fi
+
+if [ "$pi_remove_rag_mcp" -eq 1 ] || [ "$pi_remove_ac_mcp" -eq 1 ]; then
+  pi_py_bin=$(wf_python_bin) || exit 1
+  "$pi_py_bin" -B -I -c '
+import json
+import os
+import stat
+import sys
+import tempfile
+
+mcp_path, rm_rag, rm_ac, dry_run = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4] == "1"
+with open(mcp_path, "r", encoding="utf-8") as f:
+    data = json.load(f)
+
+if not isinstance(data, dict):
+    sys.exit(0)
+servers = data.get("mcpServers")
+if not isinstance(servers, dict):
+    sys.exit(0)
+
+to_remove = []
+if rm_rag and "ai-harness-rag" in servers:
+    to_remove.append("ai-harness-rag")
+if rm_ac and "agent-context" in servers:
+    to_remove.append("agent-context")
+if not to_remove:
+    sys.exit(0)
+
+for srv in to_remove:
+    del servers[srv]
+
+other_keys = [k for k in data.keys() if k != "mcpServers"]
+remove_file = (len(servers) == 0 and len(other_keys) == 0)
+
+if dry_run:
+    for srv in to_remove:
+        print(f"[DRY-RUN] remove mcp entry (pi/{srv}): {mcp_path}")
+    if remove_file:
+        print(f"[DRY-RUN] remove empty mcp config (pi): {mcp_path}")
+    sys.exit(0)
+
+if remove_file:
+    os.unlink(mcp_path)
+    for srv in to_remove:
+        print(f"[REMOVED] mcp entry (pi/{srv}): {mcp_path}")
+    print(f"[REMOVED] empty mcp config (pi): {mcp_path}")
+    sys.exit(0)
+
+parent_dir = os.path.dirname(os.path.abspath(mcp_path)) or "."
+existing_mode = None
+try:
+    existing_mode = stat.S_IMODE(os.stat(mcp_path).st_mode)
+except OSError:
+    pass
+
+content = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+fd, tmp_path = tempfile.mkstemp(prefix=".pi-mcp-uninst.", suffix=".tmp", dir=parent_dir)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+        f.write(content)
+        f.flush()
+        os.fsync(f.fileno())
+    if existing_mode is not None:
+        os.chmod(tmp_path, existing_mode)
+    os.replace(tmp_path, mcp_path)
+except BaseException:
+    try:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+    except OSError:
+        pass
+    raise
+
+for srv in to_remove:
+    print(f"[REMOVED] mcp entry (pi/{srv}): {mcp_path}")
+' "$pi_mcp_path" "$pi_remove_rag_mcp" "$pi_remove_ac_mcp" "$is_dry_run" || exit $?
+fi
+
+if [ "$is_dry_run" -eq 0 ] && _csv_has "$unique_agents" "pi"; then
+  if [ "$has_opt_project_dir" -eq 1 ]; then
+    pi_base_clean="${proj_phys%/}"
+  else
+    pi_base_clean="${opt_home:-${WORKFLOW_HOME:-${HOME:-}}}"
+    pi_base_clean=$(_wf_norm_win_drive_path "$pi_base_clean")
+    pi_base_clean=$(_wf_strip_trailing_slash "$pi_base_clean")
+  fi
+  if [ -n "$pi_base_clean" ]; then
+    for pi_empty_dir in \
+      "${pi_base_clean}/.pi/agent/skills" \
+      "${pi_base_clean}/.pi/agent" \
+      "${pi_base_clean}/.pi"; do
+      if [ -d "$pi_empty_dir" ] && [ ! -L "$pi_empty_dir" ]; then
+        rmdir "$pi_empty_dir" 2>/dev/null || true
+      fi
+    done
+  fi
 fi
 
 if [ "$opt_purge_config" -eq 1 ]; then
