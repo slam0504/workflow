@@ -115,11 +115,11 @@ assert_rag_parser_accepts "T1.5 tw_adapter accepts reviewer argv (mapped auditor
 
 # Negative: deliberately wrong combination (auditor + --text) MUST be rejected by real tw_adapter.py
 rc=0
-out=$("$PY_BIN" "$TW_ADAPTER" auditor --db "$FAKE_DB" --text "should-be-rejected" 2>&1) || rc=$?
+out=$("$PY_BIN" -B "$TW_ADAPTER" auditor --db "$FAKE_DB" --text "should-be-rejected" 2>&1) || rc=$?
 wf_assert_rc_nonzero "T1.6 real tw_adapter.py rejects auditor --text" "$rc" "$out"
 
 rc=0
-out=$("$PY_BIN" "$TW_ADAPTER" planner --db "$FAKE_DB" --report "$REPORT_FILE" 2>&1) || rc=$?
+out=$("$PY_BIN" -B "$TW_ADAPTER" planner --db "$FAKE_DB" --report "$REPORT_FILE" 2>&1) || rc=$?
 wf_assert_rc_nonzero "T1.7 real tw_adapter.py rejects planner --report" "$rc" "$out"
 
 # ============================================================
