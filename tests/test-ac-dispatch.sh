@@ -913,4 +913,24 @@ out=$(PATH="$CLEAN_BIN" WORKFLOW_AC_ROOT="C:\\Gas'sq\\ac" WORKFLOW_AC_PYTHON="$A
   --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t13-win-sq.md" --dry-run 2>&1) || rc=$?
 wf_assert_rc "T13.20 rejects single quote inside Windows drive WORKFLOW_AC_ROOT with exit 4" 4 "$rc" "$out"
 
-wf_test_summary 219
+# ============================================================
+# T14: Pi agent AC dry-run & MCP status regression
+# ============================================================
+rc=0
+out=$(PATH="$CLEAN_BIN" WORKFLOW_PI_MCP_AVAILABLE=1 \
+  WORKFLOW_AC_ROOT="$AC_ROOT_ENV" WORKFLOW_AC_PYTHON="$AC_PY_ENV" \
+  "$DISPATCH" --role planner --agent pi --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t14-pi-mcp.md" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T14.1 pi external-cli dry-run with AC (MCP available) exits 0" 0 "$rc" "$out"
+wf_assert_contains "T14.2 pi dry-run reports pi-mcp: available" "$out" '\[DRY-RUN\] pi-mcp: available'
+wf_assert_contains "T14.3 pi dry-run includes [DRY-RUN] ac:" "$out" "\\[DRY-RUN\\] ac: root=${AC_ROOT_ENV}"
+
+rc=0
+out=$(PATH="$CLEAN_BIN" WORKFLOW_PI_MCP_AVAILABLE=0 \
+  WORKFLOW_AC_ROOT="$AC_ROOT_ENV" WORKFLOW_AC_PYTHON="$AC_PY_ENV" \
+  "$DISPATCH" --role reviewer --agent pi --workdir "$GIT_WORK" \
+  --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t14-pi-nomcp.md" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T14.4 pi external-cli dry-run with AC (MCP unavailable) exits 0" 0 "$rc" "$out"
+wf_assert_contains "T14.5 pi dry-run reports pi-mcp: unavailable (degraded-prefetch)" "$out" '\[DRY-RUN\] pi-mcp: unavailable \(degraded-prefetch\)'
+
+wf_test_summary 224

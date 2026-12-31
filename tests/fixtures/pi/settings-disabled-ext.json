@@ -1,0 +1,8 @@
+{
+  "disabledExtensions": [
+    "pi-mcp-adapter"
+  ],
+  "packages": [
+    "npm:pi-mcp-adapter"
+  ]
+}

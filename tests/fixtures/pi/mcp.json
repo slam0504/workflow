@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ai-harness-rag": {
+      "command": "/opt/example/venv/bin/python",
+      "args": ["/opt/example/rag-harness/setup/rag-lib/rag_mcp.py", "--db", "/opt/example/rag.sqlite"]
+    }
+  }
+}

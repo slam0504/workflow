@@ -24,7 +24,7 @@ trap cleanup EXIT
 
 PASS_COUNT=0
 FAIL_COUNT=0
-EXPECTED=28
+EXPECTED=29
 
 pass() {
     PASS_COUNT=$((PASS_COUNT + 1))
@@ -141,6 +141,14 @@ Line 2 uses (PRO) and claude-code.
 EOF
 run_check --root "$FIX3"
 assert_rc_exact_contains "T3l detects case-insensitive punctuation-bounded token" 1 "$LAST_RC" "$LAST_OUT" "teamwork-workflow/skill/SKILL\.md:2:"
+
+# Pi 具體模型字串於中立檔出現會被攔截
+cat > "${FIX3}/teamwork-workflow/skill/SKILL.md" <<'EOF'
+Line 1 clean
+Line 2 sets --model anthropic/claude-opus-4-5 here.
+EOF
+run_check --root "$FIX3"
+assert_rc_exact_contains "T3m detects pi concrete model string in neutral doc" 1 "$LAST_RC" "$LAST_OUT" "teamwork-workflow/skill/SKILL\.md:2:"
 
 # --- T4: file: 白名單整檔放行 ---
 FIX4="${TMP_ROOT}/fix4"

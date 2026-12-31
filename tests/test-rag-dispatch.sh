@@ -545,4 +545,22 @@ wf_assert_contains "T8.4 host-subtask prompt includes space-containing root" "$h
 wf_assert_contains "T8.5 host-subtask prompt includes space-containing db" "$host_space_prompt" "WORKFLOW_RAG_DB: ${DB_SPACE}"
 wf_assert_contains "T8.6 host-subtask prompt quotes CLI paths with spaces (reviewer->auditor)" "$host_space_prompt" "python3 '${HARNESS_SPACE}/setup/rag-lib/teamwork/tw_adapter\\.py' auditor --db '${DB_SPACE}'"
 
-wf_test_summary 123
+# ============================================================
+# Section 9: Pi agent RAG dry-run & MCP status regression
+# ============================================================
+rc=0
+out=$(PATH="$CLEAN_BIN" WORKFLOW_PI_MCP_AVAILABLE=1 "$DISPATCH" --role planner --agent pi \
+  --workdir "$GIT_WORK" --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t9-pi-mcp.md" \
+  --rag-harness-root "$HARNESS_CLI" --rag-db "$DB_CLI" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T9.1 pi external-cli dry-run with RAG (MCP available) exits 0" 0 "$rc" "$out"
+wf_assert_contains "T9.2 pi dry-run reports pi-mcp: available" "$out" '\[DRY-RUN\] pi-mcp: available'
+wf_assert_contains "T9.3 pi dry-run includes [DRY-RUN] rag:" "$out" "\\[DRY-RUN\\] rag: root=${HARNESS_CLI} db=${DB_CLI}"
+
+rc=0
+out=$(PATH="$CLEAN_BIN" WORKFLOW_PI_MCP_AVAILABLE=0 "$DISPATCH" --role auditor --agent pi \
+  --workdir "$GIT_WORK" --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t9-pi-nomcp.md" \
+  --rag-harness-root "$HARNESS_CLI" --rag-db "$DB_CLI" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T9.4 pi external-cli dry-run with RAG (MCP unavailable) exits 0" 0 "$rc" "$out"
+wf_assert_contains "T9.5 pi dry-run reports pi-mcp: unavailable (degraded-prefetch)" "$out" '\[DRY-RUN\] pi-mcp: unavailable \(degraded-prefetch\)'
+
+wf_test_summary 128
