@@ -498,6 +498,7 @@ wf_cfg_validate() {
   local rag_harness_root="" rag_db_path=""
   local ac_root="" ac_python="" ac_config_dir="" ac_local_config=""
   local isolation="" inline_budget=""
+  local pi_family="" pi_tier_high="" pi_tier_fast="" pi_tier_lite=""
   local has_reviewer=0
   local agent_id
 
@@ -547,6 +548,10 @@ wf_cfg_validate() {
       ac_python) ac_python="$v" ;;
       ac_config_dir) ac_config_dir="$v" ;;
       ac_local_config) ac_local_config="$v" ;;
+      pi_family) pi_family="$v" ;;
+      pi_tier_high) pi_tier_high="$v" ;;
+      pi_tier_fast) pi_tier_fast="$v" ;;
+      pi_tier_lite) pi_tier_lite="$v" ;;
       *) ;;
     esac
   done < "$file"
@@ -698,6 +703,34 @@ wf_cfg_validate() {
         return 2
         ;;
     esac
+  fi
+
+  if [ -n "$pi_family" ]; then
+    if ! wf_pi_valid_family "$pi_family"; then
+      printf 'Error: invalid pi_family "%s" in %s\n' "$pi_family" "$file" >&2
+      return 2
+    fi
+  fi
+
+  if [ -n "$pi_tier_high" ]; then
+    if ! wf_pi_validate_model "$pi_tier_high"; then
+      printf 'Error: invalid pi_tier_high "%s" in %s\n' "$pi_tier_high" "$file" >&2
+      return 2
+    fi
+  fi
+
+  if [ -n "$pi_tier_fast" ]; then
+    if ! wf_pi_validate_model "$pi_tier_fast"; then
+      printf 'Error: invalid pi_tier_fast "%s" in %s\n' "$pi_tier_fast" "$file" >&2
+      return 2
+    fi
+  fi
+
+  if [ -n "$pi_tier_lite" ]; then
+    if ! wf_pi_validate_model "$pi_tier_lite"; then
+      printf 'Error: invalid pi_tier_lite "%s" in %s\n' "$pi_tier_lite" "$file" >&2
+      return 2
+    fi
   fi
 
   return 0
@@ -859,8 +892,8 @@ wf_default_assignment() {
     fi
   done
 
-  # host priority: agy > claude > codex, fallback to first in list
-  for cand in agy claude codex; do
+  # host priority: agy > claude > codex > pi, fallback to first in list
+  for cand in agy claude codex pi; do
     if _wf_csv_contains "$agents_csv" "$cand"; then
       host="$cand"
       break
@@ -870,8 +903,8 @@ wf_default_assignment() {
     host="${agents_csv%%,*}"
   fi
 
-  # auditor priority: non-host in order codex > claude > agy, fallback to first non-host, else host
-  for cand in codex claude agy; do
+  # auditor priority: non-host in order codex > claude > agy > pi, fallback to first non-host, else host
+  for cand in codex claude agy pi; do
     if [ "$cand" != "$host" ] && _wf_csv_contains "$agents_csv" "$cand"; then
       auditor="$cand"
       break
@@ -916,6 +949,7 @@ wf_default_assignment() {
 wf_tier_model() {
   local agent_id="${1:-}"
   local tier="${2:-}"
+  local config_path="${3:-}"
 
   case "$tier" in
     high|default|fast|lite) ;;
@@ -926,7 +960,212 @@ wf_tier_model() {
   esac
 
   wf_load_agent "$agent_id" || return 1
-  "agent_${agent_id}_tier_model" "$tier"
+  if [ -n "$config_path" ]; then
+    "agent_${agent_id}_tier_model" "$tier" "$config_path"
+  else
+    "agent_${agent_id}_tier_model" "$tier"
+  fi
+}
+
+wf_pi_valid_family() {
+  case "${1:-}" in
+    claude|openai|gemini|custom) return 0 ;;
+    *)
+      printf 'Error: invalid pi family "%s" (expected claude|openai|gemini|custom)\n' "${1:-}" >&2
+      return 1
+      ;;
+  esac
+}
+
+wf_pi_validate_model() {
+  local val="${1:-}"
+
+  if [ -z "$val" ]; then
+    printf 'Error: invalid pi model "" (expected <provider>/<model>)\n' >&2
+    return 1
+  fi
+
+  if ! _wf_value_is_safe "$val"; then
+    printf 'Error: invalid pi model "%s" (unsafe characters)\n' "$val" >&2
+    return 1
+  fi
+
+  case "$val" in
+    -*|*[[:space:]]*|*[[:cntrl:]]*)
+      printf 'Error: invalid pi model "%s" (disallowed leading "-" or whitespace)\n' "$val" >&2
+      return 1
+      ;;
+  esac
+
+  if ! printf '%s\n' "$val" | LC_ALL=C grep -qE '^[A-Za-z0-9._-]+/[A-Za-z0-9._:-]+$'; then
+    printf 'Error: invalid pi model "%s" (expected <provider>/<model>)\n' "$val" >&2
+    return 1
+  fi
+
+  return 0
+}
+
+wf_pi_resolve_model() {
+  local tier="${1:-}"
+  local cli_model="${2:-}"
+  local config_path="${3:-}"
+  local env_val="" cfg_file="" cfg_val="" env_family="" cfg_family=""
+
+  case "$tier" in
+    high|default|fast|lite) ;;
+    *)
+      printf 'Error: invalid tier "%s" (expected high|default|fast|lite)\n' "$tier" >&2
+      return 1
+      ;;
+  esac
+
+  # Layer 1: --model CLI override
+  if [ -n "$cli_model" ]; then
+    wf_pi_validate_model "$cli_model" || return 1
+    printf '%s\n' "$cli_model"
+    return 0
+  fi
+
+  if [ "$tier" = "default" ]; then
+    return 0
+  fi
+
+  # Layer 2: WORKFLOW_PI_TIER_{HIGH,FAST,LITE}
+  case "$tier" in
+    high) env_val="${WORKFLOW_PI_TIER_HIGH:-}" ;;
+    fast) env_val="${WORKFLOW_PI_TIER_FAST:-}" ;;
+    lite) env_val="${WORKFLOW_PI_TIER_LITE:-}" ;;
+  esac
+  if [ -n "$env_val" ]; then
+    wf_pi_validate_model "$env_val" || return 1
+    printf '%s\n' "$env_val"
+    return 0
+  fi
+
+  if [ -n "$config_path" ]; then
+    cfg_file="$config_path"
+  elif [ -n "${WORKFLOW_PI_CONFIG:-}" ]; then
+    cfg_file="$WORKFLOW_PI_CONFIG"
+  else
+    cfg_file=$(wf_config_path 2>/dev/null || true)
+  fi
+
+  # Layer 3: roles.conf pi_tier_*
+  if [ -n "$cfg_file" ] && [ -f "$cfg_file" ] && [ -r "$cfg_file" ]; then
+    cfg_val=$(wf_cfg_get "$cfg_file" "pi_tier_${tier}" 2>/dev/null || true)
+    if [ -n "$cfg_val" ]; then
+      wf_pi_validate_model "$cfg_val" || return 1
+      printf '%s\n' "$cfg_val"
+      return 0
+    fi
+  fi
+
+  wf_load_agent "pi" || return 1
+
+  # Layer 4: WORKFLOW_PI_FAMILY
+  env_family="${WORKFLOW_PI_FAMILY:-}"
+  if [ -n "$env_family" ]; then
+    wf_pi_valid_family "$env_family" || return 1
+    agent_pi_family_model "$env_family" "$tier"
+    return $?
+  fi
+
+  # Layer 5: roles.conf pi_family
+  if [ -n "$cfg_file" ] && [ -f "$cfg_file" ] && [ -r "$cfg_file" ]; then
+    cfg_family=$(wf_cfg_get "$cfg_file" "pi_family" 2>/dev/null || true)
+    if [ -n "$cfg_family" ]; then
+      wf_pi_valid_family "$cfg_family" || return 1
+      agent_pi_family_model "$cfg_family" "$tier"
+      return $?
+    fi
+  fi
+
+  # Layer 6: built-in default in agents.d/pi.sh
+  agent_pi_family_model "" "$tier"
+}
+
+wf_cfg_set_pi_options() {
+  local file="${1:-}"
+  local pi_family="${2:-}"
+  local pi_tier_high="${3:-}"
+  local pi_tier_fast="${4:-}"
+  local pi_tier_lite="${5:-}"
+  local cfg_dir="" tmp_file="" line="" k="" val=""
+
+  if [ "$#" -ne 5 ]; then
+    printf 'Usage: wf_cfg_set_pi_options <file> <pi_family> <pi_tier_high> <pi_tier_fast> <pi_tier_lite>\n' >&2
+    return 1
+  fi
+
+  if [ -z "$file" ] || [ ! -f "$file" ] || [ ! -r "$file" ]; then
+    printf 'Error: config file not found: %s\n' "${file:-<empty>}" >&2
+    return 2
+  fi
+
+  for val in "$pi_family" "$pi_tier_high" "$pi_tier_fast" "$pi_tier_lite"; do
+    if ! _wf_value_is_safe "$val"; then
+      printf 'Error: unsafe character (newline, $, or backtick) in pi config value\n' >&2
+      return 2
+    fi
+  done
+
+  if [ -n "$pi_family" ] && ! wf_pi_valid_family "$pi_family"; then
+    return 2
+  fi
+  if [ -n "$pi_tier_high" ] && ! wf_pi_validate_model "$pi_tier_high"; then
+    return 2
+  fi
+  if [ -n "$pi_tier_fast" ] && ! wf_pi_validate_model "$pi_tier_fast"; then
+    return 2
+  fi
+  if [ -n "$pi_tier_lite" ] && ! wf_pi_validate_model "$pi_tier_lite"; then
+    return 2
+  fi
+
+  cfg_dir=$(dirname "$file") || return 1
+  if ! tmp_file=$(mktemp "${cfg_dir}/.roles.conf.tmp.XXXXXX"); then
+    return 1
+  fi
+
+  if ! {
+    while IFS= read -r line || [ -n "$line" ]; do
+      line="${line%$'\r'}"
+      case "$line" in
+        *=*)
+          k="${line%%=*}"
+          case "$k" in
+            pi_family|pi_tier_high|pi_tier_fast|pi_tier_lite) continue ;;
+          esac
+          ;;
+      esac
+      printf '%s\n' "$line"
+    done < "$file"
+    if [ -n "$pi_family" ]; then
+      printf 'pi_family=%s\n' "$pi_family"
+    fi
+    if [ -n "$pi_tier_high" ]; then
+      printf 'pi_tier_high=%s\n' "$pi_tier_high"
+    fi
+    if [ -n "$pi_tier_fast" ]; then
+      printf 'pi_tier_fast=%s\n' "$pi_tier_fast"
+    fi
+    if [ -n "$pi_tier_lite" ]; then
+      printf 'pi_tier_lite=%s\n' "$pi_tier_lite"
+    fi
+  } > "$tmp_file"; then
+    rm -f "$tmp_file"
+    return 1
+  fi
+
+  if ! wf_cfg_validate "$tmp_file"; then
+    rm -f "$tmp_file"
+    return 2
+  fi
+
+  if ! mv "$tmp_file" "$file"; then
+    rm -f "$tmp_file"
+    return 1
+  fi
 }
 
 _wf_is_system_python() {

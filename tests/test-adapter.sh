@@ -1009,4 +1009,27 @@ neg_eof_out=$(
 ) || rc=$?
 wf_assert_rc_nonzero "T11.13 assert_no_continuation_flags rejects trailing ARG=--config at EOF" "$rc" "$neg_eof_out"
 
-wf_test_summary 243
+# ============================================================
+# Section 12: Pi adapter registration & host-subtask dispatch (M1)
+# ============================================================
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role auditor --agent pi --isolation host-subtask \
+  --workdir "$GIT_WORK" --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t12-pi.md" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T12.1 --agent pi --isolation host-subtask --dry-run exits 0" 0 "$rc" "$out"
+wf_assert_contains "T12.2 --agent pi --isolation host-subtask --dry-run reports agent: pi" "$out" '\[DRY-RUN\] agent: pi'
+wf_assert_contains "T12.3 --agent pi --isolation host-subtask --dry-run reports host-subtask" "$out" '\[DRY-RUN\] isolation: host-subtask'
+
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role auditor --agent pi --isolation host-subtask \
+  --workdir "$GIT_WORK" --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t12-pi.md" 2>&1) || rc=$?
+wf_assert_rc "T12.4 --agent pi --isolation host-subtask non-dry-run exits 5" 5 "$rc" "$out"
+
+cfg_pi="${WF_TEST_TMP}/cfg-pi.conf"
+write_default_cfg "$cfg_pi" "pi"
+rc=0
+out=$(PATH="$CLEAN_BIN" "$DISPATCH" --role auditor --isolation host-subtask \
+  --workdir "$GIT_WORK" --prompt-file "$PROMPT_FILE" --output "${OUT_DIR}/t12-pi-cfg.md" --config "$cfg_pi" --dry-run 2>&1) || rc=$?
+wf_assert_rc "T12.5 config with agents=pi host-subtask dry-run exits 0" 0 "$rc" "$out"
+wf_assert_contains "T12.6 config with agents=pi reports agent: pi" "$out" '\[DRY-RUN\] agent: pi'
+
+wf_test_summary 249
