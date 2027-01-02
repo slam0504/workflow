@@ -1483,15 +1483,15 @@ fi
 
 if [ -n "$RESOLVED_BASE" ]; then
   git -C "$INSPECT_DIR" -c core.quotePath=false diff --stat --no-color "$RESOLVED_BASE" > "$DIFF_STAT_FILE"
-  git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --full-index --no-color --no-ext-diff "$RESOLVED_BASE" > "$DIFF_RAW_FILE"
+  git -C "$INSPECT_DIR" -c core.quotePath=false diff --no-renames -U0 --full-index --no-color --no-ext-diff "$RESOLVED_BASE" > "$DIFF_RAW_FILE"
 else
   {
     git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached --stat --no-color
     git -C "$INSPECT_DIR" -c core.quotePath=false diff --stat --no-color
   } > "$DIFF_STAT_FILE"
   {
-    git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached -U0 --full-index --no-color --no-ext-diff
-    git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --full-index --no-color --no-ext-diff
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached --no-renames -U0 --full-index --no-color --no-ext-diff
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff --no-renames -U0 --full-index --no-color --no-ext-diff
   } > "$DIFF_RAW_FILE"
 fi
 
@@ -1957,6 +1957,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 from datetime import datetime
 
@@ -1977,7 +1978,8 @@ from datetime import datetime
     thresholds_path,
     tel_py_path,
     workdir,
-) = sys.argv[1:17]
+    resolved_base,
+) = sys.argv[1:18]
 
 hard_block = int(hard_block_str) != 0
 die = sys.exit
@@ -2035,6 +2037,72 @@ if os.path.lexists(progress_p):
 # (b) Compute observation event & update breaker-history.json
 outcome = "failure" if hard_block else "success"
 
+def substantive_text_lines(text):
+    out = []
+    for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        s = ln.strip()
+        if not s or s.startswith("#") or s.startswith("//"):
+            continue
+        out.append(ln)
+    return out
+
+def hash_line_seq(lines):
+    payload = "\n".join(f"{len(x)}:{x}" for x in lines)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+def fingerprint_text_pair(rel_path, base_text, curr_text):
+    curr_subst = substantive_text_lines(curr_text)
+    if base_text is None:
+        if curr_subst:
+            return f"TEXT_NEW\t{rel_path}\t{hash_line_seq(curr_subst)}"
+        return None
+    base_subst = substantive_text_lines(base_text)
+    if curr_subst == base_subst:
+        return None
+    return f"TEXT\t{rel_path}\t{hash_line_seq(base_subst)}\t{hash_line_seq(curr_subst)}"
+
+def read_git_base_reg_blob(repo_dir, base_commit, rel_path):
+    clean_env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in {
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_COMMON_DIR",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        }
+    }
+    ref = base_commit.strip() if base_commit and base_commit.strip() else "HEAD"
+    chk = subprocess.run(
+        ["git", "-C", repo_dir, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+        env=clean_env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if chk.returncode != 0:
+        return None
+    ls_p = subprocess.run(
+        ["git", "-C", repo_dir, "-c", "core.quotePath=false", "ls-tree", ref, "--", rel_path],
+        env=clean_env,
+        capture_output=True,
+        text=True,
+    )
+    if ls_p.returncode != 0 or not ls_p.stdout.strip():
+        return None
+    first_tok = ls_p.stdout.split(None, 1)[0]
+    if first_tok not in ("100644", "100755"):
+        return None
+    blob_p = subprocess.run(
+        ["git", "-C", repo_dir, "cat-file", "blob", f"{ref}:{rel_path}"],
+        env=clean_env,
+        capture_output=True,
+    )
+    if blob_p.returncode != 0:
+        return None
+    return blob_p.stdout
+
 _STRUCTURAL_DIFF_PREFIXES = (
     "old mode ",
     "new mode ",
@@ -2046,7 +2114,6 @@ _STRUCTURAL_DIFF_PREFIXES = (
     "copy to ",
 )
 effective_lines = []
-text_hunk_paths = set()
 binary_diff_paths = set()
 
 if os.path.isfile(diff_raw_path):
@@ -2054,24 +2121,20 @@ if os.path.isfile(diff_raw_path):
     cur_structural = []
     cur_idx = []
     cur_bin = []
-    cur_text = []
-    cur_has_hunk = False
     cur_is_bin = False
+    cur_in_hunk = False
     cur_paths = set()
 
     def _flush_diff_section():
         if cur_header is None:
             return
-        effective_lines.extend(cur_structural)
+        for sl in cur_structural:
+            effective_lines.append(f"{cur_header}\t{sl}")
         if cur_is_bin:
             binary_diff_paths.update(cur_paths)
             effective_lines.append(cur_header)
             effective_lines.extend(cur_idx)
             effective_lines.extend(cur_bin)
-        else:
-            if cur_has_hunk:
-                text_hunk_paths.update(cur_paths)
-            effective_lines.extend(cur_text)
 
     with open(diff_raw_path, "r", encoding="utf-8", errors="replace") as fh:
         for raw_ln in fh:
@@ -2082,9 +2145,8 @@ if os.path.isfile(diff_raw_path):
                 cur_structural = []
                 cur_idx = []
                 cur_bin = []
-                cur_text = []
-                cur_has_hunk = False
                 cur_is_bin = False
+                cur_in_hunk = False
                 cur_paths = set()
                 rest = ln[len("diff --git "):]
                 if len(rest) % 2 == 1 and rest[len(rest) // 2] == " ":
@@ -2095,6 +2157,11 @@ if os.path.isfile(diff_raw_path):
                         cur_paths.add(right[2:])
                 continue
             if cur_header is None:
+                continue
+            if ln.startswith("@@ "):
+                cur_in_hunk = True
+                continue
+            if cur_in_hunk:
                 continue
             if ln.startswith(_STRUCTURAL_DIFF_PREFIXES):
                 cur_structural.append(ln)
@@ -2116,18 +2183,6 @@ if os.path.isfile(diff_raw_path):
                 cur_paths.add(p)
                 cur_paths.add(p.rstrip("\t"))
                 continue
-            if ln.startswith("+++ ") or ln.startswith("--- "):
-                continue
-            if ln.startswith("@@ "):
-                cur_has_hunk = True
-                continue
-            if not (ln.startswith("+") or ln.startswith("-")):
-                continue
-            body = ln[1:]
-            stripped = body.strip()
-            if not stripped or stripped.startswith("#") or stripped.startswith("//"):
-                continue
-            cur_text.append(ln)
     _flush_diff_section()
 
 if os.path.isfile(changed_path):
@@ -2146,20 +2201,32 @@ if os.path.isfile(changed_path):
             elif stat.S_ISREG(st.st_mode):
                 with open(full_p, "rb") as bfh:
                     raw_bytes = bfh.read()
-                is_binary = (
-                    (rel in binary_diff_paths)
-                    or (rel not in text_hunk_paths)
-                    or (b"\x00" in raw_bytes[:8192])
-                )
+                is_binary = (rel in binary_diff_paths) or (b"\x00" in raw_bytes[:8192])
+                curr_text = None
                 if not is_binary:
                     try:
-                        raw_bytes.decode("utf-8")
+                        curr_text = raw_bytes.decode("utf-8")
                     except UnicodeDecodeError:
                         is_binary = True
+                base_text = None
+                if not is_binary:
+                    base_bytes = read_git_base_reg_blob(inspect_dir, resolved_base, rel)
+                    if base_bytes is not None:
+                        if b"\x00" in base_bytes[:8192]:
+                            is_binary = True
+                        else:
+                            try:
+                                base_text = base_bytes.decode("utf-8")
+                            except UnicodeDecodeError:
+                                is_binary = True
                 if is_binary:
                     effective_lines.append(
                         f"BIN\t{rel}\t{stat.S_IMODE(st.st_mode):o}\t{hashlib.sha256(raw_bytes).hexdigest()}"
                     )
+                else:
+                    entry = fingerprint_text_pair(rel, base_text, curr_text)
+                    if entry is not None:
+                        effective_lines.append(entry)
 
 untracked_entries = []
 if os.path.isfile(untracked_path):
@@ -2212,6 +2279,8 @@ event_obj = {
 }
 if changed_files:
     event_obj["changed_files"] = changed_files
+if allowed_files is not None:
+    event_obj["allowed_files"] = list(allowed_files)
 
 if outcome == "failure":
     err_parts = []
@@ -2261,8 +2330,15 @@ else:
 
 if not history.get("sequence_id"):
     history["sequence_id"] = task_id
+prev_top_allowed = history.get("allowed_files")
+if isinstance(prev_top_allowed, list):
+    for prev_ev in history.get("events", []):
+        if isinstance(prev_ev, dict) and "allowed_files" not in prev_ev:
+            prev_ev["allowed_files"] = list(prev_top_allowed)
 if allowed_files is not None:
     history["allowed_files"] = allowed_files
+else:
+    history.pop("allowed_files", None)
 history.setdefault("events", []).append(event_obj)
 
 tel_spec = importlib.util.spec_from_file_location("ebsh_tel_mod", tel_py_path)
@@ -2317,7 +2393,8 @@ sys.stdout.write("1" if decision.should_trip else "0")
     "$breaker_py" \
     "$thresholds_json" \
     "$tel_py" \
-    "$WORKDIR") || exit 2
+    "$WORKDIR" \
+    "$RESOLVED_BASE") || exit 2
 
   if [ "$BREAKER_INPUT_SET" -eq 0 ]; then
     BREAKER_INPUT="${RUN_DIR_ABS}/breaker-history.json"
