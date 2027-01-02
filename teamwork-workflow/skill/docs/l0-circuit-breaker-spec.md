@@ -12,7 +12,8 @@
    - 收到失敗事件（`outcome = "failure"`）時，`consecutive_failures += 1`。
    - 觸發條件（滿足任一即刻轉移至 `open`）：
      - `consecutive_failures >= threshold`（預設門檻 `3`，讀取自 `teamwork-workflow/skill/config/thresholds.json` 之 `circuit_breaker_consecutive_failures`，可由 `--thresholds` 覆寫為正整數 `>= 1`）。
-     - 偵測到任一範圍越界或路徑逃逸（見第 2 節）。
+     - 偵測到同錯簽章震盪或連續零有效變更空轉（見第 2 節）。
+     - 偵測到任一範圍越界或路徑逃逸（見第 3 節）。
 
 2. **`open`（熔斷開啟）**
    - `should_trip = true`，閘門回傳 exit `1`。
@@ -20,10 +21,25 @@
    - 當 `cooldown_elapsed = true` 時，允許轉移至 `half-open` 進行單次探測。
 
 3. **`half-open`（半開探測）**
-   - 若探測事件成功（`outcome = "success"`）且無範圍越界：`consecutive_failures = 0`，恢復為 `closed`（`should_trip = false`）。
+   - 若探測事件成功（`outcome = "success"`）且無範圍越界：`consecutive_failures = 0`，清空同錯簽章視窗與無進展連續計數，恢復為 `closed`（`should_trip = false`）。
    - 若探測事件失敗（`outcome = "failure"`）或發生範圍越界：立即重新轉移回 `open`（`should_trip = true`），並將建議動作升級為 `escalate_mcts`。
 
-## 2. 範圍越界判定與路徑正規化（防 `..` 繞過）
+## 2. 同錯簽章震盪與零有效 diff 空轉偵測
+
+為攔截未達連續失敗門檻（`consecutive_failures < 3`）之震盪或原地踏步微循環，純領域層提供 `SpinConfig` 與 `detect_spin()`，設定來源為 `thresholds.json` 頂層 `spin_detection`（三項門檻皆須為正整數 `>= 1`，非法型別或 `<= 0` 一律拋出 `BreakerFormatError` 並回傳 CLI exit `2`）：
+
+1. **同錯簽章滑動視窗震盪（`error_signature`）**：
+   - 每個事件可帶選填字串 `error_signature`（空字串或 `null` 視為無簽章）。
+   - 在最近 `same_error_window_size`（預設 `4`）筆事件視窗內，若同一非空 `error_signature` 於 `outcome == "failure"` 事件累積出現次數 `n >= same_error_repeat_threshold`（預設 `2`，涵蓋 `A -> A` 與 `A -> success -> A` 震盪），觸發 `open`（`should_trip = true`、`executed_abort = false`），`reasons` 加入 `same_error_signature_repeat:<n>>=<threshold>`。
+2. **連續無進展 diff 空轉（`diff_fingerprint`）**：
+   - 每個事件可帶選填字串 `diff_fingerprint`（無有效變更時外層固定送出 `"EMPTY"`；空字串或 `null` 視為未提供並重置連續計數）。
+   - 若連續 `k >= no_progress_rounds_threshold`（預設 `2`）輪出現相同非空 `diff_fingerprint`（含連續兩輪 `"EMPTY"` 或重複提交相同無效變更），觸發 `open`（`should_trip = true`、`executed_abort = false`），`reasons` 加入 `no_progress_rounds:<k>>=<threshold>`；單輪純驗證通過僅 1 輪不誤報。
+3. **冷卻恢復重置與遙測相容**：
+   - 當 `cooldown_elapsed = true` 探測成功並恢復為 `closed` 時，同步清空 `error_signature` 滑動視窗與連續 `diff_fingerprint` 計數。
+   - `l0-routing-telemetry.py` 允許頂層與事件層選填 `error_signature` 及 `diff_fingerprint`，並將 `same_error_signature_repeat` 與 `no_progress_rounds` 前綴正規化對映至 `consecutive_failures_threshold_reached`，維持 13 碼封閉白名單不變。
+4. **批次量化指標**：`--batch` 模式於具備 `expected_should_trip` 標註且含正例時，同步輸出 `spin_detection_recall` 與 `wasted_round_reduction`（依正例首次觸發 1-based 輪次相對總事件數計算節省比例）。
+
+## 3. 範圍越界判定與路徑正規化（防 `..` 繞過）
 
 所有變更路徑（`changed_files`）與允許範圍（`allowed_files`）進入判定前，皆須經過純函式路徑正規化：
 
@@ -32,7 +48,7 @@
 3. **區段邊界比對**：`allowed_files` 支援精確路徑、目錄前綴（`dir/`）與 glob（`*` 僅匹配單層區段、`/**` 匹配子目錄樹），防止 `tests/breaker` 誤匹配 `tests/breaker_evil/x.py` 等前綴碰撞。
 4. 若 `allowed_files` 為明確陣列（含空陣列 `[]`），任一正規化後路徑未命中允許清單即判定為 `scope_out_of_bounds`。
 
-## 3. 2A 建議動作與非自動中止不變量
+## 4. 2A 建議動作與非自動中止不變量
 
 依據 2A 決策原則，L0 熔斷器**僅輸出確定性建議動作，絕不自動執行中止或回滾**：
 
@@ -45,12 +61,12 @@
     2. `half-open` 探測再次失敗；
     3. 重複觸發（`previous_trips >= 1`）或連續失敗達預設門檻兩倍（`>= 2 * threshold`）或輸入標記 `escalate_hint = true`。
 
-## 4. 負向約束軌跡（`.scratch/` 隔離）
+## 5. 負向約束軌跡（`.scratch/` 隔離）
 
 - 熔斷觸發（`should_trip = true`）時，將負向約束軌跡 JSON 寫入工作區之 `.scratch/` 目錄內（未指定 `--trace-out` 時預設寫至 `.scratch/circuit-breaker/trace-<sequence_id>.json`）。
 - **路徑強制隔離**：`--trace-out` 僅允許指向工作區 `.scratch/` 之下的檔案；凡指向 `/tmp`、`/private/tmp`、工作區外、`..` 逃逸、符號連結逃逸，或 `.scratch/` 以外之路徑，一律於執行 I/O 前拒絕並回傳 exit `2`。
 
-## 5. CLI 介面、JSON 輸出與退出碼契約
+## 6. CLI 介面、JSON 輸出與退出碼契約
 
 指令格式：`l0-circuit-breaker.py (--input <json> | --batch <fixture.json>) [--trace-out <path>] [--thresholds <path>]`
 
