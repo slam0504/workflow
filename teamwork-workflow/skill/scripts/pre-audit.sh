@@ -3198,31 +3198,49 @@ def _try_scan_js_regex(ln, pos):
     return None
 
 
+def _js_new_code_frame(is_block):
+    return {
+        "kind": "code",
+        "is_block": is_block,
+        "parens": [],
+        "decl_kind": None,
+        "decl_saw_params": False,
+        "in_ts_ret": False,
+        "just_closed_decl_params": False,
+        "ternary_depth": 0,
+    }
+
+
 def _js_substantive_lines(norm_text):
     lines = norm_text.split("\n")
     total_lines = len(lines)
     out = []
-    # code frame: ["code", brace_kinds_list, paren_ctrl_list]
-    # brace kind: True = statement/decl block (after close brace can_regex=True), False = object expr (after close brace can_regex=False)
-    stack = [["code", [], []]]
+    stack = [_js_new_code_frame(True)]
     can_regex = True
     stmt_start = True
+    just_saw_stmt_ident = False
     prev_was_dot = False
+    prev_sig_tok = ""
     pending_ctrl_paren = False
-    pending_decl_block = False
     asi_end_line = False
+    ended_line_with_value = False
 
     def top_kind():
-        return stack[-1][0]
+        return stack[-1]["kind"]
 
     for idx, ln in enumerate(lines, start=1):
         if idx == 1 and ln.startswith("#!"):
             out.append(ln)
             continue
-        if top_kind() == "code" and asi_end_line:
-            can_regex = True
-            stmt_start = True
-            asi_end_line = False
+        if top_kind() == "code":
+            if asi_end_line:
+                can_regex = True
+                stmt_start = True
+                just_saw_stmt_ident = False
+                asi_end_line = False
+                ended_line_with_value = False
+            else:
+                ended_line_with_value = not can_regex
         started_in_str = top_kind() in ("tmpl", "quote")
         line_cont = False
         buf = []
@@ -3240,7 +3258,7 @@ def _js_substantive_lines(norm_text):
                 i = end_bc + 2
                 continue
             if tk == "quote":
-                delim = stack[-1][1]
+                delim = stack[-1]["delim"]
                 if ln[i] == "\\":
                     if i + 1 < n:
                         buf.append(ln[i : i + 2])
@@ -3256,7 +3274,12 @@ def _js_substantive_lines(norm_text):
                     stack.pop()
                     can_regex = False
                     stmt_start = False
+                    just_saw_stmt_ident = False
                     prev_was_dot = False
+                    prev_sig_tok = "str"
+                    if top_kind() == "code":
+                        stack[-1]["just_closed_decl_params"] = False
+                    ended_line_with_value = False
                     continue
                 buf.append(ln[i])
                 i += 1
@@ -3274,12 +3297,14 @@ def _js_substantive_lines(norm_text):
                 if ln.startswith("${", i):
                     buf.append("${")
                     i += 2
-                    stack.append(["code", [], []])
+                    stack.append(_js_new_code_frame(False))
                     can_regex = True
                     stmt_start = False
+                    just_saw_stmt_ident = False
                     prev_was_dot = False
+                    prev_sig_tok = "${"
                     pending_ctrl_paren = False
-                    pending_decl_block = False
+                    ended_line_with_value = False
                     continue
                 if ln[i] == "`":
                     buf.append("`")
@@ -3287,20 +3312,27 @@ def _js_substantive_lines(norm_text):
                     stack.pop()
                     can_regex = False
                     stmt_start = False
+                    just_saw_stmt_ident = False
                     prev_was_dot = False
+                    prev_sig_tok = "tmpl"
+                    if top_kind() == "code":
+                        stack[-1]["just_closed_decl_params"] = False
+                    ended_line_with_value = False
                     continue
                 buf.append(ln[i])
                 i += 1
                 continue
 
             # tk == "code"
+            fr = stack[-1]
+            pdepth = len(fr["parens"])
             ch = ln[i]
             if ch in (" ", "\t"):
                 buf.append(ch)
                 i += 1
                 continue
             if ln.startswith("/*", i):
-                stack.append(["block_comment", 0])
+                stack.append({"kind": "block_comment"})
                 i += 2
                 continue
             if ln.startswith("//", i):
@@ -3308,16 +3340,22 @@ def _js_substantive_lines(norm_text):
             if ch in ("\"", "\x27"):
                 buf.append(ch)
                 i += 1
-                stack.append(["quote", ch])
+                stack.append({"kind": "quote", "delim": ch})
                 pending_ctrl_paren = False
                 prev_was_dot = False
+                just_saw_stmt_ident = False
+                fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
                 continue
             if ch == "`":
                 buf.append("`")
                 i += 1
-                stack.append(["tmpl", 0])
+                stack.append({"kind": "tmpl"})
                 pending_ctrl_paren = False
                 prev_was_dot = False
+                just_saw_stmt_ident = False
+                fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
                 continue
             if ch == "/" and can_regex:
                 rx_end = _try_scan_js_regex(ln, i)
@@ -3326,59 +3364,177 @@ def _js_substantive_lines(norm_text):
                     i = rx_end
                     can_regex = False
                     stmt_start = False
+                    just_saw_stmt_ident = False
                     prev_was_dot = False
+                    prev_sig_tok = "regex"
                     pending_ctrl_paren = False
+                    fr["just_closed_decl_params"] = False
+                    ended_line_with_value = False
                     continue
             if ch == "(":
-                stack[-1][2].append(pending_ctrl_paren)
+                fr["parens"].append(pending_ctrl_paren)
                 pending_ctrl_paren = False
                 buf.append("(")
                 i += 1
                 can_regex = True
                 stmt_start = False
+                just_saw_stmt_ident = False
                 prev_was_dot = False
+                prev_sig_tok = "("
+                fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
                 continue
             if ch == ")":
-                is_ctrl = stack[-1][2].pop() if stack[-1][2] else False
+                is_ctrl = fr["parens"].pop() if fr["parens"] else False
+                new_pdepth = len(fr["parens"])
                 buf.append(")")
                 i += 1
                 can_regex = is_ctrl
                 stmt_start = is_ctrl
+                just_saw_stmt_ident = False
                 prev_was_dot = False
+                prev_sig_tok = ")"
+                if fr["decl_kind"] is not None and new_pdepth == 0:
+                    fr["decl_saw_params"] = True
+                    fr["just_closed_decl_params"] = True
+                else:
+                    fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
                 continue
             if ch == "{":
-                is_block = stmt_start or pending_decl_block
-                stack[-1][1].append(is_block)
-                pending_decl_block = False
+                is_decl_body = False
+                if fr["decl_kind"] is not None and pdepth == 0:
+                    dk = fr["decl_kind"]
+                    if dk == "function":
+                        if fr["decl_saw_params"] and not (
+                            fr["in_ts_ret"]
+                            and prev_sig_tok in (":", "|", "&", "\x3c", ",", "=")
+                        ):
+                            is_decl_body = True
+                    elif dk == "class":
+                        if prev_sig_tok not in (
+                            "extends",
+                            ":",
+                            "|",
+                            "&",
+                            "\x3c",
+                            ",",
+                            "=",
+                        ):
+                            is_decl_body = True
+                    else:
+                        is_decl_body = True
+                    if is_decl_body:
+                        fr["decl_kind"] = None
+                        fr["decl_saw_params"] = False
+                        fr["in_ts_ret"] = False
+                is_block = (stmt_start and pdepth == 0) or is_decl_body
+                fr["just_closed_decl_params"] = False
                 pending_ctrl_paren = False
+                stack.append(_js_new_code_frame(is_block))
                 buf.append("{")
                 i += 1
                 can_regex = True
-                stmt_start = True
+                stmt_start = is_block
+                just_saw_stmt_ident = False
                 prev_was_dot = False
+                prev_sig_tok = "{"
+                ended_line_with_value = False
                 continue
             if ch == "}":
-                if len(stack) > 1 and not stack[-1][1]:
+                if len(stack) > 1:
+                    popped = stack.pop()
+                    if top_kind() == "tmpl":
+                        buf.append("}")
+                        i += 1
+                        continue
+                    is_block = bool(popped.get("is_block", True))
                     buf.append("}")
                     i += 1
-                    stack.pop()
-                    continue
-                is_block = stack[-1][1].pop() if stack[-1][1] else True
-                buf.append("}")
-                i += 1
-                can_regex = is_block
-                stmt_start = is_block
+                    can_regex = is_block
+                    stmt_start = is_block and (len(stack[-1]["parens"]) == 0)
+                else:
+                    buf.append("}")
+                    i += 1
+                    can_regex = True
+                    stmt_start = True
+                just_saw_stmt_ident = False
                 prev_was_dot = False
+                prev_sig_tok = "}"
+                ended_line_with_value = False
                 continue
             if ch == ";":
                 buf.append(";")
                 i += 1
                 can_regex = True
-                stmt_start = True
+                stmt_start = pdepth == 0
+                just_saw_stmt_ident = False
                 prev_was_dot = False
+                prev_sig_tok = ";"
                 pending_ctrl_paren = False
-                pending_decl_block = False
+                if pdepth == 0:
+                    fr["decl_kind"] = None
+                    fr["decl_saw_params"] = False
+                    fr["in_ts_ret"] = False
+                    fr["ternary_depth"] = 0
+                fr["just_closed_decl_params"] = False
                 asi_end_line = False
+                ended_line_with_value = False
+                continue
+            if ch == "?":
+                if ln.startswith("?.", i):
+                    buf.append("?.")
+                    i += 2
+                    can_regex = False
+                    stmt_start = False
+                    just_saw_stmt_ident = False
+                    prev_was_dot = True
+                    prev_sig_tok = "?."
+                    fr["just_closed_decl_params"] = False
+                    ended_line_with_value = False
+                    continue
+                if ln.startswith("??", i):
+                    buf.append("??")
+                    i += 2
+                    can_regex = True
+                    stmt_start = False
+                    just_saw_stmt_ident = False
+                    prev_was_dot = False
+                    prev_sig_tok = "??"
+                    fr["just_closed_decl_params"] = False
+                    ended_line_with_value = False
+                    continue
+                buf.append("?")
+                i += 1
+                if not fr["in_ts_ret"] and pdepth == 0:
+                    fr["ternary_depth"] += 1
+                can_regex = True
+                stmt_start = False
+                just_saw_stmt_ident = False
+                prev_was_dot = False
+                prev_sig_tok = "?"
+                fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
+                continue
+            if ch == ":":
+                buf.append(":")
+                i += 1
+                can_regex = True
+                prev_was_dot = False
+                prev_sig_tok = ":"
+                if fr["just_closed_decl_params"]:
+                    fr["in_ts_ret"] = True
+                    fr["just_closed_decl_params"] = False
+                    stmt_start = False
+                elif pdepth == 0 and fr["ternary_depth"] > 0:
+                    fr["ternary_depth"] -= 1
+                    stmt_start = False
+                elif pdepth == 0 and just_saw_stmt_ident and fr["is_block"]:
+                    stmt_start = True
+                else:
+                    stmt_start = False
+                just_saw_stmt_ident = False
+                ended_line_with_value = False
                 continue
             if ch.isalpha() or ch in ("_", "$"):
                 j = i + 1
@@ -3387,41 +3543,66 @@ def _js_substantive_lines(norm_text):
                 word = ln[i:j]
                 buf.append(word)
                 i = j
+                fr["just_closed_decl_params"] = False
                 if prev_was_dot:
                     can_regex = False
                     stmt_start = False
+                    just_saw_stmt_ident = False
                     prev_was_dot = False
+                    prev_sig_tok = "ident"
+                    ended_line_with_value = False
                     continue
+                eff_stmt_start = stmt_start or (ended_line_with_value and pdepth == 0)
+                ended_line_with_value = False
                 if word in _JS_CTRL_PAREN_KW:
                     pending_ctrl_paren = True
                     can_regex = True
                     stmt_start = False
+                    just_saw_stmt_ident = False
                 elif word == "await" and pending_ctrl_paren:
                     can_regex = True
                     stmt_start = False
+                    just_saw_stmt_ident = False
                 elif word in ("function", "class"):
-                    if stmt_start:
-                        pending_decl_block = True
+                    if eff_stmt_start and pdepth == 0:
+                        fr["decl_kind"] = word
+                        fr["decl_saw_params"] = False
+                        fr["in_ts_ret"] = False
                     can_regex = False
                     stmt_start = False
+                    just_saw_stmt_ident = False
                 elif word in ("catch", "switch"):
-                    pending_decl_block = True
+                    if pdepth == 0:
+                        fr["decl_kind"] = word
+                        fr["decl_saw_params"] = False
+                        fr["in_ts_ret"] = False
                     can_regex = True
                     stmt_start = False
+                    just_saw_stmt_ident = False
                 elif word in _JS_BLOCK_KW:
-                    pending_decl_block = True
+                    if word in ("try", "finally") and pdepth == 0:
+                        fr["decl_kind"] = word
+                        fr["decl_saw_params"] = False
+                        fr["in_ts_ret"] = False
                     can_regex = word in _JS_REGEX_KW
                     stmt_start = word in ("else", "do")
+                    just_saw_stmt_ident = False
                 elif word in _JS_ASI_END_KW:
                     asi_end_line = True
                     can_regex = False
                     stmt_start = False
+                    just_saw_stmt_ident = False
                 elif word in ("export", "async", "default"):
+                    if eff_stmt_start:
+                        stmt_start = True
                     can_regex = True
+                    just_saw_stmt_ident = False
                 else:
                     can_regex = word in _JS_REGEX_KW
                     stmt_start = False
+                    just_saw_stmt_ident = eff_stmt_start and (word not in _JS_REGEX_KW)
                 prev_was_dot = False
+                prev_sig_tok = word
                 continue
             if ch.isdigit():
                 j = i + 1
@@ -3431,14 +3612,11 @@ def _js_substantive_lines(norm_text):
                 i = j
                 can_regex = False
                 stmt_start = False
+                just_saw_stmt_ident = False
                 prev_was_dot = False
-                continue
-            if ln.startswith("?.", i):
-                buf.append("?.")
-                i += 2
-                can_regex = False
-                stmt_start = False
-                prev_was_dot = True
+                prev_sig_tok = "num"
+                fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
                 continue
             if ch == ".":
                 buf.append(".")
@@ -3446,21 +3624,36 @@ def _js_substantive_lines(norm_text):
                 prev_was_dot = not ln.startswith("..", i - 1)
                 can_regex = not prev_was_dot
                 stmt_start = False
+                just_saw_stmt_ident = False
+                prev_sig_tok = "."
+                fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
                 continue
             if ln.startswith(("++", "--"), i):
                 buf.append(ln[i : i + 2])
                 i += 2
                 can_regex = False
                 stmt_start = False
+                just_saw_stmt_ident = False
                 prev_was_dot = False
+                prev_sig_tok = "inc"
+                fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
                 continue
             if ln.startswith("=>", i):
                 buf.append("=>")
                 i += 2
                 can_regex = True
                 stmt_start = False
+                just_saw_stmt_ident = False
                 prev_was_dot = False
-                pending_decl_block = False
+                prev_sig_tok = "=>"
+                if pdepth == 0:
+                    fr["decl_kind"] = None
+                    fr["decl_saw_params"] = False
+                    fr["in_ts_ret"] = False
+                fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
                 continue
             if ln.startswith(("!==", "!="), i):
                 op_len = 3 if ln.startswith("!==", i) else 2
@@ -3468,27 +3661,36 @@ def _js_substantive_lines(norm_text):
                 i += op_len
                 can_regex = True
                 stmt_start = False
+                just_saw_stmt_ident = False
                 prev_was_dot = False
+                prev_sig_tok = "!="
+                fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
                 continue
             if ch == "!":
                 buf.append("!")
                 i += 1
-                # Prefix ! keeps can_regex=True; TS postfix non-null x! keeps can_regex=False
                 stmt_start = False
+                just_saw_stmt_ident = False
                 prev_was_dot = False
+                prev_sig_tok = "!"
+                fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
                 continue
             buf.append(ch)
             i += 1
             prev_was_dot = False
             stmt_start = False
+            just_saw_stmt_ident = False
+            prev_sig_tok = ch
+            fr["just_closed_decl_params"] = False
+            ended_line_with_value = False
             can_regex = ch in (
                 "[",
                 ",",
-                ":",
                 "=",
                 "&",
                 "|",
-                "?",
                 "+",
                 "-",
                 "*",
