@@ -398,6 +398,97 @@ class ExpBreakerSpinHardstopP1BddTests(unittest.TestCase):
         # pos-osc-4 trips at round 3 (saves 1/4), pos-empty-4 trips at round 2 (saves 2/4) -> (1+2)/(4+4) = 0.375
         self.assertAlmostEqual(batch_res["wasted_round_reduction"], 0.375, places=6)
 
+        # (g) Extended 3-round & 4-round spin sequences retain active_spin_reasons & spin_detection constraints
+        # AC-ASSERT: EBSH_S01_1 3 輪與 4 輪延長空轉序列仍保留空轉原因並產生 kind == "spin_detection" 負向約束
+        osc4_payload = {
+            "sequence_id": "ebsh-osc-4-extended",
+            "events": [
+                {"outcome": "failure", "error_signature": "errA", "diff_fingerprint": "d1"},
+                {"outcome": "success", "diff_fingerprint": "d2"},
+                {"outcome": "failure", "error_signature": "errA", "diff_fingerprint": "d3"},
+                {"outcome": "failure", "error_signature": "errA", "diff_fingerprint": "d4"},
+            ],
+        }
+        _, osc4_decision = breaker_mod.evaluate_input_payload(osc4_payload, config)
+        self.assertEqual(osc4_decision.state, "open")
+        self.assertIs(osc4_decision.should_trip, True)
+        self.assertIs(osc4_decision.executed_abort, False)
+        self.assertIn("circuit_already_open", osc4_decision.reasons)
+        self.assertIn("same_error_signature_repeat:2>=2", osc4_decision.reasons)
+        osc4_constraints = breaker_mod._build_negative_constraints(
+            osc4_decision.reasons,
+            osc4_decision.scope_violations,
+            config.failure_threshold,
+            osc4_decision.consecutive_failures,
+        )
+        self.assertTrue(
+            any(item.get("kind") == "spin_detection" for item in osc4_constraints),
+            f"Expected spin_detection constraint for 4-round oscillation, got {osc4_constraints!r}",
+        )
+
+        for rounds_count in (3, 4):
+            empty_ext_payload = {
+                "sequence_id": f"ebsh-empty-{rounds_count}-extended",
+                "events": [
+                    {"outcome": "success", "diff_fingerprint": "EMPTY"}
+                    for _ in range(rounds_count)
+                ],
+            }
+            _, empty_ext_decision = breaker_mod.evaluate_input_payload(
+                empty_ext_payload, config
+            )
+            self.assertEqual(empty_ext_decision.state, "open")
+            self.assertIs(empty_ext_decision.should_trip, True)
+            self.assertIs(empty_ext_decision.executed_abort, False)
+            self.assertIn("circuit_already_open", empty_ext_decision.reasons)
+            self.assertIn("no_progress_rounds:2>=2", empty_ext_decision.reasons)
+            empty_ext_constraints = breaker_mod._build_negative_constraints(
+                empty_ext_decision.reasons,
+                empty_ext_decision.scope_violations,
+                config.failure_threshold,
+                empty_ext_decision.consecutive_failures,
+            )
+            self.assertTrue(
+                any(
+                    item.get("kind") == "spin_detection"
+                    for item in empty_ext_constraints
+                ),
+                f"Expected spin_detection constraint for {rounds_count}-round EMPTY, got {empty_ext_constraints!r}",
+            )
+
+        # Half-open probe failure retains active_spin_reasons; cooldown recovery clears them
+        self.assertEqual(cooldown_decision.active_spin_reasons, ())
+        probe_fail_payload = {
+            "sequence_id": "ebsh-spin-probe-fail",
+            "events": [
+                {"outcome": "success", "diff_fingerprint": "EMPTY"},
+                {"outcome": "success", "diff_fingerprint": "EMPTY"},
+                {"cooldown_elapsed": True},
+                {"outcome": "failure", "diff_fingerprint": "d_fail"},
+            ],
+        }
+        _, probe_fail_decision = breaker_mod.evaluate_input_payload(
+            probe_fail_payload, config
+        )
+        self.assertEqual(probe_fail_decision.state, "open")
+        self.assertIs(probe_fail_decision.should_trip, True)
+        self.assertIn("half_open_probe_failed", probe_fail_decision.reasons)
+        self.assertIn("no_progress_rounds:2>=2", probe_fail_decision.reasons)
+
+        # Control batch check: cooldown-recovered sequence labeled expected_should_trip=False yields FP=0.0
+        cooldown_batch_res = breaker_mod.evaluate_batch_payload(
+            {
+                "samples": [
+                    {**cooldown_reset_payload, "expected_should_trip": False},
+                    {**osc4_payload, "expected_should_trip": True},
+                ]
+            },
+            config,
+        )
+        self.assertEqual(cooldown_batch_res["false_positive_rate"], 0.0)
+        self.assertEqual(cooldown_batch_res["spin_detection_recall"], 1.0)
+        self.assertIs(cooldown_batch_res["ok"], True)
+
         scratch, base, base_existed = _make_scratch_dir("ebsh-s01-1")
         try:
             batch_path = scratch / "batch.json"

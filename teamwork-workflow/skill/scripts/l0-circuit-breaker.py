@@ -25,6 +25,9 @@ from typing import Any, Dict, List, Mapping, Optional, Pattern, Sequence, Tuple
 
 DEFAULT_FAILURE_THRESHOLD = 3
 DEFAULT_FP_RATE_THRESHOLD = 0.05
+DEFAULT_SAME_ERROR_REPEAT_THRESHOLD = 2
+DEFAULT_SAME_ERROR_WINDOW_SIZE = 4
+DEFAULT_NO_PROGRESS_ROUNDS_THRESHOLD = 2
 
 STATE_CLOSED = "closed"
 STATE_OPEN = "open"
@@ -47,9 +50,26 @@ class BreakerEmptySampleError(ValueError):
 
 
 @dataclass(frozen=True)
+class SpinConfig:
+    same_error_repeat_threshold: int = DEFAULT_SAME_ERROR_REPEAT_THRESHOLD
+    same_error_window_size: int = DEFAULT_SAME_ERROR_WINDOW_SIZE
+    no_progress_rounds_threshold: int = DEFAULT_NO_PROGRESS_ROUNDS_THRESHOLD
+
+
+@dataclass(frozen=True)
+class SpinDecision:
+    reasons: Tuple[str, ...] = field(default_factory=tuple)
+    error_window: Tuple[Optional[str], ...] = field(default_factory=tuple)
+    last_diff_fingerprint: Optional[str] = None
+    no_progress_streak: int = 0
+    active_spin_reasons: Tuple[str, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
 class BreakerConfig:
     failure_threshold: int = DEFAULT_FAILURE_THRESHOLD
     fp_rate_threshold: float = DEFAULT_FP_RATE_THRESHOLD
+    spin: SpinConfig = field(default_factory=SpinConfig)
 
 
 @dataclass(frozen=True)
@@ -62,6 +82,10 @@ class BreakerDecision:
     previous_trips: int
     reasons: Tuple[str, ...] = field(default_factory=tuple)
     scope_violations: Tuple[str, ...] = field(default_factory=tuple)
+    error_window: Tuple[Optional[str], ...] = field(default_factory=tuple)
+    last_diff_fingerprint: Optional[str] = None
+    no_progress_streak: int = 0
+    active_spin_reasons: Tuple[str, ...] = field(default_factory=tuple)
 
 
 def _require_bool_value(value: Any, field_name: str) -> bool:
@@ -92,12 +116,44 @@ def parse_breaker_thresholds(
 
     failure_threshold = base.failure_threshold if base else DEFAULT_FAILURE_THRESHOLD
     fp_rate_threshold = base.fp_rate_threshold if base else DEFAULT_FP_RATE_THRESHOLD
+    spin_cfg = base.spin if base else SpinConfig()
 
     if "circuit_breaker_consecutive_failures" in raw:
         failure_threshold = _require_int_value(
             raw["circuit_breaker_consecutive_failures"],
             "circuit_breaker_consecutive_failures",
             min_value=1,
+        )
+
+    if "spin_detection" in raw:
+        spin_raw = raw["spin_detection"]
+        if not isinstance(spin_raw, Mapping):
+            raise BreakerFormatError("thresholds.spin_detection must be an object")
+        same_error_repeat = spin_cfg.same_error_repeat_threshold
+        same_error_window = spin_cfg.same_error_window_size
+        no_progress_rounds = spin_cfg.no_progress_rounds_threshold
+        if "same_error_repeat_threshold" in spin_raw:
+            same_error_repeat = _require_int_value(
+                spin_raw["same_error_repeat_threshold"],
+                "spin_detection.same_error_repeat_threshold",
+                min_value=1,
+            )
+        if "same_error_window_size" in spin_raw:
+            same_error_window = _require_int_value(
+                spin_raw["same_error_window_size"],
+                "spin_detection.same_error_window_size",
+                min_value=1,
+            )
+        if "no_progress_rounds_threshold" in spin_raw:
+            no_progress_rounds = _require_int_value(
+                spin_raw["no_progress_rounds_threshold"],
+                "spin_detection.no_progress_rounds_threshold",
+                min_value=1,
+            )
+        spin_cfg = SpinConfig(
+            same_error_repeat_threshold=same_error_repeat,
+            same_error_window_size=same_error_window,
+            no_progress_rounds_threshold=no_progress_rounds,
         )
 
     if "metrics" in raw:
@@ -124,6 +180,7 @@ def parse_breaker_thresholds(
     return BreakerConfig(
         failure_threshold=failure_threshold,
         fp_rate_threshold=fp_rate_threshold,
+        spin=spin_cfg,
     )
 
 
@@ -217,6 +274,66 @@ def check_scope_violations(
     return reasons, bad_paths
 
 
+def _parse_optional_nonempty_str(value: Any, field_name: str) -> Optional[str]:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise BreakerFormatError(f"{field_name} must be a string or null")
+    if not value.strip():
+        return None
+    return value
+
+
+def detect_spin(
+    *,
+    error_window: Sequence[Optional[str]] = (),
+    error_signature: Optional[str] = None,
+    outcome: Optional[str] = None,
+    last_diff_fingerprint: Optional[str] = None,
+    no_progress_streak: int = 0,
+    diff_fingerprint: Optional[str] = None,
+    config: Optional[SpinConfig] = None,
+) -> SpinDecision:
+    """Pure spin detection over sliding error-signature window and consecutive diff fingerprints."""
+    spin_cfg = config or SpinConfig()
+    norm_err = _parse_optional_nonempty_str(error_signature, "error_signature")
+    norm_diff = _parse_optional_nonempty_str(diff_fingerprint, "diff_fingerprint")
+    prev_diff = _parse_optional_nonempty_str(last_diff_fingerprint, "last_diff_fingerprint")
+    streak = _require_int_value(no_progress_streak, "no_progress_streak", min_value=0)
+
+    slot_err = norm_err if outcome == "failure" else None
+    next_window = (tuple(error_window) + (slot_err,))[-spin_cfg.same_error_window_size :]
+
+    reasons: List[str] = []
+    if slot_err is not None:
+        repeat_count = sum(1 for item in next_window if item == slot_err)
+        if repeat_count >= spin_cfg.same_error_repeat_threshold:
+            reasons.append(
+                f"same_error_signature_repeat:{repeat_count}>={spin_cfg.same_error_repeat_threshold}"
+            )
+
+    if norm_diff is not None:
+        if prev_diff == norm_diff:
+            next_streak = streak + 1
+        else:
+            next_streak = 1
+        next_last_diff: Optional[str] = norm_diff
+        if next_streak >= spin_cfg.no_progress_rounds_threshold:
+            reasons.append(
+                f"no_progress_rounds:{next_streak}>={spin_cfg.no_progress_rounds_threshold}"
+            )
+    else:
+        next_last_diff = None
+        next_streak = 0
+
+    return SpinDecision(
+        reasons=tuple(reasons),
+        error_window=next_window,
+        last_diff_fingerprint=next_last_diff,
+        no_progress_streak=next_streak,
+    )
+
+
 def _parse_outcome(payload: Mapping[str, Any]) -> Optional[str]:
     for key in ("outcome", "result", "status"):
         if key in payload and payload[key] is not None:
@@ -232,6 +349,13 @@ def _parse_outcome(payload: Mapping[str, Any]) -> Optional[str]:
     return None
 
 
+def _append_unique_reasons(reasons: List[str], extra: Sequence[str]) -> None:
+    """Append reasons in order while skipping duplicates."""
+    for item in extra:
+        if item not in reasons:
+            reasons.append(item)
+
+
 def step_circuit_breaker(
     *,
     state: str = STATE_CLOSED,
@@ -243,6 +367,12 @@ def step_circuit_breaker(
     cooldown_elapsed: bool = False,
     previous_trips: int = 0,
     escalate_hint: bool = False,
+    error_signature: Optional[str] = None,
+    diff_fingerprint: Optional[str] = None,
+    error_window: Sequence[Optional[str]] = (),
+    last_diff_fingerprint: Optional[str] = None,
+    no_progress_streak: int = 0,
+    active_spin_reasons: Sequence[str] = (),
 ) -> BreakerDecision:
     """Pure state-machine transition for one snapshot or event."""
     if state not in VALID_STATES:
@@ -256,6 +386,14 @@ def step_circuit_breaker(
     scope_reasons, scope_paths = check_scope_violations(changed_files, allowed_files)
     reasons: List[str] = list(scope_reasons)
     half_open_failed = False
+    next_error_window: Tuple[Optional[str], ...] = tuple(error_window)
+    next_last_diff: Optional[str] = last_diff_fingerprint
+    next_streak: int = _require_int_value(
+        no_progress_streak, "no_progress_streak", min_value=0
+    )
+    next_active_spin_reasons: Tuple[str, ...] = tuple(active_spin_reasons)
+    if not all(isinstance(r, str) for r in next_active_spin_reasons):
+        raise BreakerFormatError("active_spin_reasons must contain only strings")
 
     if state == STATE_CLOSED:
         if outcome == "success":
@@ -267,6 +405,21 @@ def step_circuit_breaker(
             reasons.append(
                 f"consecutive_failures_threshold_reached:{failures}>={cfg.failure_threshold}"
             )
+
+        spin_decision = detect_spin(
+            error_window=next_error_window,
+            error_signature=error_signature,
+            outcome=outcome,
+            last_diff_fingerprint=next_last_diff,
+            no_progress_streak=next_streak,
+            diff_fingerprint=diff_fingerprint,
+            config=cfg.spin,
+        )
+        next_error_window = spin_decision.error_window
+        next_last_diff = spin_decision.last_diff_fingerprint
+        next_streak = spin_decision.no_progress_streak
+        reasons.extend(spin_decision.reasons)
+        next_active_spin_reasons = spin_decision.reasons
 
         if reasons:
             next_state = STATE_OPEN
@@ -281,6 +434,7 @@ def step_circuit_breaker(
                 if outcome == "failure":
                     failures += 1
                     reasons.append("half_open_probe_failed")
+                _append_unique_reasons(reasons, next_active_spin_reasons)
                 half_open_failed = True
                 next_state = STATE_OPEN
                 should_trip = True
@@ -288,11 +442,16 @@ def step_circuit_breaker(
                 failures = 0
                 next_state = STATE_CLOSED
                 should_trip = False
+                next_error_window = ()
+                next_last_diff = None
+                next_streak = 0
+                next_active_spin_reasons = ()
             else:
                 next_state = STATE_HALF_OPEN
                 should_trip = False
         else:
             reasons.append("circuit_already_open")
+            _append_unique_reasons(reasons, next_active_spin_reasons)
             next_state = STATE_OPEN
             should_trip = True
 
@@ -301,6 +460,7 @@ def step_circuit_breaker(
             if outcome == "failure":
                 failures += 1
                 reasons.append("half_open_probe_failed")
+            _append_unique_reasons(reasons, next_active_spin_reasons)
             half_open_failed = True
             next_state = STATE_OPEN
             should_trip = True
@@ -308,11 +468,16 @@ def step_circuit_breaker(
             failures = 0
             next_state = STATE_CLOSED
             should_trip = False
+            next_error_window = ()
+            next_last_diff = None
+            next_streak = 0
+            next_active_spin_reasons = ()
         else:
             if failures >= cfg.failure_threshold:
                 reasons.append(
                     f"consecutive_failures_threshold_reached:{failures}>={cfg.failure_threshold}"
                 )
+                _append_unique_reasons(reasons, next_active_spin_reasons)
                 half_open_failed = True
                 next_state = STATE_OPEN
                 should_trip = True
@@ -345,14 +510,18 @@ def step_circuit_breaker(
         previous_trips=next_trips,
         reasons=tuple(reasons),
         scope_violations=tuple(scope_paths),
+        error_window=next_error_window,
+        last_diff_fingerprint=next_last_diff,
+        no_progress_streak=next_streak,
+        active_spin_reasons=next_active_spin_reasons,
     )
 
 
-def evaluate_input_payload(
+def _evaluate_input_payload_with_trace(
     payload: Any,
     config: BreakerConfig,
-) -> Tuple[str, BreakerDecision]:
-    """Evaluate a single --input JSON payload (snapshot or event sequence)."""
+) -> Tuple[str, BreakerDecision, Optional[int]]:
+    """Evaluate a single --input JSON payload and return (seq_id, decision, first_trip_round)."""
     if not isinstance(payload, Mapping):
         raise BreakerFormatError("input payload must be a JSON object")
 
@@ -393,6 +562,7 @@ def evaluate_input_payload(
             consecutive_failures=initial_failures,
             previous_trips=previous_trips,
         )
+        first_trip_round: Optional[int] = None
         for idx, ev in enumerate(events):
             if not isinstance(ev, Mapping):
                 raise BreakerFormatError(f"events[{idx}] must be a JSON object")
@@ -401,15 +571,23 @@ def evaluate_input_payload(
                 "consecutive_failures" in ev and ev["consecutive_failures"] is not None
             )
             ev_outcome = _parse_outcome(ev)
+            ev_error_sig = _parse_optional_nonempty_str(
+                ev.get("error_signature"), f"events[{idx}].error_signature"
+            )
+            ev_diff_fp = _parse_optional_nonempty_str(
+                ev.get("diff_fingerprint"), f"events[{idx}].diff_fingerprint"
+            )
             cooldown = _require_bool_value(
                 ev.get("cooldown_elapsed", False), f"events[{idx}].cooldown_elapsed"
             )
             has_cooldown_probe = cooldown is True and decision.state == STATE_OPEN
+            has_ev_spin = ev_error_sig is not None or ev_diff_fp is not None
             if not (
                 ev_outcome is not None
                 or has_ev_changed
                 or has_ev_failures
                 or has_cooldown_probe
+                or has_ev_spin
             ):
                 raise BreakerEmptySampleError(
                     f"missing_observation: events[{idx}] lacks observational fields"
@@ -446,8 +624,16 @@ def evaluate_input_payload(
                 cooldown_elapsed=cooldown,
                 previous_trips=decision.previous_trips,
                 escalate_hint=ev_escalate,
+                error_signature=ev_error_sig,
+                diff_fingerprint=ev_diff_fp,
+                error_window=decision.error_window,
+                last_diff_fingerprint=decision.last_diff_fingerprint,
+                no_progress_streak=decision.no_progress_streak,
+                active_spin_reasons=decision.active_spin_reasons,
             )
-        return seq_id.strip(), decision
+            if first_trip_round is None and decision.should_trip:
+                first_trip_round = idx + 1
+        return seq_id.strip(), decision, first_trip_round
 
     has_consecutive_failures = (
         "consecutive_failures" in payload
@@ -457,7 +643,19 @@ def evaluate_input_payload(
         "changed_files" in payload and payload["changed_files"] is not None
     )
     outcome = _parse_outcome(payload)
-    if not (has_consecutive_failures or has_changed_files or outcome is not None):
+    top_error_sig = _parse_optional_nonempty_str(
+        payload.get("error_signature"), "error_signature"
+    )
+    top_diff_fp = _parse_optional_nonempty_str(
+        payload.get("diff_fingerprint"), "diff_fingerprint"
+    )
+    has_spin_obs = top_error_sig is not None or top_diff_fp is not None
+    if not (
+        has_consecutive_failures
+        or has_changed_files
+        or outcome is not None
+        or has_spin_obs
+    ):
         raise BreakerEmptySampleError(
             "missing_observation: input lacks events or snapshot observational fields"
         )
@@ -480,8 +678,19 @@ def evaluate_input_payload(
         cooldown_elapsed=cooldown,
         previous_trips=previous_trips,
         escalate_hint=escalate_hint,
+        error_signature=top_error_sig,
+        diff_fingerprint=top_diff_fp,
     )
-    return seq_id.strip(), decision
+    return seq_id.strip(), decision, (1 if decision.should_trip else None)
+
+
+def evaluate_input_payload(
+    payload: Any,
+    config: BreakerConfig,
+) -> Tuple[str, BreakerDecision]:
+    """Evaluate a single --input JSON payload (snapshot or event sequence)."""
+    seq_id, decision, _ = _evaluate_input_payload_with_trace(payload, config)
+    return seq_id, decision
 
 
 def evaluate_batch_payload(
@@ -504,8 +713,12 @@ def evaluate_batch_payload(
         isinstance(item, Mapping) and "expected_should_trip" in item for item in samples
     )
     negatives = 0
+    positives = 0
+    true_positives = 0
     false_positives = 0
     false_negatives = 0
+    total_baseline_rounds = 0
+    total_executed_rounds = 0
     tripped_items: List[Dict[str, Any]] = []
     all_reasons: List[str] = []
     all_scope_violations: List[str] = []
@@ -514,7 +727,9 @@ def evaluate_batch_payload(
     for idx, item in enumerate(samples):
         if not isinstance(item, Mapping):
             raise BreakerFormatError(f"samples[{idx}] must be a JSON object")
-        seq_id, decision = evaluate_input_payload(item, config)
+        seq_id, decision, first_trip_round = _evaluate_input_payload_with_trace(
+            item, config
+        )
 
         if decision.should_trip:
             tripped_items.append(
@@ -543,8 +758,25 @@ def evaluate_batch_payload(
                 negatives += 1
                 if decision.should_trip:
                     false_positives += 1
-            elif not decision.should_trip:
-                false_negatives += 1
+            else:
+                positives += 1
+                baseline_rounds = (
+                    len(item["events"])
+                    if "events" in item and isinstance(item["events"], list)
+                    else 1
+                )
+                total_baseline_rounds += baseline_rounds
+                if decision.should_trip:
+                    true_positives += 1
+                    executed_rounds = (
+                        first_trip_round
+                        if first_trip_round is not None
+                        else baseline_rounds
+                    )
+                else:
+                    false_negatives += 1
+                    executed_rounds = baseline_rounds
+                total_executed_rounds += executed_rounds
 
     if has_expected:
         if negatives == 0:
@@ -552,6 +784,15 @@ def evaluate_batch_payload(
                 "empty_sample: no expected_should_trip=false sequences (denominator=0)"
             )
         fp_rate = round(false_positives / negatives, 9)
+        spin_recall = round(true_positives / positives, 9) if positives > 0 else None
+        wasted_reduction = (
+            round(
+                (total_baseline_rounds - total_executed_rounds) / total_baseline_rounds,
+                9,
+            )
+            if positives > 0 and total_baseline_rounds > 0
+            else None
+        )
         ok = (fp_rate <= config.fp_rate_threshold) and (false_negatives == 0)
         batch_reasons: List[str] = []
         if fp_rate > config.fp_rate_threshold:
@@ -573,8 +814,11 @@ def evaluate_batch_payload(
             "executed_abort": False,
             "sample_count": len(samples),
             "negative_count": negatives,
+            "positive_count": positives,
             "false_positive_count": false_positives,
             "false_positive_rate": fp_rate,
+            "spin_detection_recall": spin_recall,
+            "wasted_round_reduction": wasted_reduction,
             "threshold": config.fp_rate_threshold,
             "false_negative_count": false_negatives,
             "reasons": batch_reasons if batch_reasons else [],
@@ -595,6 +839,8 @@ def evaluate_batch_payload(
         ),
         "executed_abort": False,
         "sample_count": len(samples),
+        "spin_detection_recall": None,
+        "wasted_round_reduction": None,
         "reasons": all_reasons,
         "tripped_sequences": tripped_items,
         "scope_violations": all_scope_violations,
@@ -707,6 +953,13 @@ def _build_negative_constraints(
             constraints.append(
                 {
                     "kind": "path_traversal",
+                    "detail": reason,
+                }
+            )
+        elif reason.startswith("same_error_signature_repeat:") or reason.startswith("no_progress_rounds:"):
+            constraints.append(
+                {
+                    "kind": "spin_detection",
                     "detail": reason,
                 }
             )
