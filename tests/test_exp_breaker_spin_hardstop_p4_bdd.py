@@ -1503,6 +1503,97 @@ class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
             ]
             self.assertEqual(len(tel_lines_i), 1)
             self.assertIs(tel_lines_i[0].get("should_trip"), False)
+
+            # --- Sub-scenario J: pure insertion followed by deleting adjacent trailing comment must keep identical diff_fingerprint and trip no_progress_rounds ---
+            fx_j = _setup_project_workspace(scratch, "sub-j")
+            _write_text(
+                fx_j["app_py"],
+                "x = 1\n# trailing comment\n",
+            )
+            _git(fx_j["repo"], "add", "src/app.py")
+            _git(fx_j["repo"], "commit", "-q", "-m", "chore: init sub-j trailing comment")
+
+            run_dir_j = scratch / "run-j"
+            run_dir_j.mkdir(parents=True, exist_ok=True)
+            rp_j = run_dir_j / "review-pack.md"
+            hs_path_j = run_dir_j / "hard-stop.json"
+            hist_path_j = run_dir_j / "breaker-history.json"
+            tel_path_j = run_dir_j / "routing-telemetry.jsonl"
+
+            _write_text(
+                fx_j["app_py"],
+                "x = 1\nv = 2\n# trailing comment\n",
+            )
+            r1_j = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_j["repo"]),
+                    "--milestones",
+                    str(fx_j["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_j["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_j),
+                    "--output",
+                    str(rp_j),
+                ],
+            )
+            self.assertEqual(r1_j.returncode, 0, r1_j.stderr)
+            self.assertFalse(hs_path_j.exists(), "hard-stop.json must not exist after J round 1")
+            hist_j1 = json.loads(hist_path_j.read_text(encoding="utf-8"))
+            fp_j1 = hist_j1["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_j1, "EMPTY")
+
+            _write_text(fx_j["app_py"], "x = 1\nv = 2\n")
+            r2_j = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_j["repo"]),
+                    "--milestones",
+                    str(fx_j["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_j["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_j),
+                    "--output",
+                    str(rp_j),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境J純新增程式碼並於次輪刪除鄰接註解時指紋完全相等且觸發 no_progress_rounds 硬停派
+            self.assertEqual(r2_j.returncode, 0, r2_j.stderr)
+            hist_j2 = json.loads(hist_path_j.read_text(encoding="utf-8"))
+            fp_j2 = hist_j2["events"][1].get("diff_fingerprint")
+            self.assertEqual(fp_j2, fp_j1)
+            self.assertTrue(hs_path_j.is_file(), "hard-stop.json must exist after J round 2")
+            hs_j = json.loads(hs_path_j.read_text(encoding="utf-8"))
+            self.assertTrue(
+                any(
+                    isinstance(r, str) and r.startswith("no_progress_rounds:")
+                    for r in hs_j.get("reason_codes", [])
+                ),
+                f"Expected no_progress_rounds:* in reason_codes, got {hs_j.get('reason_codes')!r}",
+            )
+            tel_lines_j2 = [
+                json.loads(ln)
+                for ln in tel_path_j.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_j2), 2)
+            self.assertIs(tel_lines_j2[1].get("should_trip"), True)
         finally:
             _cleanup_scratch_dir(scratch, base, base_existed)
 
