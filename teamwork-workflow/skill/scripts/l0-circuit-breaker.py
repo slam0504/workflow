@@ -62,6 +62,7 @@ class SpinDecision:
     error_window: Tuple[Optional[str], ...] = field(default_factory=tuple)
     last_diff_fingerprint: Optional[str] = None
     no_progress_streak: int = 0
+    active_spin_reasons: Tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,7 @@ class BreakerDecision:
     error_window: Tuple[Optional[str], ...] = field(default_factory=tuple)
     last_diff_fingerprint: Optional[str] = None
     no_progress_streak: int = 0
+    active_spin_reasons: Tuple[str, ...] = field(default_factory=tuple)
 
 
 def _require_bool_value(value: Any, field_name: str) -> bool:
@@ -347,6 +349,13 @@ def _parse_outcome(payload: Mapping[str, Any]) -> Optional[str]:
     return None
 
 
+def _append_unique_reasons(reasons: List[str], extra: Sequence[str]) -> None:
+    """Append reasons in order while skipping duplicates."""
+    for item in extra:
+        if item not in reasons:
+            reasons.append(item)
+
+
 def step_circuit_breaker(
     *,
     state: str = STATE_CLOSED,
@@ -363,6 +372,7 @@ def step_circuit_breaker(
     error_window: Sequence[Optional[str]] = (),
     last_diff_fingerprint: Optional[str] = None,
     no_progress_streak: int = 0,
+    active_spin_reasons: Sequence[str] = (),
 ) -> BreakerDecision:
     """Pure state-machine transition for one snapshot or event."""
     if state not in VALID_STATES:
@@ -381,6 +391,9 @@ def step_circuit_breaker(
     next_streak: int = _require_int_value(
         no_progress_streak, "no_progress_streak", min_value=0
     )
+    next_active_spin_reasons: Tuple[str, ...] = tuple(active_spin_reasons)
+    if not all(isinstance(r, str) for r in next_active_spin_reasons):
+        raise BreakerFormatError("active_spin_reasons must contain only strings")
 
     if state == STATE_CLOSED:
         if outcome == "success":
@@ -406,6 +419,7 @@ def step_circuit_breaker(
         next_last_diff = spin_decision.last_diff_fingerprint
         next_streak = spin_decision.no_progress_streak
         reasons.extend(spin_decision.reasons)
+        next_active_spin_reasons = spin_decision.reasons
 
         if reasons:
             next_state = STATE_OPEN
@@ -420,6 +434,7 @@ def step_circuit_breaker(
                 if outcome == "failure":
                     failures += 1
                     reasons.append("half_open_probe_failed")
+                _append_unique_reasons(reasons, next_active_spin_reasons)
                 half_open_failed = True
                 next_state = STATE_OPEN
                 should_trip = True
@@ -430,11 +445,13 @@ def step_circuit_breaker(
                 next_error_window = ()
                 next_last_diff = None
                 next_streak = 0
+                next_active_spin_reasons = ()
             else:
                 next_state = STATE_HALF_OPEN
                 should_trip = False
         else:
             reasons.append("circuit_already_open")
+            _append_unique_reasons(reasons, next_active_spin_reasons)
             next_state = STATE_OPEN
             should_trip = True
 
@@ -443,6 +460,7 @@ def step_circuit_breaker(
             if outcome == "failure":
                 failures += 1
                 reasons.append("half_open_probe_failed")
+            _append_unique_reasons(reasons, next_active_spin_reasons)
             half_open_failed = True
             next_state = STATE_OPEN
             should_trip = True
@@ -453,11 +471,13 @@ def step_circuit_breaker(
             next_error_window = ()
             next_last_diff = None
             next_streak = 0
+            next_active_spin_reasons = ()
         else:
             if failures >= cfg.failure_threshold:
                 reasons.append(
                     f"consecutive_failures_threshold_reached:{failures}>={cfg.failure_threshold}"
                 )
+                _append_unique_reasons(reasons, next_active_spin_reasons)
                 half_open_failed = True
                 next_state = STATE_OPEN
                 should_trip = True
@@ -493,6 +513,7 @@ def step_circuit_breaker(
         error_window=next_error_window,
         last_diff_fingerprint=next_last_diff,
         no_progress_streak=next_streak,
+        active_spin_reasons=next_active_spin_reasons,
     )
 
 
@@ -608,6 +629,7 @@ def _evaluate_input_payload_with_trace(
                 error_window=decision.error_window,
                 last_diff_fingerprint=decision.last_diff_fingerprint,
                 no_progress_streak=decision.no_progress_streak,
+                active_spin_reasons=decision.active_spin_reasons,
             )
             if first_trip_round is None and decision.should_trip:
                 first_trip_round = idx + 1

@@ -35,9 +35,9 @@
    - 每個事件可帶選填字串 `diff_fingerprint`（無有效變更時外層固定送出 `"EMPTY"`；空字串或 `null` 視為未提供並重置連續計數）。
    - 若連續 `k >= no_progress_rounds_threshold`（預設 `2`）輪出現相同非空 `diff_fingerprint`（含連續兩輪 `"EMPTY"` 或重複提交相同無效變更），觸發 `open`（`should_trip = true`、`executed_abort = false`），`reasons` 加入 `no_progress_rounds:<k>>=<threshold>`；單輪純驗證通過僅 1 輪不誤報。
 3. **冷卻恢復重置與遙測相容**：
-   - 當 `cooldown_elapsed = true` 探測成功並恢復為 `closed` 時，同步清空 `error_signature` 滑動視窗與連續 `diff_fingerprint` 計數。
+   - 未經成功冷卻探測解除前，已觸發之空轉原因（`active_spin_reasons`）於後續 `open` 或探測失敗事件之 `reasons` 中持續保留；當 `cooldown_elapsed = true` 探測成功並恢復為 `closed` 時，同步清空 `active_spin_reasons`、`error_signature` 滑動視窗與連續 `diff_fingerprint` 計數。
    - `l0-routing-telemetry.py` 允許頂層與事件層選填 `error_signature` 及 `diff_fingerprint`，並將 `same_error_signature_repeat` 與 `no_progress_rounds` 前綴正規化對映至 `consecutive_failures_threshold_reached`，維持 13 碼封閉白名單不變。
-4. **批次量化指標**：`--batch` 模式於具備 `expected_should_trip` 標註且含正例時，同步輸出 `spin_detection_recall` 與 `wasted_round_reduction`（依正例首次觸發 1-based 輪次相對總事件數計算節省比例）。
+4. **批次量化指標**：`--batch`（`evaluate_batch_payload`）之 `expected_should_trip` 比對序列**最終狀態** `decision.should_trip`：若序列中途曾觸發熔斷但隨後經 `cooldown_elapsed=true` 成功探測恢復 `closed`（最終 `decision.should_trip == false`），在批次語料中應標註 `expected_should_trip: false`。具備 `expected_should_trip` 標註且含正例時，同步輸出 `spin_detection_recall` 與 `wasted_round_reduction`，兩者僅統計標註 `expected_should_trip: true` 之未解除應熔斷序列，並依首次觸發 1-based 輪次 `first_trip_round` 相對總事件數 `len(events)` 計算節省比例。
 
 ## 3. 範圍越界判定與路徑正規化（防 `..` 繞過）
 
