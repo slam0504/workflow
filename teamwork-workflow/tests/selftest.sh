@@ -1258,14 +1258,43 @@ assert_fail "codex auditor --confirm-round without --confirm-scope fails" bash -
     --output mock-out/sub/audit-3c-err.md
 ' _ "$CALLER_DIR" "$MOCK_BIN" "$SCRIPTS_DIR"
 
-CODEX_PROMPT_SCOPE_FILE="$TMP_DIR/codex-prompt-scope.txt"
-assert_ok "codex auditor --confirm-round --confirm-scope passes 3C rules and scope in prompt" bash -c '
-  cd "$1" && PATH="$2:$PATH" MOCK_CODEX_PROMPT_OUT="$4" bash "$3/invoke-codex-auditor.sh" \
+assert_fail "codex auditor live --confirm-round without --no-enforce-3c-gate fails confirm-gate" bash -c '
+  cd "$1" && PATH="$2:$PATH" bash "$3/invoke-codex-auditor.sh" \
     --mode milestone \
     --milestone M1 \
     --round 3 \
     --confirm-round \
     --confirm-scope "abc..def" \
+    --workdir ../repo-demo \
+    --request inputs/req.md \
+    --milestones mock-out/sub/milestones.md \
+    --output mock-out/sub/audit-3c-blocked-wrapper.md
+' _ "$CALLER_DIR" "$MOCK_BIN" "$SCRIPTS_DIR"
+
+assert_fail "invoke-auditor --agent codex live --confirm-round without --no-enforce-3c-gate fails confirm-gate" bash -c '
+  cd "$1" && PATH="$2:$PATH" bash "$3/invoke-auditor.sh" \
+    --agent codex \
+    --mode milestone \
+    --milestone M1 \
+    --round 3 \
+    --confirm-round \
+    --confirm-scope "abc..def" \
+    --workdir ../repo-demo \
+    --request inputs/req.md \
+    --milestones mock-out/sub/milestones.md \
+    --output mock-out/sub/audit-3c-blocked-entry.md
+' _ "$CALLER_DIR" "$MOCK_BIN" "$SCRIPTS_DIR"
+
+CODEX_PROMPT_SCOPE_FILE="$TMP_DIR/codex-prompt-scope.txt"
+assert_ok "codex auditor --confirm-round --confirm-scope --no-enforce-3c-gate passes 3C rules and scope in prompt" bash -c '
+  cd "$1" && PATH="$2:$PATH" MOCK_CODEX_PROMPT_OUT="$4" bash "$3/invoke-auditor.sh" \
+    --agent codex \
+    --mode milestone \
+    --milestone M1 \
+    --round 3 \
+    --confirm-round \
+    --confirm-scope "abc..def" \
+    --no-enforce-3c-gate \
     --workdir ../repo-demo \
     --request inputs/req.md \
     --milestones mock-out/sub/milestones.md \

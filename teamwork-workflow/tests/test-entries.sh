@@ -361,12 +361,23 @@ wf_assert_contains "T1.23 auditor prompt includes verdict keywords" "$auditor_pr
 wf_assert_contains "T1.24 auditor prompt uses default checklist path" "$auditor_prompt" 'audit-checklist\.md'
 
 # Confirm-round 3C prompt contract
-rm -f "$CODEX_PROMPT_LOG" "${OUT_DIR}/t1-audit-3c.md" "${OUT_DIR}/t1-audit-3c.md.prompt.md"
+rm -f "$CODEX_PROMPT_LOG" "${OUT_DIR}/t1-audit-3c-blocked.md" "${OUT_DIR}/t1-audit-3c-blocked.md.prompt.md"
 rc=0
 out=$(PATH="$MOCK_PATH" MOCK_CODEX_PROMPT_OUT="$CODEX_PROMPT_LOG" \
   GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" \
   "$AUDITOR" --mode milestone --milestone M1 --round 3 \
   --confirm-round --confirm-scope "abc123..def456" \
+  --workdir "$GIT_WORK" --request "$REQ_FILE" --milestones "$MS_FILE" \
+  --checklist "$CHK_FILE" --output "${OUT_DIR}/t1-audit-3c-blocked.md" --config "$cfg_3" 2>&1) || rc=$?
+wf_assert_rc "T1.24a 3-agent invoke-auditor confirm-round 3C defaults to confirm-gate exit 1" 1 "$rc" "$out"
+assert_file_missing "T1.24b 3-agent invoke-auditor blocked 3C creates no output" "${OUT_DIR}/t1-audit-3c-blocked.md"
+
+rm -f "$CODEX_PROMPT_LOG" "${OUT_DIR}/t1-audit-3c.md" "${OUT_DIR}/t1-audit-3c.md.prompt.md"
+rc=0
+out=$(PATH="$MOCK_PATH" MOCK_CODEX_PROMPT_OUT="$CODEX_PROMPT_LOG" \
+  GIT_CEILING_DIRECTORIES="$WF_TEST_TMP" \
+  "$AUDITOR" --mode milestone --milestone M1 --round 3 \
+  --confirm-round --confirm-scope "abc123..def456" --no-enforce-3c-gate \
   --workdir "$GIT_WORK" --request "$REQ_FILE" --milestones "$MS_FILE" \
   --checklist "$CHK_FILE" --output "${OUT_DIR}/t1-audit-3c.md" --config "$cfg_3" 2>&1) || rc=$?
 wf_assert_rc "T1.25 3-agent invoke-auditor confirm-round 3C exits 0" 0 "$rc" "$out"
@@ -1065,4 +1076,4 @@ out=$(PATH="$MOCK_PATH" MOCK_CODEX_MODE="valid-audit-domain-reminder" \
 wf_assert_rc "T9.24 auditor report with [領域提醒] exits 0 and passes check-artifacts" 0 "$rc" "$out"
 wf_assert_contains "T9.25 auditor report with [領域提醒] prints verified message" "$out" "Audit report verified: ${OUT_DIR}/t9-audit-reminder\\.md \\(審計結論：通過\\)"
 
-wf_test_summary 250
+wf_test_summary 252
