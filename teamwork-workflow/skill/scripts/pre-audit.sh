@@ -2047,6 +2047,12 @@ _YAML_BLOCK_HEADER_RE = re.compile(
 )
 
 
+_RUST_RAW_STR_RE = re.compile(r"^b?r(#*)\"")
+_RUST_CHAR_RE = re.compile(
+    r"^b?\x27(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,6}\}|.)|[^\x27\\])\x27"
+)
+
+
 def _detect_lang_family(norm_text, rel_path=""):
     base = os.path.basename(rel_path).lower() if rel_path else ""
     _, ext = os.path.splitext(base)
@@ -2073,6 +2079,8 @@ def _detect_lang_family(norm_text, rel_path=""):
         return "toml"
     if ext == ".go":
         return "go"
+    if ext == ".rs":
+        return "rust"
     if ext in (".sh", ".bash", ".zsh", ".ksh") or (
         is_shebang and any(tok in first_line for tok in ("sh", "bash", "zsh", "ksh"))
     ):
@@ -2087,7 +2095,6 @@ def _detect_lang_family(norm_text, rel_path=""):
             ".h",
             ".hh",
             ".hpp",
-            ".rs",
             ".js",
             ".jsx",
             ".ts",
@@ -2226,7 +2233,44 @@ def _parse_shell_heredoc_op(ln, pos):
     return (delim, strip_tabs, i)
 
 
-def _shell_substantive_lines(norm_text):
+def _extract_shell_backtick(lines, start_line_idx, start_col, in_dquote):
+    special_esc = ("\\", "$", "`", "\"") if in_dquote else ("\\", "$", "`")
+    inner_chars = []
+    li = start_line_idx
+    ci = start_col
+    total = len(lines)
+    while li < total:
+        ln = lines[li]
+        n = len(ln)
+        while ci < n:
+            ch = ln[ci]
+            if ch == "\\":
+                if ci + 1 < n:
+                    nxt = ln[ci + 1]
+                    if nxt in special_esc:
+                        inner_chars.append(nxt)
+                    else:
+                        inner_chars.append("\\")
+                        inner_chars.append(nxt)
+                    ci += 2
+                    continue
+                # Backslash at end of physical line inside backticks: line continuation removed
+                li += 1
+                ci = 0
+                break
+            if ch == "`":
+                return ("".join(inner_chars), li, ci + 1, True)
+            inner_chars.append(ch)
+            ci += 1
+        else:
+            if li + 1 < total:
+                inner_chars.append("\n")
+            li += 1
+            ci = 0
+    return ("".join(inner_chars), total - 1, len(lines[-1]), False)
+
+
+def _shell_substantive_lines(norm_text, _depth=0):
     lines = norm_text.split("\n")
     total_lines = len(lines)
     out = []
@@ -2242,7 +2286,10 @@ def _shell_substantive_lines(norm_text):
     def in_string_like():
         return top_kind() in ("sq", "ansic", "dq")
 
-    for idx, ln in enumerate(lines, start=1):
+    idx0 = 0
+    while idx0 < total_lines:
+        ln = lines[idx0]
+        idx = idx0 + 1
         if active_heredocs:
             h_delim, h_strip = active_heredocs[0]
             if not (idx == total_lines and ln == ""):
@@ -2252,15 +2299,17 @@ def _shell_substantive_lines(norm_text):
                 active_heredocs.pop(0)
             prev_line_cont = False
             at_tok_start = True
+            idx0 += 1
             continue
 
-        if idx == 1 and ln.startswith("#!"):
+        if idx == 1 and _depth == 0 and ln.startswith("#!"):
             out.append(ln)
             prev_line_cont = False
             at_tok_start = True
+            idx0 += 1
             continue
 
-        if not prev_line_cont and top_kind() in ("cmd", "cmdsub", "backtick"):
+        if not prev_line_cont and top_kind() in ("cmd", "cmdsub"):
             at_tok_start = True
 
         started_in_str = in_string_like()
@@ -2304,6 +2353,42 @@ def _shell_substantive_lines(norm_text):
                 i += 1
                 continue
 
+            if tk in ("dq", "arith", "param", "cmd", "cmdsub") and ln[i] == "`":
+                in_dq_ctx = any(frame[0] == "dq" for frame in stack)
+                inner_cmd, end_li, end_ci, closed_bt = _extract_shell_backtick(
+                    lines, idx0, i + 1, in_dq_ctx
+                )
+                if _depth < 8:
+                    inner_subst = _shell_substantive_lines(inner_cmd, _depth + 1)
+                else:
+                    inner_subst = [x for x in inner_cmd.split("\n") if x.strip()]
+                rendered_bt = "`" + "\n".join(inner_subst) + ("`" if closed_bt else "")
+                if end_li > idx0:
+                    bt_lines = rendered_bt.split("\n")
+                    if len(bt_lines) == 1:
+                        buf.append(bt_lines[0])
+                    else:
+                        buf.append(bt_lines[0])
+                        first_out = "".join(buf)
+                        if not in_string_like():
+                            first_out = first_out.rstrip(" \t")
+                        out.append(first_out)
+                        for mid_bt in bt_lines[1:-1]:
+                            out.append(mid_bt)
+                        buf = [bt_lines[-1]]
+                    idx0 = end_li
+                    idx = idx0 + 1
+                    ln = lines[idx0]
+                    n = len(ln)
+                    i = end_ci
+                    started_in_str = in_string_like()
+                    at_tok_start = False
+                    continue
+                buf.append(rendered_bt)
+                i = end_ci
+                at_tok_start = False
+                continue
+
             if tk == "dq":
                 if ln[i] == "\\":
                     if i + 1 < n:
@@ -2336,52 +2421,8 @@ def _shell_substantive_lines(norm_text):
                     stack.append(["cmdsub", 1])
                     at_tok_start = True
                     continue
-                if ln[i] == "`":
-                    buf.append("`")
-                    i += 1
-                    stack.append(["backtick", 0])
-                    at_tok_start = True
-                    continue
                 buf.append(ln[i])
                 i += 1
-                continue
-
-            if tk == "backtick":
-                if ln[i] == "\\":
-                    if i + 1 < n:
-                        buf.append(ln[i : i + 2])
-                        i += 2
-                        at_tok_start = False
-                        continue
-                    buf.append("\\")
-                    line_cont = True
-                    i += 1
-                    continue
-                if ln[i] == "`":
-                    buf.append("`")
-                    i += 1
-                    stack.pop()
-                    at_tok_start = False
-                    continue
-                if ln[i] == "#" and at_tok_start:
-                    close_bt = ln.find("`", i + 1)
-                    if close_bt == -1:
-                        i = n
-                        break
-                    while buf and buf[-1] in (" ", "\t"):
-                        buf.pop()
-                    if buf and buf[-1].endswith((" ", "\t")):
-                        buf[-1] = buf[-1].rstrip(" \t")
-                    i = close_bt
-                    continue
-                if ln[i] in (" ", "\t", ";", "|", "&", "(", ")", "\x3c", ">"):
-                    buf.append(ln[i])
-                    i += 1
-                    at_tok_start = True
-                    continue
-                buf.append(ln[i])
-                i += 1
-                at_tok_start = False
                 continue
 
             if tk == "arith":
@@ -2493,12 +2534,6 @@ def _shell_substantive_lines(norm_text):
                     stack.append(["cmdsub", 1])
                     at_tok_start = True
                     continue
-                if ln[i] == "`":
-                    buf.append("`")
-                    i += 1
-                    stack.append(["backtick", 0])
-                    at_tok_start = True
-                    continue
                 buf.append(ln[i])
                 i += 1
                 continue
@@ -2567,12 +2602,6 @@ def _shell_substantive_lines(norm_text):
                 stack.append(["cmdsub", 1])
                 at_tok_start = True
                 continue
-            if ln[i] == "`":
-                buf.append("`")
-                i += 1
-                stack.append(["backtick", 0])
-                at_tok_start = True
-                continue
 
             if ln.startswith("\x3c\x3c", i):
                 if ln.startswith("\x3c\x3c\x3c", i):
@@ -2629,6 +2658,7 @@ def _shell_substantive_lines(norm_text):
             out.append(out_ln)
         elif out_ln.strip():
             out.append(out_ln)
+        idx0 += 1
 
     return out
 
@@ -2637,6 +2667,7 @@ def _yaml_has_unquoted_mapping_colon(s):
     i = 0
     n = len(s)
     in_q = None
+    at_ns = True
     while i < n:
         ch = s[i]
         if in_q == "\x27":
@@ -2655,12 +2686,20 @@ def _yaml_has_unquoted_mapping_colon(s):
                 in_q = None
             i += 1
             continue
-        if ch in ("\x27", "\""):
+        if ch in (" ", "\t"):
+            i += 1
+            continue
+        if at_ns and ch in ("\x27", "\""):
             in_q = ch
+            at_ns = False
             i += 1
             continue
         if ch == ":" and (i + 1 == n or s[i + 1] in (" ", "\t")):
             return True
+        if ch in ("-", "?") and at_ns and (i + 1 == n or s[i + 1] in (" ", "\t")):
+            i += 1
+            continue
+        at_ns = False
         i += 1
     return False
 
@@ -2723,6 +2762,9 @@ def _yaml_substantive_lines(norm_text):
     out = []
     in_quote = None
     block_state = None
+    flow_depth = 0
+    flow_in_plain = False
+    plain_min_cont_indent = None
 
     idx = 0
     while idx < total_lines:
@@ -2764,10 +2806,42 @@ def _yaml_substantive_lines(norm_text):
             if block_state["chomp"] == "+" and block_state["pending_blanks"]:
                 out.extend(block_state["pending_blanks"])
             block_state = None
-            # Re-process current line outside block scalar
             continue
 
         started_in_quote = in_quote is not None
+        if not started_in_quote and flow_depth == 0:
+            if ln.strip(" \t") == "":
+                idx += 1
+                continue
+            if ln.lstrip(" \t").startswith("#"):
+                plain_min_cont_indent = None
+                idx += 1
+                continue
+
+        line_indent = len(ln) - len(ln.lstrip(" "))
+        is_doc_marker_line = line_indent == 0 and (
+            ln in ("---", "...")
+            or ln.startswith(("--- ", "---\t", "... ", "...\t"))
+        )
+
+        continuing_plain = False
+        if not started_in_quote:
+            if flow_depth > 0:
+                continuing_plain = flow_in_plain
+            elif plain_min_cont_indent is not None:
+                if (
+                    not is_doc_marker_line
+                    and line_indent >= plain_min_cont_indent
+                    and not _yaml_has_unquoted_mapping_colon(ln[line_indent:])
+                ):
+                    continuing_plain = True
+                else:
+                    plain_min_cont_indent = None
+
+        at_node_start = not continuing_plain
+        in_plain_scalar = continuing_plain
+        just_closed_quote = False
+        saw_comment = False
         i = 0
         n = len(ln)
         buf = []
@@ -2781,6 +2855,9 @@ def _yaml_substantive_lines(norm_text):
                     buf.append("\x27")
                     i += 1
                     in_quote = None
+                    at_node_start = False
+                    in_plain_scalar = False
+                    just_closed_quote = True
                     continue
                 buf.append(ln[i])
                 i += 1
@@ -2798,20 +2875,115 @@ def _yaml_substantive_lines(norm_text):
                     buf.append("\"")
                     i += 1
                     in_quote = None
+                    at_node_start = False
+                    in_plain_scalar = False
+                    just_closed_quote = True
                     continue
                 buf.append(ln[i])
                 i += 1
                 continue
 
-            if ln[i] == "#" and (i == 0 or ln[i - 1] in (" ", "\t")):
+            ch = ln[i]
+            if ch == "#" and (i == 0 or ln[i - 1] in (" ", "\t")):
+                saw_comment = True
                 break
-            if ln[i] in ("\x27", "\""):
-                in_quote = ln[i]
-                buf.append(ln[i])
+
+            if ch in (" ", "\t"):
+                buf.append(ch)
                 i += 1
                 continue
-            buf.append(ln[i])
+
+            if i == 0 and is_doc_marker_line:
+                buf.append(ln[:3])
+                i += 3
+                at_node_start = True
+                in_plain_scalar = False
+                just_closed_quote = False
+                continue
+
+            if (flow_depth > 0 or at_node_start) and ch in ("[", "{"):
+                flow_depth += 1
+                buf.append(ch)
+                i += 1
+                at_node_start = True
+                in_plain_scalar = False
+                just_closed_quote = False
+                continue
+
+            if flow_depth > 0 and ch in ("]", "}"):
+                flow_depth -= 1
+                buf.append(ch)
+                i += 1
+                at_node_start = False
+                in_plain_scalar = False
+                just_closed_quote = True
+                continue
+
+            if flow_depth > 0 and ch == ",":
+                buf.append(",")
+                i += 1
+                at_node_start = True
+                in_plain_scalar = False
+                just_closed_quote = False
+                continue
+
+            if ch == ":":
+                next_is_sep = (
+                    i + 1 == n
+                    or ln[i + 1] in (" ", "\t")
+                    or (flow_depth > 0 and ln[i + 1] in (",", "]", "}"))
+                )
+                if next_is_sep or (flow_depth > 0 and just_closed_quote):
+                    buf.append(":")
+                    i += 1
+                    at_node_start = True
+                    in_plain_scalar = False
+                    just_closed_quote = False
+                    continue
+
+            if (
+                flow_depth == 0
+                and at_node_start
+                and ch in ("-", "?")
+                and (i + 1 == n or ln[i + 1] in (" ", "\t"))
+            ):
+                buf.append(ch)
+                i += 1
+                at_node_start = True
+                in_plain_scalar = False
+                just_closed_quote = False
+                continue
+
+            if at_node_start and ch in ("!", "&"):
+                # Consume tag or anchor token; node value follows after whitespace
+                j = i + 1
+                if ch == "!" and j < n and ln[j] == "\x3c":
+                    end_tag = ln.find(">", j + 1)
+                    j = (end_tag + 1) if end_tag != -1 else n
+                else:
+                    while j < n and ln[j] not in (" ", "\t", ",", "]", "}"):
+                        j += 1
+                buf.append(ln[i:j])
+                i = j
+                at_node_start = True
+                in_plain_scalar = False
+                just_closed_quote = False
+                continue
+
+            if at_node_start and ch in ("\x27", "\""):
+                in_quote = ch
+                buf.append(ch)
+                i += 1
+                at_node_start = False
+                in_plain_scalar = False
+                just_closed_quote = False
+                continue
+
+            buf.append(ch)
             i += 1
+            at_node_start = False
+            in_plain_scalar = True
+            just_closed_quote = False
 
         out_ln = "".join(buf)
         if in_quote is None:
@@ -2819,6 +2991,23 @@ def _yaml_substantive_lines(norm_text):
             bh = _yaml_detect_block_header(out_ln)
             if bh is not None:
                 block_state = bh
+                plain_min_cont_indent = None
+                flow_in_plain = False
+            elif flow_depth > 0:
+                plain_min_cont_indent = None
+                flow_in_plain = (not saw_comment) and in_plain_scalar
+            else:
+                flow_in_plain = False
+                if saw_comment:
+                    plain_min_cont_indent = None
+                elif in_plain_scalar and out_ln.strip():
+                    plain_min_cont_indent = _yaml_effective_block_indent(out_ln) + 1
+                else:
+                    plain_min_cont_indent = None
+        else:
+            plain_min_cont_indent = None
+            flow_in_plain = False
+
         if started_in_quote and not is_trailing_eof_empty:
             out.append(out_ln)
         elif out_ln.strip():
@@ -2844,9 +3033,6 @@ def _has_closing_delim_on_line(ln, start_idx, delim, raw=False):
     return False
 
 
-_RUST_RAW_STR_RE = re.compile(r"^b?r(#*)\"")
-
-
 def _scan_substantive_lines(norm_text, mode):
     if mode == "none":
         return [ln for ln in norm_text.split("\n") if ln.strip()]
@@ -2866,13 +3052,13 @@ def _scan_substantive_lines(norm_text, mode):
     prev_line_cont = False
     at_tok_start = True
 
-    allow_slash = mode in ("slash", "go", "generic")
+    allow_slash = mode in ("slash", "rust", "go", "generic")
     allow_hash = mode in ("toml", "hash", "generic")
     allow_heredoc = mode in ("hash", "generic")
     allow_triple_single = mode in ("toml", "hash", "generic")
     allow_triple_double = mode in ("toml", "slash", "hash", "generic")
     allow_backtick_multiline = mode in ("slash", "go", "generic")
-    single_line_quotes = mode in ("slash", "go")
+    single_line_quotes = mode in ("slash", "rust", "go", "generic")
     total_lines = len(lines)
 
     for idx, ln in enumerate(lines, start=1):
@@ -2949,7 +3135,7 @@ def _scan_substantive_lines(norm_text, mode):
                 i += 1
                 continue
 
-            if mode == "slash":
+            if mode in ("slash", "rust"):
                 m_raw = _RUST_RAW_STR_RE.match(ln[i:])
                 if m_raw and (i == 0 or not (ln[i - 1].isalnum() or ln[i - 1] == "_")):
                     in_quote = "\"" + m_raw.group(1)
@@ -2957,6 +3143,20 @@ def _scan_substantive_lines(norm_text, mode):
                     span = m_raw.end()
                     buf.append(ln[i : i + span])
                     i += span
+                    continue
+
+            if mode == "rust" and (ln[i] == "\x27" or ln.startswith("b\x27", i)):
+                m_rc = _RUST_CHAR_RE.match(ln[i:])
+                if m_rc:
+                    span = m_rc.end()
+                    buf.append(ln[i : i + span])
+                    i += span
+                    at_tok_start = False
+                    continue
+                if ln[i] == "\x27":
+                    buf.append("\x27")
+                    i += 1
+                    at_tok_start = False
                     continue
 
             if allow_hash and mode != "toml" and ln.startswith("${", i):
@@ -3027,6 +3227,11 @@ def _scan_substantive_lines(norm_text, mode):
                     at_tok_start = True
                     continue
             if ln[i] == "\"":
+                if mode == "generic" and not _has_closing_delim_on_line(ln, i + 1, "\""):
+                    buf.append("\"")
+                    i += 1
+                    at_tok_start = False
+                    continue
                 in_quote = "\""
                 quote_is_raw = False
                 buf.append("\"")
