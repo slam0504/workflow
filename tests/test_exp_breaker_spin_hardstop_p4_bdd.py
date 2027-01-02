@@ -3564,6 +3564,305 @@ class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
                 1,
                 f"Sub-scenario O2b round 3 expected entry guard exit 1, got {r3_o2b.returncode}:\n{r3_o2b.stderr}",
             )
+
+            # --- Sub-scenario P: review-p6-r4 JS control-flow/block regex vs object-div comment end-to-end regression ---
+            fx_p = _setup_project_workspace(scratch, "sub-p")
+            _write_text(
+                fx_p["milestones"],
+                "# Milestones: ebsh-p6-p\n"
+                "Plan-Audit-Status: reviewed\n\n"
+                "## 規劃總覽\nSub-scenario P R4 JS regex lexical regression\n\n"
+                "## 介面契約與共用規範\nShared contract v1\n\n"
+                "## 里程碑清單\n\n"
+                "### M1: Core\n"
+                "- **目標**：Verify M1\n"
+                "- **子任務**：\n"
+                "  - [ ] Task 1\n"
+                "- **允許修改檔案**：`src/app.py`, `src/app.js`, `src/new_app.js`\n"
+                "- **禁止修改檔案**：`無`\n"
+                "- **自動化驗收指令**：`echo ok`\n"
+                "- **對應驗收標準**：AC-1\n\n"
+                "## 平行工作軌與風險控管\nNone\n",
+            )
+            app_js_p = fx_p["repo"] / "src" / "app.js"
+            new_app_js_p = fx_p["repo"] / "src" / "new_app.js"
+
+            # P1: tracked JS control-flow & block regex literal edits produce distinct fingerprints & pass
+            _write_text(
+                app_js_p,
+                'if (true) /[//zero]/.test("x");\n{ let a = 1; } /[//zero]/.test("y");\n',
+            )
+            _git(fx_p["repo"], "add", "src/app.js")
+            _git(fx_p["repo"], "commit", "-q", "-m", "chore: init sub-p1 tracked js regex")
+
+            run_dir_p1 = scratch / "run-p1"
+            run_dir_p1.mkdir(parents=True, exist_ok=True)
+            rp_p1 = run_dir_p1 / "review-pack.md"
+            hs_path_p1 = run_dir_p1 / "hard-stop.json"
+            hist_path_p1 = run_dir_p1 / "breaker-history.json"
+            tel_path_p1 = run_dir_p1 / "routing-telemetry.jsonl"
+
+            _write_text(
+                app_js_p,
+                'if (true) /[//one]/.test("x");\n{ let a = 1; } /[//one]/.test("y");\n',
+            )
+            r1_p1 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_p["repo"]),
+                    "--milestones",
+                    str(fx_p["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_p["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_p1),
+                    "--output",
+                    str(rp_p1),
+                ],
+            )
+            self.assertEqual(r1_p1.returncode, 0, r1_p1.stderr)
+            self.assertFalse(hs_path_p1.exists(), "hard-stop.json must not exist after P1 round 1")
+            fp_p1_1 = json.loads(hist_path_p1.read_text(encoding="utf-8"))["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_p1_1, "EMPTY")
+
+            _write_text(
+                app_js_p,
+                'if (true) /[//two]/.test("x");\n{ let a = 1; } /[//two]/.test("y");\n',
+            )
+            r2_p1 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_p["repo"]),
+                    "--milestones",
+                    str(fx_p["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_p["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_p1),
+                    "--output",
+                    str(rp_p1),
+                ],
+            )
+            self.assertEqual(r2_p1.returncode, 0, r2_p1.stderr)
+            self.assertFalse(hs_path_p1.exists(), "hard-stop.json must not exist after P1 round 2")
+            fp_p1_2 = json.loads(hist_path_p1.read_text(encoding="utf-8"))["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_p1_2, "EMPTY")
+            self.assertNotEqual(fp_p1_2, fp_p1_1)
+            tel_lines_p1 = [
+                json.loads(ln)
+                for ln in tel_path_p1.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_p1), 2)
+            self.assertIs(tel_lines_p1[1].get("should_trip"), False)
+            _git(fx_p["repo"], "checkout", "--", "src/app.js")
+
+            # P2: untracked JS control-flow regex literal edits produce distinct U_TEXT fingerprints & pass
+            run_dir_p2 = scratch / "run-p2"
+            run_dir_p2.mkdir(parents=True, exist_ok=True)
+            rp_p2 = run_dir_p2 / "review-pack.md"
+            hs_path_p2 = run_dir_p2 / "hard-stop.json"
+            hist_path_p2 = run_dir_p2 / "breaker-history.json"
+            tel_path_p2 = run_dir_p2 / "routing-telemetry.jsonl"
+
+            _write_text(new_app_js_p, 'if (true) /[//one]/.test("x");\n')
+            r1_p2 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_p["repo"]),
+                    "--milestones",
+                    str(fx_p["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_p["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_p2),
+                    "--output",
+                    str(rp_p2),
+                ],
+            )
+            self.assertEqual(r1_p2.returncode, 0, r1_p2.stderr)
+            self.assertFalse(hs_path_p2.exists(), "hard-stop.json must not exist after P2 round 1")
+            fp_p2_1 = json.loads(hist_path_p2.read_text(encoding="utf-8"))["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_p2_1, "EMPTY")
+
+            _write_text(new_app_js_p, 'if (true) /[//two]/.test("x");\n')
+            r2_p2 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_p["repo"]),
+                    "--milestones",
+                    str(fx_p["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_p["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_p2),
+                    "--output",
+                    str(rp_p2),
+                ],
+            )
+            self.assertEqual(r2_p2.returncode, 0, r2_p2.stderr)
+            self.assertFalse(hs_path_p2.exists(), "hard-stop.json must not exist after P2 round 2")
+            fp_p2_2 = json.loads(hist_path_p2.read_text(encoding="utf-8"))["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_p2_2, "EMPTY")
+            self.assertNotEqual(fp_p2_2, fp_p2_1)
+            tel_lines_p2 = [
+                json.loads(ln)
+                for ln in tel_path_p2.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_p2), 2)
+            self.assertIs(tel_lines_p2[1].get("should_trip"), False)
+            new_app_js_p.unlink()
+
+            # P3: tracked JS control-flow regex + object-expr division with comment-only edits converges EMPTY & trips
+            _write_text(
+                app_js_p,
+                'if (true) /[//two]/.test("x");\nconst o = { valueOf() { return 4; } } / 2; // c0\n',
+            )
+            _git(fx_p["repo"], "add", "src/app.js")
+            _git(fx_p["repo"], "commit", "-q", "-m", "chore: init sub-p3 js regex plus object div comment")
+
+            run_dir_p3 = scratch / "run-p3"
+            run_dir_p3.mkdir(parents=True, exist_ok=True)
+            rp_p3 = run_dir_p3 / "review-pack.md"
+            hs_path_p3 = run_dir_p3 / "hard-stop.json"
+            hist_path_p3 = run_dir_p3 / "breaker-history.json"
+            tel_path_p3 = run_dir_p3 / "routing-telemetry.jsonl"
+
+            _write_text(
+                app_js_p,
+                'if (true) /[//two]/.test("x");\nconst o = { valueOf() { return 4; } } / 2; // c1\n',
+            )
+            r1_p3 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_p["repo"]),
+                    "--milestones",
+                    str(fx_p["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_p["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_p3),
+                    "--output",
+                    str(rp_p3),
+                ],
+            )
+            self.assertEqual(r1_p3.returncode, 0, r1_p3.stderr)
+            self.assertFalse(hs_path_p3.exists(), "hard-stop.json must not exist after P3 round 1")
+            fp_p3_1 = json.loads(hist_path_p3.read_text(encoding="utf-8"))["events"][0].get("diff_fingerprint")
+            self.assertEqual(fp_p3_1, "EMPTY")
+
+            _write_text(
+                app_js_p,
+                'if (true) /[//two]/.test("x");\nconst o = { valueOf() { return 4; } } / 2; // c2\n',
+            )
+            r2_p3 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_p["repo"]),
+                    "--milestones",
+                    str(fx_p["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_p["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_p3),
+                    "--output",
+                    str(rp_p3),
+                ],
+            )
+            self.assertEqual(r2_p3.returncode, 0, r2_p3.stderr)
+            fp_p3_2 = json.loads(hist_path_p3.read_text(encoding="utf-8"))["events"][1].get("diff_fingerprint")
+            self.assertEqual(fp_p3_2, "EMPTY")
+            tel_lines_p3 = [
+                json.loads(ln)
+                for ln in tel_path_p3.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_p3), 2)
+            self.assertIs(tel_lines_p3[1].get("should_trip"), True)
+            self.assertTrue(hs_path_p3.is_file(), "hard-stop.json must exist after P3 round 2")
+            hs_p3 = json.loads(hs_path_p3.read_text(encoding="utf-8"))
+            self.assertTrue(
+                any(
+                    isinstance(r, str) and r.startswith("no_progress_rounds:")
+                    for r in hs_p3.get("reason_codes", [])
+                ),
+                f"Expected no_progress_rounds:* in reason_codes, got {hs_p3.get('reason_codes')!r}",
+            )
+
+            _write_text(
+                app_js_p,
+                'if (true) /[//two]/.test("x");\nconst o = { valueOf() { return 4; } } / 2; // c3\n',
+            )
+            r3_p3 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_p["repo"]),
+                    "--milestones",
+                    str(fx_p["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--request",
+                    str(fx_p["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_p3),
+                    "--output",
+                    str(rp_p3),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境P涵蓋JS控制流程與區塊後regex追蹤／未追蹤有效修改放行及物件除法後真正註解收斂停派回歸
+            self.assertEqual(
+                r3_p3.returncode,
+                1,
+                f"Sub-scenario P3 round 3 expected entry guard exit 1, got {r3_p3.returncode}:\n{r3_p3.stderr}",
+            )
         finally:
             _cleanup_scratch_dir(scratch, base, base_existed)
 

@@ -2066,7 +2066,12 @@ _JS_REGEX_KW = {
     "await",
     "else",
     "do",
+    "instanceof",
+    "new",
 }
+_JS_CTRL_PAREN_KW = {"if", "while", "for", "with"}
+_JS_BLOCK_KW = {"else", "do", "try", "finally", "switch"}
+_JS_ASI_END_KW = {"break", "continue", "debugger"}
 
 
 def _detect_lang_family(norm_text, rel_path=""):
@@ -3197,9 +3202,15 @@ def _js_substantive_lines(norm_text):
     lines = norm_text.split("\n")
     total_lines = len(lines)
     out = []
-    # frames: ["code", brace_depth], ["tmpl", 0], ["quote", delim], ["block_comment", 0]
-    stack = [["code", 0]]
+    # code frame: ["code", brace_kinds_list, paren_ctrl_list]
+    # brace kind: True = statement/decl block (after close brace can_regex=True), False = object expr (after close brace can_regex=False)
+    stack = [["code", [], []]]
     can_regex = True
+    stmt_start = True
+    prev_was_dot = False
+    pending_ctrl_paren = False
+    pending_decl_block = False
+    asi_end_line = False
 
     def top_kind():
         return stack[-1][0]
@@ -3208,6 +3219,10 @@ def _js_substantive_lines(norm_text):
         if idx == 1 and ln.startswith("#!"):
             out.append(ln)
             continue
+        if top_kind() == "code" and asi_end_line:
+            can_regex = True
+            stmt_start = True
+            asi_end_line = False
         started_in_str = top_kind() in ("tmpl", "quote")
         line_cont = False
         buf = []
@@ -3240,6 +3255,8 @@ def _js_substantive_lines(norm_text):
                     i += 1
                     stack.pop()
                     can_regex = False
+                    stmt_start = False
+                    prev_was_dot = False
                     continue
                 buf.append(ln[i])
                 i += 1
@@ -3257,14 +3274,20 @@ def _js_substantive_lines(norm_text):
                 if ln.startswith("${", i):
                     buf.append("${")
                     i += 2
-                    stack.append(["code", 0])
+                    stack.append(["code", [], []])
                     can_regex = True
+                    stmt_start = False
+                    prev_was_dot = False
+                    pending_ctrl_paren = False
+                    pending_decl_block = False
                     continue
                 if ln[i] == "`":
                     buf.append("`")
                     i += 1
                     stack.pop()
                     can_regex = False
+                    stmt_start = False
+                    prev_was_dot = False
                     continue
                 buf.append(ln[i])
                 i += 1
@@ -3286,11 +3309,15 @@ def _js_substantive_lines(norm_text):
                 buf.append(ch)
                 i += 1
                 stack.append(["quote", ch])
+                pending_ctrl_paren = False
+                prev_was_dot = False
                 continue
             if ch == "`":
                 buf.append("`")
                 i += 1
                 stack.append(["tmpl", 0])
+                pending_ctrl_paren = False
+                prev_was_dot = False
                 continue
             if ch == "/" and can_regex:
                 rx_end = _try_scan_js_regex(ln, i)
@@ -3298,24 +3325,60 @@ def _js_substantive_lines(norm_text):
                     buf.append(ln[i:rx_end])
                     i = rx_end
                     can_regex = False
+                    stmt_start = False
+                    prev_was_dot = False
+                    pending_ctrl_paren = False
                     continue
+            if ch == "(":
+                stack[-1][2].append(pending_ctrl_paren)
+                pending_ctrl_paren = False
+                buf.append("(")
+                i += 1
+                can_regex = True
+                stmt_start = False
+                prev_was_dot = False
+                continue
+            if ch == ")":
+                is_ctrl = stack[-1][2].pop() if stack[-1][2] else False
+                buf.append(")")
+                i += 1
+                can_regex = is_ctrl
+                stmt_start = is_ctrl
+                prev_was_dot = False
+                continue
             if ch == "{":
-                stack[-1][1] += 1
+                is_block = stmt_start or pending_decl_block
+                stack[-1][1].append(is_block)
+                pending_decl_block = False
+                pending_ctrl_paren = False
                 buf.append("{")
                 i += 1
                 can_regex = True
+                stmt_start = True
+                prev_was_dot = False
                 continue
             if ch == "}":
-                if len(stack) > 1 and stack[-1][1] == 0:
+                if len(stack) > 1 and not stack[-1][1]:
                     buf.append("}")
                     i += 1
                     stack.pop()
                     continue
-                if stack[-1][1] > 0:
-                    stack[-1][1] -= 1
+                is_block = stack[-1][1].pop() if stack[-1][1] else True
                 buf.append("}")
                 i += 1
+                can_regex = is_block
+                stmt_start = is_block
+                prev_was_dot = False
+                continue
+            if ch == ";":
+                buf.append(";")
+                i += 1
                 can_regex = True
+                stmt_start = True
+                prev_was_dot = False
+                pending_ctrl_paren = False
+                pending_decl_block = False
+                asi_end_line = False
                 continue
             if ch.isalpha() or ch in ("_", "$"):
                 j = i + 1
@@ -3324,7 +3387,41 @@ def _js_substantive_lines(norm_text):
                 word = ln[i:j]
                 buf.append(word)
                 i = j
-                can_regex = word in _JS_REGEX_KW
+                if prev_was_dot:
+                    can_regex = False
+                    stmt_start = False
+                    prev_was_dot = False
+                    continue
+                if word in _JS_CTRL_PAREN_KW:
+                    pending_ctrl_paren = True
+                    can_regex = True
+                    stmt_start = False
+                elif word == "await" and pending_ctrl_paren:
+                    can_regex = True
+                    stmt_start = False
+                elif word in ("function", "class"):
+                    if stmt_start:
+                        pending_decl_block = True
+                    can_regex = False
+                    stmt_start = False
+                elif word in ("catch", "switch"):
+                    pending_decl_block = True
+                    can_regex = True
+                    stmt_start = False
+                elif word in _JS_BLOCK_KW:
+                    pending_decl_block = True
+                    can_regex = word in _JS_REGEX_KW
+                    stmt_start = word in ("else", "do")
+                elif word in _JS_ASI_END_KW:
+                    asi_end_line = True
+                    can_regex = False
+                    stmt_start = False
+                elif word in ("export", "async", "default"):
+                    can_regex = True
+                else:
+                    can_regex = word in _JS_REGEX_KW
+                    stmt_start = False
+                prev_was_dot = False
                 continue
             if ch.isdigit():
                 j = i + 1
@@ -3333,15 +3430,75 @@ def _js_substantive_lines(norm_text):
                 buf.append(ln[i:j])
                 i = j
                 can_regex = False
+                stmt_start = False
+                prev_was_dot = False
                 continue
-            if ln.startswith("++", i) or ln.startswith("--", i):
+            if ln.startswith("?.", i):
+                buf.append("?.")
+                i += 2
+                can_regex = False
+                stmt_start = False
+                prev_was_dot = True
+                continue
+            if ch == ".":
+                buf.append(".")
+                i += 1
+                prev_was_dot = not ln.startswith("..", i - 1)
+                can_regex = not prev_was_dot
+                stmt_start = False
+                continue
+            if ln.startswith(("++", "--"), i):
                 buf.append(ln[i : i + 2])
                 i += 2
                 can_regex = False
+                stmt_start = False
+                prev_was_dot = False
+                continue
+            if ln.startswith("=>", i):
+                buf.append("=>")
+                i += 2
+                can_regex = True
+                stmt_start = False
+                prev_was_dot = False
+                pending_decl_block = False
+                continue
+            if ln.startswith(("!==", "!="), i):
+                op_len = 3 if ln.startswith("!==", i) else 2
+                buf.append(ln[i : i + op_len])
+                i += op_len
+                can_regex = True
+                stmt_start = False
+                prev_was_dot = False
+                continue
+            if ch == "!":
+                buf.append("!")
+                i += 1
+                # Prefix ! keeps can_regex=True; TS postfix non-null x! keeps can_regex=False
+                stmt_start = False
+                prev_was_dot = False
                 continue
             buf.append(ch)
             i += 1
-            can_regex = ch in ("(", "[", ",", ";", ":", "=", "!", "&", "|", "?", "+", "-", "*", "%", "~", "^", "\x3c", ">")
+            prev_was_dot = False
+            stmt_start = False
+            can_regex = ch in (
+                "[",
+                ",",
+                ":",
+                "=",
+                "&",
+                "|",
+                "?",
+                "+",
+                "-",
+                "*",
+                "/",
+                "%",
+                "~",
+                "^",
+                "\x3c",
+                ">",
+            )
 
         if top_kind() == "quote" and not line_cont:
             stack.pop()
