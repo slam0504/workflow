@@ -1287,8 +1287,7 @@ assert_fail "invoke-auditor --agent codex live --confirm-round without --no-enfo
 
 CODEX_PROMPT_SCOPE_FILE="$TMP_DIR/codex-prompt-scope.txt"
 assert_ok "codex auditor --confirm-round --confirm-scope --no-enforce-3c-gate passes 3C rules and scope in prompt" bash -c '
-  cd "$1" && PATH="$2:$PATH" MOCK_CODEX_PROMPT_OUT="$4" bash "$3/invoke-auditor.sh" \
-    --agent codex \
+  cd "$1" && PATH="$2:$PATH" MOCK_CODEX_PROMPT_OUT="$4" bash "$3/invoke-codex-auditor.sh" \
     --mode milestone \
     --milestone M1 \
     --round 3 \
@@ -1305,6 +1304,64 @@ assert_ok "codex 3C prompt restricts scope to 第 3 輪修正 diff" grep -Fq '�
 assert_ok "codex 3C prompt enforces 第一層硬阻塞" grep -Fq '第一層硬阻塞' "$CODEX_PROMPT_SCOPE_FILE"
 assert_ok "codex 3C prompt with --confirm-scope receives exact range" grep -Fq 'abc..def' "$CODEX_PROMPT_SCOPE_FILE"
 assert_ok "codex prompt keeps literal backticked command guidance" grep -Fq '`<命令>`' "$CODEX_PROMPT_SCOPE_FILE"
+
+git -C "$GIT_REPO_DIR" config user.name "Selftest User"
+git -C "$GIT_REPO_DIR" config user.email "selftest@example.com"
+git -C "$GIT_REPO_DIR" config commit.gpgsign false
+printf 'base\n' > "$GIT_REPO_DIR/README.md"
+git -C "$GIT_REPO_DIR" add README.md
+git -C "$GIT_REPO_DIR" commit -q -m "chore: base commit"
+BASE_3C_SHA="$(git -C "$GIT_REPO_DIR" rev-parse HEAD)"
+printf 'round 3 fix\n' > "$GIT_REPO_DIR/README.md"
+git -C "$GIT_REPO_DIR" add README.md
+git -C "$GIT_REPO_DIR" commit -q -m "fix: round 3 update"
+HEAD_3C_SHA="$(git -C "$GIT_REPO_DIR" rev-parse HEAD)"
+
+printf '%s\n' \
+  '# Review Pack: M1' \
+  '' \
+  '### 硬阻塞判定' \
+  '- 無硬阻塞' \
+  '' \
+  '### 總結' \
+  '- 硬阻塞數量: 0' \
+  '<''<''<審查包結束>>>' > "$CALLER_DIR/inputs/rp-3c-clean.md"
+
+printf '%s\n' \
+  '# Audit Report: M1 Round 2' \
+  '' \
+  '1. 審查範圍與依據' \
+  '- M1' \
+  '' \
+  '2. 驗收標準逐項核對' \
+  '- AC-1: README.md:1' \
+  '' \
+  '3. 問題清單' \
+  '- [建議] 補充說明（README.md:1）' \
+  '' \
+  '4. 未驗證項目與原因' \
+  '- 無' \
+  '' \
+  '審計結論：需修正' > "$CALLER_DIR/inputs/prev-3c-clean.md"
+
+CODEX_PROMPT_3C_QUALIFIED_FILE="$TMP_DIR/codex-prompt-3c-qualified.txt"
+assert_ok "codex auditor live --confirm-round passes default 3C confirm-gate with all 5 qualifications" bash -c '
+  cd "$1" && PATH="$2:$PATH" MOCK_CODEX_PROMPT_OUT="$4" bash "$3/invoke-codex-auditor.sh" \
+    --mode milestone \
+    --milestone M1 \
+    --round 3 \
+    --confirm-round \
+    --confirm-scope "$5" \
+    --review-pack inputs/rp-3c-clean.md \
+    --prev-audit inputs/prev-3c-clean.md \
+    --user-authorized \
+    --workdir ../git-repo-demo \
+    --request inputs/req.md \
+    --milestones mock-out/sub/milestones.md \
+    --output mock-out/sub/audit-3c-qualified.md
+' _ "$CALLER_DIR" "$MOCK_BIN" "$SCRIPTS_DIR" "$CODEX_PROMPT_3C_QUALIFIED_FILE" "${BASE_3C_SHA}..${HEAD_3C_SHA}"
+assert_ok "codex auditor live qualified 3C writes audit report" test -s "$CALLER_DIR/mock-out/sub/audit-3c-qualified.md"
+assert_ok "codex auditor live qualified 3C prompt includes exact commit range" grep -Fq "${BASE_3C_SHA}..${HEAD_3C_SHA}" "$CODEX_PROMPT_3C_QUALIFIED_FILE"
 
 # 9. check-stale.sh tests (fresh / stale / done)
 assert_ok "fresh progress.md passes check-stale" bash "$SCRIPTS_DIR/check-stale.sh" "$RUN_DIR/progress.md" --max-minutes 20

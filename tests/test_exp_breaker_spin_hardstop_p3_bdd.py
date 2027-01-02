@@ -21,6 +21,7 @@ from _wfl0_helpers import clean_subprocess_env, record_data_source
 
 WORKTREE_ROOT = TESTS_DIR.parent
 INVOKE_AUDITOR = WORKTREE_ROOT / "teamwork-workflow" / "skill" / "scripts" / "invoke-auditor.sh"
+INVOKE_CODEX_AUDITOR = WORKTREE_ROOT / "teamwork-workflow" / "skill" / "scripts" / "invoke-codex-auditor.sh"
 
 
 def _bash_bin() -> str:
@@ -439,6 +440,97 @@ class ExpBreakerSpinHardstopP3BddTests(unittest.TestCase):
             self.assertTrue(out_f.is_file())
             prompt_f = prompt_log.read_text(encoding="utf-8")
             self.assertIn("abc123..def456", prompt_f)
+
+            wrapper_env = {**mock_env, "WORKFLOW_CONFIG": str(fx["config"])}
+
+            def _run_wrapper_live(
+                *,
+                output_path: Path,
+                scope: str,
+                review_pack: Optional[Path] = None,
+                prev_audit: Optional[Path] = None,
+                user_authorized: bool = False,
+                extra_flags: Optional[List[str]] = None,
+            ) -> subprocess.CompletedProcess:
+                cmd = [
+                    _bash_bin(),
+                    str(INVOKE_CODEX_AUDITOR),
+                    "--mode",
+                    "milestone",
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--confirm-round",
+                    "--confirm-scope",
+                    scope,
+                    "--workdir",
+                    str(fx["repo"]),
+                    "--request",
+                    str(fx["request"]),
+                    "--milestones",
+                    str(fx["milestones"]),
+                    "--output",
+                    str(output_path),
+                ]
+                if review_pack is not None:
+                    cmd.extend(["--review-pack", str(review_pack)])
+                if prev_audit is not None:
+                    cmd.extend(["--prev-audit", str(prev_audit)])
+                if user_authorized:
+                    cmd.append("--user-authorized")
+                if extra_flags:
+                    cmd.extend(extra_flags)
+                return _run_cmd(cmd, cwd=WORKTREE_ROOT, env_overrides=wrapper_env)
+
+            # (g1) Legacy wrapper live --confirm-round missing --user-authorized -> exit 1, 0 additional codex calls, no output
+            out_g1 = scratch / "out-g1.md"
+            res_g1 = _run_wrapper_live(
+                output_path=out_g1,
+                scope=valid_range,
+                review_pack=fx["rp_clean"],
+                prev_audit=fx["prev_clean"],
+                user_authorized=False,
+            )
+            # AC-ASSERT: EBSH_S03_1 invoke-codex-auditor.sh 實戰缺 --user-authorized 必被 confirm-gate 攔截回 exit 1 且不增加呼叫
+            self.assertEqual(res_g1.returncode, 1, f"g1 stderr: {res_g1.stderr}\nstdout: {res_g1.stdout}")
+            self.assertEqual(_read_call_count(count_log), 2)
+            self.assertFalse(out_g1.exists())
+
+            # (g2) Legacy wrapper live --confirm-round with all 5 qualifications (no --no-enforce-3c-gate) -> exit 0, +1 codex call
+            out_g2 = scratch / "out-g2.md"
+            res_g2 = _run_wrapper_live(
+                output_path=out_g2,
+                scope=valid_range,
+                review_pack=fx["rp_clean"],
+                prev_audit=fx["prev_clean"],
+                user_authorized=True,
+            )
+            # AC-ASSERT: EBSH_S03_1 invoke-codex-auditor.sh 實戰五項資格齊全預設通過回 exit 0，呼叫次數 +1 且產出報告
+            self.assertEqual(res_g2.returncode, 0, f"g2 stderr: {res_g2.stderr}\nstdout: {res_g2.stdout}")
+            self.assertEqual(_read_call_count(count_log), 3)
+            self.assertTrue(out_g2.is_file())
+            self.assertIn("審計結論：通過", out_g2.read_text(encoding="utf-8"))
+            prompt_g2 = prompt_log.read_text(encoding="utf-8")
+            self.assertIn("確認輪 3C", prompt_g2)
+            self.assertIn(valid_range, prompt_g2)
+
+            # (g3) Legacy wrapper live --confirm-round with --no-enforce-3c-gate & fake range -> exit 0, +1 codex call
+            out_g3 = scratch / "out-g3.md"
+            res_g3 = _run_wrapper_live(
+                output_path=out_g3,
+                scope="abc123..def456",
+                review_pack=None,
+                prev_audit=None,
+                user_authorized=False,
+                extra_flags=["--no-enforce-3c-gate"],
+            )
+            # AC-ASSERT: EBSH_S03_1 invoke-codex-auditor.sh 實戰 --no-enforce-3c-gate 放行假 range 回 exit 0 且呼叫次數 +1
+            self.assertEqual(res_g3.returncode, 0, f"g3 stderr: {res_g3.stderr}\nstdout: {res_g3.stdout}")
+            self.assertEqual(_read_call_count(count_log), 4)
+            self.assertTrue(out_g3.is_file())
+            prompt_g3 = prompt_log.read_text(encoding="utf-8")
+            self.assertIn("abc123..def456", prompt_g3)
         finally:
             _cleanup_scratch_dir(scratch, base, base_existed)
 
@@ -555,6 +647,72 @@ class ExpBreakerSpinHardstopP3BddTests(unittest.TestCase):
             self.assertEqual(res_help.returncode, 0, res_help.stderr)
             for flag in ("--no-enforce-3c-gate", "--enforce-3c-gate", "--user-authorized"):
                 self.assertIn(flag, res_help.stdout)
+
+            wrapper_env = {"WORKFLOW_CONFIG": str(fx["config"])}
+            wrapper_base_args = [
+                _bash_bin(),
+                str(INVOKE_CODEX_AUDITOR),
+                "--mode",
+                "milestone",
+                "--milestone",
+                "M1",
+                "--round",
+                "3",
+                "--workdir",
+                str(fx["repo"]),
+                "--request",
+                str(fx["request"]),
+                "--milestones",
+                str(fx["milestones"]),
+                "--output",
+                str(scratch / "dry-out-wrapper.md"),
+            ]
+            for label, extra in (
+                ("wrapper-standalone-live", ["--no-enforce-3c-gate"]),
+                ("wrapper-standalone-dry-run", ["--dry-run", "--no-enforce-3c-gate"]),
+                (
+                    "wrapper-mutex-enforce-first",
+                    [
+                        "--confirm-round",
+                        "--confirm-scope",
+                        "abc..def",
+                        "--enforce-3c-gate",
+                        "--no-enforce-3c-gate",
+                    ],
+                ),
+                (
+                    "wrapper-mutex-no-enforce-first",
+                    [
+                        "--confirm-round",
+                        "--confirm-scope",
+                        "abc..def",
+                        "--no-enforce-3c-gate",
+                        "--enforce-3c-gate",
+                    ],
+                ),
+            ):
+                res_w = _run_cmd(
+                    [*wrapper_base_args, *extra],
+                    cwd=WORKTREE_ROOT,
+                    env_overrides=wrapper_env,
+                )
+                # AC-ASSERT: EBSH_S03_2 invoke-codex-auditor.sh 互斥與單獨 --no-enforce-3c-gate 一律回 exit 1 並輸出清楚錯誤
+                self.assertEqual(
+                    res_w.returncode,
+                    1,
+                    f"{label} stderr: {res_w.stderr}\nstdout: {res_w.stdout}",
+                )
+                self.assertNotIn("Unknown option:", res_w.stderr, label)
+                self.assertNotIn("[DRY-RUN]", res_w.stdout, label)
+                if "standalone" in label:
+                    self.assertIn("requires --confirm-round", res_w.stderr, label)
+                else:
+                    self.assertIn("--enforce-3c-gate", res_w.stderr, label)
+                    self.assertIn("--no-enforce-3c-gate", res_w.stderr, label)
+                    self.assertTrue(
+                        "mutually exclusive" in res_w.stderr.lower() or "互斥" in res_w.stderr,
+                        f"{label} expected mutual exclusion error in stderr: {res_w.stderr}",
+                    )
         finally:
             _cleanup_scratch_dir(scratch, base, base_existed)
 
