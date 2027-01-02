@@ -3198,15 +3198,18 @@ def _try_scan_js_regex(ln, pos):
     return None
 
 
-def _js_new_code_frame(is_block):
+def _js_new_code_frame(after_allows_regex, inner_has_statements, brace_role="block"):
     return {
         "kind": "code",
-        "is_block": is_block,
+        "is_block": after_allows_regex,
+        "inner_stmts": inner_has_statements,
+        "brace_role": brace_role,
         "parens": [],
-        "decl_kind": None,
-        "decl_saw_params": False,
-        "in_ts_ret": False,
+        "bdepth": 0,
+        "pending_decls": [],
         "just_closed_decl_params": False,
+        "in_prop_value": False,
+        "in_switch_case_head": False,
         "ternary_depth": 0,
     }
 
@@ -3215,7 +3218,7 @@ def _js_substantive_lines(norm_text):
     lines = norm_text.split("\n")
     total_lines = len(lines)
     out = []
-    stack = [_js_new_code_frame(True)]
+    stack = [_js_new_code_frame(True, True, "root")]
     can_regex = True
     stmt_start = True
     just_saw_stmt_ident = False
@@ -3233,6 +3236,7 @@ def _js_substantive_lines(norm_text):
             out.append(ln)
             continue
         if top_kind() == "code":
+            fr0 = stack[-1]
             if asi_end_line:
                 can_regex = True
                 stmt_start = True
@@ -3241,6 +3245,13 @@ def _js_substantive_lines(norm_text):
                 ended_line_with_value = False
             else:
                 ended_line_with_value = not can_regex
+                if (
+                    ended_line_with_value
+                    and fr0["brace_role"] == "class"
+                    and len(fr0["parens"]) == 0
+                    and fr0["bdepth"] == 0
+                ):
+                    fr0["in_prop_value"] = False
         started_in_str = top_kind() in ("tmpl", "quote")
         line_cont = False
         buf = []
@@ -3297,7 +3308,7 @@ def _js_substantive_lines(norm_text):
                 if ln.startswith("${", i):
                     buf.append("${")
                     i += 2
-                    stack.append(_js_new_code_frame(False))
+                    stack.append(_js_new_code_frame(False, False, "interp"))
                     can_regex = True
                     stmt_start = False
                     just_saw_stmt_ident = False
@@ -3326,6 +3337,7 @@ def _js_substantive_lines(norm_text):
             # tk == "code"
             fr = stack[-1]
             pdepth = len(fr["parens"])
+            bdepth = fr["bdepth"]
             ch = ln[i]
             if ch in (" ", "\t"):
                 buf.append(ch)
@@ -3371,7 +3383,50 @@ def _js_substantive_lines(norm_text):
                     fr["just_closed_decl_params"] = False
                     ended_line_with_value = False
                     continue
+            if ch == "[":
+                fr["bdepth"] += 1
+                buf.append("[")
+                i += 1
+                can_regex = True
+                stmt_start = False
+                just_saw_stmt_ident = False
+                prev_was_dot = False
+                prev_sig_tok = "["
+                fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
+                continue
+            if ch == "]":
+                if fr["bdepth"] > 0:
+                    fr["bdepth"] -= 1
+                buf.append("]")
+                i += 1
+                can_regex = False
+                stmt_start = False
+                just_saw_stmt_ident = False
+                prev_was_dot = False
+                prev_sig_tok = "]"
+                fr["just_closed_decl_params"] = False
+                ended_line_with_value = False
+                continue
             if ch == "(":
+                top_pd = fr["pending_decls"][-1] if fr["pending_decls"] else None
+                if (
+                    fr["brace_role"] in ("object", "class")
+                    and pdepth == 0
+                    and bdepth == 0
+                    and not fr["in_prop_value"]
+                    and top_pd is None
+                ):
+                    fr["pending_decls"].append(
+                        {
+                            "dk": "method",
+                            "pdepth": 0,
+                            "bdepth": 0,
+                            "is_stmt": False,
+                            "saw_params": False,
+                            "in_ts_ret": False,
+                        }
+                    )
                 fr["parens"].append(pending_ctrl_paren)
                 pending_ctrl_paren = False
                 buf.append("(")
@@ -3387,30 +3442,47 @@ def _js_substantive_lines(norm_text):
             if ch == ")":
                 is_ctrl = fr["parens"].pop() if fr["parens"] else False
                 new_pdepth = len(fr["parens"])
+                while (
+                    fr["pending_decls"]
+                    and fr["pending_decls"][-1]["pdepth"] > new_pdepth
+                ):
+                    fr["pending_decls"].pop()
                 buf.append(")")
                 i += 1
                 can_regex = is_ctrl
-                stmt_start = is_ctrl
+                stmt_start = is_ctrl and fr["inner_stmts"]
                 just_saw_stmt_ident = False
                 prev_was_dot = False
                 prev_sig_tok = ")"
-                if fr["decl_kind"] is not None and new_pdepth == 0:
-                    fr["decl_saw_params"] = True
+                top_pd = fr["pending_decls"][-1] if fr["pending_decls"] else None
+                if (
+                    top_pd is not None
+                    and top_pd["pdepth"] == new_pdepth
+                    and top_pd["bdepth"] == bdepth
+                ):
+                    top_pd["saw_params"] = True
                     fr["just_closed_decl_params"] = True
                 else:
                     fr["just_closed_decl_params"] = False
                 ended_line_with_value = False
                 continue
             if ch == "{":
-                is_decl_body = False
-                if fr["decl_kind"] is not None and pdepth == 0:
-                    dk = fr["decl_kind"]
-                    if dk == "function":
-                        if fr["decl_saw_params"] and not (
-                            fr["in_ts_ret"]
+                matched_dk = None
+                matched_is_stmt = False
+                top_pd = fr["pending_decls"][-1] if fr["pending_decls"] else None
+                if (
+                    top_pd is not None
+                    and top_pd["pdepth"] == pdepth
+                    and top_pd["bdepth"] == bdepth
+                ):
+                    dk = top_pd["dk"]
+                    is_target_body = False
+                    if dk in ("function", "method"):
+                        if top_pd["saw_params"] and not (
+                            top_pd["in_ts_ret"]
                             and prev_sig_tok in (":", "|", "&", "\x3c", ",", "=")
                         ):
-                            is_decl_body = True
+                            is_target_body = True
                     elif dk == "class":
                         if prev_sig_tok not in (
                             "extends",
@@ -3421,21 +3493,57 @@ def _js_substantive_lines(norm_text):
                             ",",
                             "=",
                         ):
-                            is_decl_body = True
+                            is_target_body = True
                     else:
-                        is_decl_body = True
-                    if is_decl_body:
-                        fr["decl_kind"] = None
-                        fr["decl_saw_params"] = False
-                        fr["in_ts_ret"] = False
-                is_block = (stmt_start and pdepth == 0) or is_decl_body
+                        is_target_body = True
+                    if is_target_body:
+                        matched_dk = dk
+                        matched_is_stmt = bool(top_pd["is_stmt"])
+                        fr["pending_decls"].pop()
+                is_arrow_body = prev_sig_tok == "=>"
+                is_class_static_block = (
+                    fr["brace_role"] == "class"
+                    and pdepth == 0
+                    and bdepth == 0
+                    and prev_sig_tok == "static"
+                )
+                is_plain_stmt_block = (
+                    fr["inner_stmts"]
+                    and stmt_start
+                    and pdepth == 0
+                    and bdepth == 0
+                    and matched_dk is None
+                    and not is_arrow_body
+                )
+                after_allows_regex = is_plain_stmt_block or (
+                    matched_dk is not None and matched_is_stmt
+                )
+                if matched_dk == "class":
+                    child_role = "class"
+                    child_inner_stmts = False
+                elif matched_dk == "switch":
+                    child_role = "switch"
+                    child_inner_stmts = True
+                elif (
+                    is_plain_stmt_block
+                    or is_arrow_body
+                    or is_class_static_block
+                    or matched_dk in ("function", "method", "catch", "try", "finally")
+                ):
+                    child_role = "block"
+                    child_inner_stmts = True
+                else:
+                    child_role = "object"
+                    child_inner_stmts = False
                 fr["just_closed_decl_params"] = False
                 pending_ctrl_paren = False
-                stack.append(_js_new_code_frame(is_block))
+                stack.append(
+                    _js_new_code_frame(after_allows_regex, child_inner_stmts, child_role)
+                )
                 buf.append("{")
                 i += 1
                 can_regex = True
-                stmt_start = is_block
+                stmt_start = child_inner_stmts
                 just_saw_stmt_ident = False
                 prev_was_dot = False
                 prev_sig_tok = "{"
@@ -3448,11 +3556,24 @@ def _js_substantive_lines(norm_text):
                         buf.append("}")
                         i += 1
                         continue
+                    parent_fr = stack[-1]
                     is_block = bool(popped.get("is_block", True))
+                    if (
+                        parent_fr["brace_role"] == "class"
+                        and len(parent_fr["parens"]) == 0
+                        and parent_fr["bdepth"] == 0
+                        and popped.get("inner_stmts")
+                    ):
+                        parent_fr["in_prop_value"] = False
                     buf.append("}")
                     i += 1
                     can_regex = is_block
-                    stmt_start = is_block and (len(stack[-1]["parens"]) == 0)
+                    stmt_start = (
+                        is_block
+                        and parent_fr["inner_stmts"]
+                        and (len(parent_fr["parens"]) == 0)
+                        and (parent_fr["bdepth"] == 0)
+                    )
                 else:
                     buf.append("}")
                     i += 1
@@ -3467,16 +3588,20 @@ def _js_substantive_lines(norm_text):
                 buf.append(";")
                 i += 1
                 can_regex = True
-                stmt_start = pdepth == 0
+                stmt_start = fr["inner_stmts"] and (pdepth == 0) and (bdepth == 0)
                 just_saw_stmt_ident = False
                 prev_was_dot = False
                 prev_sig_tok = ";"
                 pending_ctrl_paren = False
-                if pdepth == 0:
-                    fr["decl_kind"] = None
-                    fr["decl_saw_params"] = False
-                    fr["in_ts_ret"] = False
+                while (
+                    fr["pending_decls"]
+                    and fr["pending_decls"][-1]["pdepth"] >= pdepth
+                ):
+                    fr["pending_decls"].pop()
+                if pdepth == 0 and bdepth == 0:
                     fr["ternary_depth"] = 0
+                    if fr["brace_role"] == "class":
+                        fr["in_prop_value"] = False
                 fr["just_closed_decl_params"] = False
                 asi_end_line = False
                 ended_line_with_value = False
@@ -3506,7 +3631,17 @@ def _js_substantive_lines(norm_text):
                     continue
                 buf.append("?")
                 i += 1
-                if not fr["in_ts_ret"] and pdepth == 0:
+                top_pd = fr["pending_decls"][-1] if fr["pending_decls"] else None
+                if (
+                    not (
+                        top_pd is not None
+                        and top_pd["pdepth"] == pdepth
+                        and top_pd["bdepth"] == bdepth
+                        and top_pd["in_ts_ret"]
+                    )
+                    and pdepth == 0
+                    and bdepth == 0
+                ):
                     fr["ternary_depth"] += 1
                 can_regex = True
                 stmt_start = False
@@ -3522,14 +3657,26 @@ def _js_substantive_lines(norm_text):
                 can_regex = True
                 prev_was_dot = False
                 prev_sig_tok = ":"
-                if fr["just_closed_decl_params"]:
-                    fr["in_ts_ret"] = True
+                top_pd = fr["pending_decls"][-1] if fr["pending_decls"] else None
+                if (
+                    fr["just_closed_decl_params"]
+                    and top_pd is not None
+                    and top_pd["pdepth"] == pdepth
+                    and top_pd["bdepth"] == bdepth
+                ):
+                    top_pd["in_ts_ret"] = True
                     fr["just_closed_decl_params"] = False
                     stmt_start = False
-                elif pdepth == 0 and fr["ternary_depth"] > 0:
+                elif pdepth == 0 and bdepth == 0 and fr["ternary_depth"] > 0:
                     fr["ternary_depth"] -= 1
                     stmt_start = False
-                elif pdepth == 0 and just_saw_stmt_ident and fr["is_block"]:
+                elif pdepth == 0 and bdepth == 0 and fr["in_switch_case_head"]:
+                    fr["in_switch_case_head"] = False
+                    stmt_start = True
+                elif pdepth == 0 and bdepth == 0 and fr["brace_role"] in ("object", "class"):
+                    fr["in_prop_value"] = True
+                    stmt_start = False
+                elif pdepth == 0 and bdepth == 0 and just_saw_stmt_ident and fr["inner_stmts"]:
                     stmt_start = True
                 else:
                     stmt_start = False
@@ -3552,8 +3699,17 @@ def _js_substantive_lines(norm_text):
                     prev_sig_tok = "ident"
                     ended_line_with_value = False
                     continue
-                eff_stmt_start = stmt_start or (ended_line_with_value and pdepth == 0)
+                eff_stmt_start = fr["inner_stmts"] and (
+                    stmt_start or (ended_line_with_value and pdepth == 0 and bdepth == 0)
+                )
                 ended_line_with_value = False
+                if (
+                    fr["brace_role"] == "switch"
+                    and pdepth == 0
+                    and bdepth == 0
+                    and word in ("case", "default")
+                ):
+                    fr["in_switch_case_head"] = True
                 if word in _JS_CTRL_PAREN_KW:
                     pending_ctrl_paren = True
                     can_regex = True
@@ -3564,31 +3720,51 @@ def _js_substantive_lines(norm_text):
                     stmt_start = False
                     just_saw_stmt_ident = False
                 elif word in ("function", "class"):
-                    if eff_stmt_start and pdepth == 0:
-                        fr["decl_kind"] = word
-                        fr["decl_saw_params"] = False
-                        fr["in_ts_ret"] = False
+                    fr["pending_decls"].append(
+                        {
+                            "dk": word,
+                            "pdepth": pdepth,
+                            "bdepth": bdepth,
+                            "is_stmt": bool(eff_stmt_start and pdepth == 0 and bdepth == 0),
+                            "saw_params": False,
+                            "in_ts_ret": False,
+                        }
+                    )
                     can_regex = False
                     stmt_start = False
                     just_saw_stmt_ident = False
                 elif word in ("catch", "switch"):
-                    if pdepth == 0:
-                        fr["decl_kind"] = word
-                        fr["decl_saw_params"] = False
-                        fr["in_ts_ret"] = False
+                    if pdepth == 0 and bdepth == 0:
+                        fr["pending_decls"].append(
+                            {
+                                "dk": word,
+                                "pdepth": 0,
+                                "bdepth": 0,
+                                "is_stmt": True,
+                                "saw_params": False,
+                                "in_ts_ret": False,
+                            }
+                        )
                     can_regex = True
                     stmt_start = False
                     just_saw_stmt_ident = False
                 elif word in _JS_BLOCK_KW:
-                    if word in ("try", "finally") and pdepth == 0:
-                        fr["decl_kind"] = word
-                        fr["decl_saw_params"] = False
-                        fr["in_ts_ret"] = False
+                    if word in ("try", "finally") and pdepth == 0 and bdepth == 0:
+                        fr["pending_decls"].append(
+                            {
+                                "dk": word,
+                                "pdepth": 0,
+                                "bdepth": 0,
+                                "is_stmt": True,
+                                "saw_params": False,
+                                "in_ts_ret": False,
+                            }
+                        )
                     can_regex = word in _JS_REGEX_KW
-                    stmt_start = word in ("else", "do")
+                    stmt_start = fr["inner_stmts"] and (word in ("else", "do"))
                     just_saw_stmt_ident = False
                 elif word in _JS_ASI_END_KW:
-                    asi_end_line = True
+                    asi_end_line = fr["inner_stmts"]
                     can_regex = False
                     stmt_start = False
                     just_saw_stmt_ident = False
@@ -3648,10 +3824,11 @@ def _js_substantive_lines(norm_text):
                 just_saw_stmt_ident = False
                 prev_was_dot = False
                 prev_sig_tok = "=>"
-                if pdepth == 0:
-                    fr["decl_kind"] = None
-                    fr["decl_saw_params"] = False
-                    fr["in_ts_ret"] = False
+                while (
+                    fr["pending_decls"]
+                    and fr["pending_decls"][-1]["pdepth"] >= pdepth
+                ):
+                    fr["pending_decls"].pop()
                 fr["just_closed_decl_params"] = False
                 ended_line_with_value = False
                 continue
@@ -3677,6 +3854,11 @@ def _js_substantive_lines(norm_text):
                 fr["just_closed_decl_params"] = False
                 ended_line_with_value = False
                 continue
+            if ch == "," and pdepth == 0 and bdepth == 0 and fr["brace_role"] == "object":
+                fr["in_prop_value"] = False
+                fr["pending_decls"].clear()
+            if ch == "=" and pdepth == 0 and bdepth == 0 and fr["brace_role"] == "class":
+                fr["in_prop_value"] = True
             buf.append(ch)
             i += 1
             prev_was_dot = False
