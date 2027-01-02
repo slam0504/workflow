@@ -1682,6 +1682,156 @@ class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
             self.assertEqual(len(tel_lines_k2), 2)
             self.assertIs(tel_lines_k2[1].get("should_trip"), False)
 
+            # Shell lexical edge cases: single-quoted backslash x='\' + non-comment foo#1 / ${v#a}
+            fx_k_sh = _setup_project_workspace(scratch, "sub-k-sh")
+            _write_text(
+                fx_k_sh["milestones"],
+                "# Milestones: ebsh-p6-k-sh\n"
+                "Plan-Audit-Status: reviewed\n\n"
+                "## 規劃總覽\nSub-scenario K shell lexical\n\n"
+                "## 介面契約與共用規範\nShared contract v1\n\n"
+                "## 里程碑清單\n\n"
+                "### M1: Core\n"
+                "- **目標**：Verify M1\n"
+                "- **子任務**：\n"
+                "  - [ ] Task 1\n"
+                "- **允許修改檔案**：`src/app.py`, `src/run.sh`\n"
+                "- **禁止修改檔案**：`無`\n"
+                "- **自動化驗收指令**：`echo ok`\n"
+                "- **對應驗收標準**：AC-1\n\n"
+                "## 平行工作軌與風險控管\nNone\n",
+            )
+            run_sh_k = fx_k_sh["repo"] / "src" / "run.sh"
+            _write_text(run_sh_k, "x='\\'\n# c0\necho foo#0 ${v#a}\n")
+            _git(fx_k_sh["repo"], "add", "src/run.sh")
+            _git(fx_k_sh["repo"], "commit", "-q", "-m", "chore: init sub-k-sh run.sh")
+
+            run_dir_k_sh_same = scratch / "run-k-sh-same"
+            run_dir_k_sh_same.mkdir(parents=True, exist_ok=True)
+            rp_k_sh_same = run_dir_k_sh_same / "review-pack.md"
+            hist_path_k_sh_same = run_dir_k_sh_same / "breaker-history.json"
+
+            _write_text(run_sh_k, "x='\\'\n# c1\necho foo#1 ${v#a}\n")
+            r1_ks = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_k_sh["repo"]),
+                    "--milestones",
+                    str(fx_k_sh["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_k_sh["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_k_sh_same),
+                    "--output",
+                    str(rp_k_sh_same),
+                ],
+            )
+            self.assertEqual(r1_ks.returncode, 0, r1_ks.stderr)
+            fp_ks1 = json.loads(hist_path_k_sh_same.read_text(encoding="utf-8"))["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_ks1, "EMPTY")
+
+            _write_text(run_sh_k, "x='\\'\n# c2\necho foo#1 ${v#a}\n")
+            r2_ks = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_k_sh["repo"]),
+                    "--milestones",
+                    str(fx_k_sh["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_k_sh["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_k_sh_same),
+                    "--output",
+                    str(rp_k_sh_same),
+                ],
+            )
+            self.assertEqual(r2_ks.returncode, 0, r2_ks.stderr)
+            fp_ks2 = json.loads(hist_path_k_sh_same.read_text(encoding="utf-8"))["events"][1].get("diff_fingerprint")
+            self.assertEqual(fp_ks2, fp_ks1)
+
+            run_dir_k_sh_diff = scratch / "run-k-sh-diff"
+            run_dir_k_sh_diff.mkdir(parents=True, exist_ok=True)
+            rp_k_sh_diff = run_dir_k_sh_diff / "review-pack.md"
+            hs_path_k_sh_diff = run_dir_k_sh_diff / "hard-stop.json"
+            hist_path_k_sh_diff = run_dir_k_sh_diff / "breaker-history.json"
+            tel_path_k_sh_diff = run_dir_k_sh_diff / "routing-telemetry.jsonl"
+
+            _write_text(run_sh_k, "x='\\'\n# c1\necho foo#1 ${v#a}\n")
+            r1_kd = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_k_sh["repo"]),
+                    "--milestones",
+                    str(fx_k_sh["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_k_sh["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_k_sh_diff),
+                    "--output",
+                    str(rp_k_sh_diff),
+                ],
+            )
+            self.assertEqual(r1_kd.returncode, 0, r1_kd.stderr)
+            self.assertFalse(hs_path_k_sh_diff.exists())
+            fp_kd1 = json.loads(hist_path_k_sh_diff.read_text(encoding="utf-8"))["events"][0].get("diff_fingerprint")
+            self.assertEqual(fp_kd1, fp_ks1)
+
+            _write_text(run_sh_k, "x='\\'\n# c2\necho foo#2 ${v#a}\n")
+            r2_kd = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_k_sh["repo"]),
+                    "--milestones",
+                    str(fx_k_sh["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_k_sh["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_k_sh_diff),
+                    "--output",
+                    str(rp_k_sh_diff),
+                ],
+            )
+            self.assertEqual(r2_kd.returncode, 0, r2_kd.stderr)
+            self.assertFalse(hs_path_k_sh_diff.exists())
+            fp_kd2 = json.loads(hist_path_k_sh_diff.read_text(encoding="utf-8"))["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_kd2, "EMPTY")
+            self.assertNotEqual(fp_kd2, fp_kd1)
+            tel_lines_kd2 = [
+                json.loads(ln)
+                for ln in tel_path_k_sh_diff.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_kd2), 2)
+            self.assertIs(tel_lines_kd2[1].get("should_trip"), False)
+
             # --- Sub-scenario L: untracked text file comment-only edits must trip hard-stop, substantive edits must proceed ---
             fx_l = _setup_project_workspace(scratch, "sub-l")
             _write_text(

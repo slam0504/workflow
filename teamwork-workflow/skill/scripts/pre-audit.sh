@@ -2233,6 +2233,7 @@ def _scan_substantive_lines(norm_text, mode):
         buf = []
         started_in_quote = in_quote is not None
         line_cont = False
+        param_brace_depth = 0
         while i < n:
             if in_block_comment:
                 end_bc = ln.find("*/", i)
@@ -2243,7 +2244,7 @@ def _scan_substantive_lines(norm_text, mode):
                 i = end_bc + 2
                 continue
             if in_quote is not None:
-                if ln[i] == "\\":
+                if ln[i] == "\\" and not (mode == "hash" and in_quote in ("\x27", "\x27\x27\x27")):
                     if i + 1 < n:
                         buf.append(ln[i : i + 2])
                         i += 2
@@ -2252,12 +2253,28 @@ def _scan_substantive_lines(norm_text, mode):
                     line_cont = True
                     i += 1
                     continue
-                if ln.startswith(in_quote, i):
-                    buf.append(in_quote)
-                    i += len(in_quote)
+                close_seq = "\x27" if in_quote == "$\x27" else in_quote
+                if ln.startswith(close_seq, i):
+                    buf.append(close_seq)
+                    i += len(close_seq)
                     in_quote = None
                     continue
                 buf.append(ln[i])
+                i += 1
+                continue
+            if mode == "hash" and ln.startswith("$\x27", i):
+                in_quote = "$\x27"
+                buf.append("$\x27")
+                i += 2
+                continue
+            if allow_hash and ln.startswith("${", i):
+                param_brace_depth += 1
+                buf.append("${")
+                i += 2
+                continue
+            if allow_hash and param_brace_depth > 0 and ln[i] == "}":
+                param_brace_depth -= 1
+                buf.append("}")
                 i += 1
                 continue
             if allow_triple_double and ln.startswith("\"\"\"", i):
@@ -2281,13 +2298,21 @@ def _scan_substantive_lines(norm_text, mode):
                     continue
                 break
             if allow_hash and ln[i] == "#":
-                if mode == "generic":
-                    rest = ln[i:]
-                    if rest.startswith(("#!", "#[", "#![")) or _GENERIC_HASH_DIRECTIVE_RE.match(rest):
-                        buf.append(rest)
-                        i = n
-                        break
-                break
+                if param_brace_depth == 0 and (
+                    i == 0 or ln[i - 1] in (" ", "\t", ";", "|", "&", "(")
+                ):
+                    if mode == "generic":
+                        rest = ln[i:]
+                        if rest.startswith(("#!", "#[", "#![")) or _GENERIC_HASH_DIRECTIVE_RE.match(
+                            rest
+                        ):
+                            buf.append(rest)
+                            i = n
+                            break
+                    break
+                buf.append("#")
+                i += 1
+                continue
             if allow_heredoc and ln.startswith("\x3c\x3c", i):
                 if ln.startswith("\x3c\x3c\x3c", i) or ln.startswith("\x3c\x3c=", i):
                     buf.append(ln[i : i + 3])
