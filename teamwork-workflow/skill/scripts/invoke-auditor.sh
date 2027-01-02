@@ -49,6 +49,8 @@ CONFIRM_ROUND=0
 CONFIRM_SCOPE=""
 PROGRESS=""
 ENFORCE_3C_GATE=0
+HAS_ENFORCE_3C_GATE=0
+HAS_NO_ENFORCE_3C_GATE=0
 USER_AUTHORIZED=0
 SLICE=""
 REVIEW_PACK=""
@@ -79,6 +81,7 @@ usage() {
   printf '%s\n' \
     '  --progress <progress.md>            Optional progress.md for single non-skip audit-route check' \
     '  --enforce-3c-gate                   Enforce strict 4-condition 3C confirm-round gate' \
+    '  --no-enforce-3c-gate                Explicitly bypass 3C confirm-round gate (testing/override only)' \
     '  --user-authorized                   Declare explicit user authorization for 3C confirm-round'
   wf_msgln auditor.usage.opt_checklist
   wf_msgln auditor.usage.opt_slice
@@ -226,7 +229,11 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     --enforce-3c-gate)
-      ENFORCE_3C_GATE=1
+      HAS_ENFORCE_3C_GATE=1
+      shift
+      ;;
+    --no-enforce-3c-gate)
+      HAS_NO_ENFORCE_3C_GATE=1
       shift
       ;;
     --user-authorized)
@@ -314,6 +321,43 @@ finalize_auditor_candidate() {
   return 0
 }
 
+check_hard_stop_paths() {
+  local hard_stop_script="${SCRIPT_DIR}/hard-stop.sh"
+  local _hs_path="" _hs_dir="" _seen="" _already=0 _hs_rc=0
+  local _seen_dirs=()
+  for _hs_path in "$@"; do
+    if [ -z "$_hs_path" ]; then
+      continue
+    fi
+    _hs_dir=$(dirname "$_hs_path")
+    _already=0
+    if [ "${#_seen_dirs[@]}" -gt 0 ]; then
+      for _seen in "${_seen_dirs[@]}"; do
+        if [ "$_seen" = "$_hs_dir" ]; then
+          _already=1
+          break
+        fi
+      done
+    fi
+    if [ "$_already" -eq 1 ]; then
+      continue
+    fi
+    _seen_dirs+=("$_hs_dir")
+    if [ -e "${_hs_dir}/hard-stop.json" ] || [ -L "${_hs_dir}/hard-stop.json" ]; then
+      if [ ! -f "$hard_stop_script" ]; then
+        printf 'Error: hard-stop guard script not found: %s\n' "$hard_stop_script" >&2
+        exit 1
+      fi
+      _hs_rc=0
+      /bin/bash "$hard_stop_script" --guard --run-dir "$_hs_dir" >/dev/null || _hs_rc=$?
+      if [ "$_hs_rc" -ne 0 ]; then
+        printf 'Error: auditor dispatch blocked by hard-stop guard (run-dir: %s, exit=%s)\n' "$_hs_dir" "$_hs_rc" >&2
+        exit 1
+      fi
+    fi
+  done
+}
+
 if [ -n "$FINALIZE_CANDIDATE" ]; then
   if [ "$DRY_RUN" -eq 1 ]; then
     printf 'Error: --dry-run is not supported with --finalize-candidate\n' >&2
@@ -325,6 +369,7 @@ if [ -n "$FINALIZE_CANDIDATE" ]; then
   fi
   FINALIZE_CANDIDATE=$(abspath "$FINALIZE_CANDIDATE")
   OUTPUT=$(abspath "$OUTPUT")
+  check_hard_stop_paths "$FINALIZE_CANDIDATE" "$OUTPUT"
   if [ ! -f "$FINALIZE_CANDIDATE" ]; then
     printf 'Error: candidate file not found: %s\n' "$FINALIZE_CANDIDATE" >&2
     exit 1
@@ -382,8 +427,16 @@ if [ "$CONFIRM_ROUND" -eq 1 ] && [ "$ROUND" != "3" ]; then
   printf 'Error: --confirm-round requires --round 3 (got "%s")\n' "$ROUND" >&2
   exit 1
 fi
-if [ "$ENFORCE_3C_GATE" -eq 1 ] && [ "$CONFIRM_ROUND" -ne 1 ]; then
+if [ "$HAS_ENFORCE_3C_GATE" -eq 1 ] && [ "$HAS_NO_ENFORCE_3C_GATE" -eq 1 ]; then
+  printf 'Error: --enforce-3c-gate and --no-enforce-3c-gate are mutually exclusive\n' >&2
+  exit 1
+fi
+if [ "$HAS_ENFORCE_3C_GATE" -eq 1 ] && [ "$CONFIRM_ROUND" -ne 1 ]; then
   printf 'Error: --enforce-3c-gate requires --confirm-round\n' >&2
+  exit 1
+fi
+if [ "$HAS_NO_ENFORCE_3C_GATE" -eq 1 ] && [ "$CONFIRM_ROUND" -ne 1 ]; then
+  printf 'Error: --no-enforce-3c-gate requires --confirm-round\n' >&2
   exit 1
 fi
 if [ "$CONFIRM_ROUND" -eq 1 ] && [ -z "$CONFIRM_SCOPE" ]; then
@@ -393,6 +446,17 @@ fi
 if [ -n "$CONFIRM_SCOPE" ] && [ "$CONFIRM_ROUND" -ne 1 ]; then
   printf 'Error: --confirm-scope requires --confirm-round (with --mode milestone)\n' >&2
   exit 1
+fi
+if [ "$CONFIRM_ROUND" -eq 1 ]; then
+  if [ "$HAS_ENFORCE_3C_GATE" -eq 1 ]; then
+    ENFORCE_3C_GATE=1
+  elif [ "$HAS_NO_ENFORCE_3C_GATE" -eq 1 ]; then
+    ENFORCE_3C_GATE=0
+  elif [ "$DRY_RUN" -eq 0 ]; then
+    ENFORCE_3C_GATE=1
+  else
+    ENFORCE_3C_GATE=0
+  fi
 fi
 
 WORKDIR=$(wf_norm_path "$WORKDIR")
@@ -514,6 +578,7 @@ if [ -n "$PROGRESS" ]; then
   PROGRESS=$(abspath "$PROGRESS")
 fi
 OUTPUT=$(abspath "$OUTPUT")
+check_hard_stop_paths "$REVIEW_PACK" "$OUTPUT" "$PROGRESS" "$SLICE"
 
 if [ "$HAS_INLINE_BUDGET_OPT" -eq 0 ]; then
   if [ -n "${WORKFLOW_INLINE_BUDGET:-}" ]; then

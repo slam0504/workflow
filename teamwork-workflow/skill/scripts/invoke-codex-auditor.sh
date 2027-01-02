@@ -31,11 +31,18 @@ OUTPUT=""
 MODEL=""
 CONFIRM_ROUND=0
 CONFIRM_SCOPE=""
+PROGRESS=""
+HAS_ENFORCE_3C_GATE=0
+HAS_NO_ENFORCE_3C_GATE=0
+USER_AUTHORIZED=0
+SLICE=""
+REVIEW_PACK=""
+PREV_AUDIT=""
 DRY_RUN=0
 
 usage() {
   printf '%s\n' \
-    "Usage: invoke-codex-auditor.sh --mode <milestone|final> --workdir <dir> --request <request.md> --milestones <milestones.md> --output <audit.md> [--milestone M1 --round 1] [--confirm-round --confirm-scope <diff-range-or-file>] [--checklist <audit-checklist.md>] [--model <model>] [--dry-run]" >&2
+    "Usage: invoke-codex-auditor.sh --mode <milestone|final> --workdir <dir> --request <request.md> --milestones <milestones.md> --output <audit.md> [--milestone M1 --round 1] [--confirm-round --confirm-scope <diff-range-or-file>] [--slice <slice.md>] [--review-pack <review-pack.md>] [--prev-audit <audit.md>] [--progress <progress.md>] [--enforce-3c-gate | --no-enforce-3c-gate] [--user-authorized] [--checklist <audit-checklist.md>] [--model <model>] [--dry-run]" >&2
   exit 1
 }
 
@@ -105,6 +112,38 @@ while [ "$#" -gt 0 ]; do
       CONFIRM_SCOPE="$2"
       shift 2
       ;;
+    --slice)
+      require_opt_val "$1" "$#" "${2:-}"
+      SLICE="$2"
+      shift 2
+      ;;
+    --review-pack)
+      require_opt_val "$1" "$#" "${2:-}"
+      REVIEW_PACK="$2"
+      shift 2
+      ;;
+    --prev-audit)
+      require_opt_val "$1" "$#" "${2:-}"
+      PREV_AUDIT="$2"
+      shift 2
+      ;;
+    --progress)
+      require_opt_val "$1" "$#" "${2:-}"
+      PROGRESS="$2"
+      shift 2
+      ;;
+    --enforce-3c-gate)
+      HAS_ENFORCE_3C_GATE=1
+      shift
+      ;;
+    --no-enforce-3c-gate)
+      HAS_NO_ENFORCE_3C_GATE=1
+      shift
+      ;;
+    --user-authorized)
+      USER_AUTHORIZED=1
+      shift
+      ;;
     --dry-run)
       DRY_RUN=1
       shift
@@ -133,6 +172,18 @@ if [ "$CONFIRM_ROUND" -eq 1 ] && [ "$MODE" != "milestone" ]; then
   printf 'Error: --confirm-round is only supported with --mode milestone\n' >&2
   exit 1
 fi
+if [ "$HAS_ENFORCE_3C_GATE" -eq 1 ] && [ "$HAS_NO_ENFORCE_3C_GATE" -eq 1 ]; then
+  printf 'Error: --enforce-3c-gate and --no-enforce-3c-gate are mutually exclusive\n' >&2
+  exit 1
+fi
+if [ "$HAS_ENFORCE_3C_GATE" -eq 1 ] && [ "$CONFIRM_ROUND" -ne 1 ]; then
+  printf 'Error: --enforce-3c-gate requires --confirm-round\n' >&2
+  exit 1
+fi
+if [ "$HAS_NO_ENFORCE_3C_GATE" -eq 1 ] && [ "$CONFIRM_ROUND" -ne 1 ]; then
+  printf 'Error: --no-enforce-3c-gate requires --confirm-round\n' >&2
+  exit 1
+fi
 if [ "$CONFIRM_ROUND" -eq 1 ] && [ -z "$CONFIRM_SCOPE" ]; then
   printf 'Error: --confirm-round requires --confirm-scope <diff-range-or-file>\n' >&2
   exit 1
@@ -158,6 +209,22 @@ if [ ! -f "$CHECKLIST" ]; then
   printf 'Error: checklist file not found: %s\n' "$CHECKLIST" >&2
   exit 1
 fi
+if [ -n "$SLICE" ] && [ ! -f "$SLICE" ]; then
+  printf 'Error: slice file not found: %s\n' "$SLICE" >&2
+  exit 1
+fi
+if [ -n "$REVIEW_PACK" ] && [ ! -f "$REVIEW_PACK" ]; then
+  printf 'Error: review-pack file not found: %s\n' "$REVIEW_PACK" >&2
+  exit 1
+fi
+if [ -n "$PREV_AUDIT" ] && [ ! -f "$PREV_AUDIT" ]; then
+  printf 'Error: prev-audit file not found: %s\n' "$PREV_AUDIT" >&2
+  exit 1
+fi
+if [ -n "$PROGRESS" ] && [ ! -f "$PROGRESS" ]; then
+  printf 'Error: progress file not found: %s\n' "$PROGRESS" >&2
+  exit 1
+fi
 
 if [ ! -f "$AUDITOR_ENTRY" ]; then
   printf 'Error: auditor entry script not found: %s\n' "$AUDITOR_ENTRY" >&2
@@ -180,6 +247,27 @@ if [ "$CONFIRM_ROUND" -eq 1 ]; then
 fi
 if [ -n "$CONFIRM_SCOPE" ]; then
   ARGS+=(--confirm-scope "$CONFIRM_SCOPE")
+fi
+if [ -n "$SLICE" ]; then
+  ARGS+=(--slice "$SLICE")
+fi
+if [ -n "$REVIEW_PACK" ]; then
+  ARGS+=(--review-pack "$REVIEW_PACK")
+fi
+if [ -n "$PREV_AUDIT" ]; then
+  ARGS+=(--prev-audit "$PREV_AUDIT")
+fi
+if [ -n "$PROGRESS" ]; then
+  ARGS+=(--progress "$PROGRESS")
+fi
+if [ "$HAS_ENFORCE_3C_GATE" -eq 1 ]; then
+  ARGS+=(--enforce-3c-gate)
+fi
+if [ "$HAS_NO_ENFORCE_3C_GATE" -eq 1 ]; then
+  ARGS+=(--no-enforce-3c-gate)
+fi
+if [ "$USER_AUTHORIZED" -eq 1 ]; then
+  ARGS+=(--user-authorized)
 fi
 if [ "$DRY_RUN" -eq 1 ]; then
   ARGS+=(--dry-run)
