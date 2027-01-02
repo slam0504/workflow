@@ -1483,15 +1483,15 @@ fi
 
 if [ -n "$RESOLVED_BASE" ]; then
   git -C "$INSPECT_DIR" -c core.quotePath=false diff --stat --no-color "$RESOLVED_BASE" > "$DIFF_STAT_FILE"
-  git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --no-color --no-ext-diff "$RESOLVED_BASE" > "$DIFF_RAW_FILE"
+  git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --full-index --no-color --no-ext-diff "$RESOLVED_BASE" > "$DIFF_RAW_FILE"
 else
   {
     git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached --stat --no-color
     git -C "$INSPECT_DIR" -c core.quotePath=false diff --stat --no-color
   } > "$DIFF_STAT_FILE"
   {
-    git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached -U0 --no-color --no-ext-diff
-    git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --no-color --no-ext-diff
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached -U0 --full-index --no-color --no-ext-diff
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --full-index --no-color --no-ext-diff
   } > "$DIFF_RAW_FILE"
 fi
 
@@ -2046,14 +2046,80 @@ _STRUCTURAL_DIFF_PREFIXES = (
     "copy to ",
 )
 effective_lines = []
+text_hunk_paths = set()
+binary_diff_paths = set()
+
 if os.path.isfile(diff_raw_path):
+    cur_header = None
+    cur_structural = []
+    cur_idx = []
+    cur_bin = []
+    cur_text = []
+    cur_has_hunk = False
+    cur_is_bin = False
+    cur_paths = set()
+
+    def _flush_diff_section():
+        if cur_header is None:
+            return
+        effective_lines.extend(cur_structural)
+        if cur_is_bin:
+            binary_diff_paths.update(cur_paths)
+            effective_lines.append(cur_header)
+            effective_lines.extend(cur_idx)
+            effective_lines.extend(cur_bin)
+        else:
+            if cur_has_hunk:
+                text_hunk_paths.update(cur_paths)
+            effective_lines.extend(cur_text)
+
     with open(diff_raw_path, "r", encoding="utf-8", errors="replace") as fh:
         for raw_ln in fh:
             ln = raw_ln.rstrip("\r\n")
+            if ln.startswith("diff --git "):
+                _flush_diff_section()
+                cur_header = ln
+                cur_structural = []
+                cur_idx = []
+                cur_bin = []
+                cur_text = []
+                cur_has_hunk = False
+                cur_is_bin = False
+                cur_paths = set()
+                rest = ln[len("diff --git "):]
+                if len(rest) % 2 == 1 and rest[len(rest) // 2] == " ":
+                    mid = len(rest) // 2
+                    left = rest[:mid]
+                    right = rest[mid + 1:]
+                    if left.startswith("a/") and right.startswith("b/") and left[2:] == right[2:]:
+                        cur_paths.add(right[2:])
+                continue
+            if cur_header is None:
+                continue
             if ln.startswith(_STRUCTURAL_DIFF_PREFIXES):
-                effective_lines.append(ln)
+                cur_structural.append(ln)
+                continue
+            if ln.startswith("index "):
+                cur_idx.append(ln)
+                continue
+            if ln.startswith("Binary files ") or ln == "GIT binary patch":
+                cur_is_bin = True
+                cur_bin.append(ln)
+                continue
+            if ln.startswith("--- a/"):
+                p = ln[6:]
+                cur_paths.add(p)
+                cur_paths.add(p.rstrip("\t"))
+                continue
+            if ln.startswith("+++ b/"):
+                p = ln[6:]
+                cur_paths.add(p)
+                cur_paths.add(p.rstrip("\t"))
                 continue
             if ln.startswith("+++ ") or ln.startswith("--- "):
+                continue
+            if ln.startswith("@@ "):
+                cur_has_hunk = True
                 continue
             if not (ln.startswith("+") or ln.startswith("-")):
                 continue
@@ -2061,7 +2127,8 @@ if os.path.isfile(diff_raw_path):
             stripped = body.strip()
             if not stripped or stripped.startswith("#") or stripped.startswith("//"):
                 continue
-            effective_lines.append(ln)
+            cur_text.append(ln)
+    _flush_diff_section()
 
 if os.path.isfile(changed_path):
     with open(changed_path, "r", encoding="utf-8", errors="replace") as fh:
@@ -2079,7 +2146,11 @@ if os.path.isfile(changed_path):
             elif stat.S_ISREG(st.st_mode):
                 with open(full_p, "rb") as bfh:
                     raw_bytes = bfh.read()
-                is_binary = b"\x00" in raw_bytes[:8192]
+                is_binary = (
+                    (rel in binary_diff_paths)
+                    or (rel not in text_hunk_paths)
+                    or (b"\x00" in raw_bytes[:8192])
+                )
                 if not is_binary:
                     try:
                         raw_bytes.decode("utf-8")

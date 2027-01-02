@@ -881,6 +881,189 @@ class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
                 [],
                 "No temporary breaker output file may remain inside run_dir_c",
             )
+
+            # --- Sub-scenario D: gitattributes -diff UTF-8 file distinct edits vs identical round & comment-only control ---
+            fx_d = _setup_project_workspace(scratch, "sub-d")
+            ms_d_text = fx_d["milestones"].read_text(encoding="utf-8").replace(
+                "- **允許修改檔案**：`src/app.py`",
+                "- **允許修改檔案**：`src/app.py`, `.gitattributes`, `src/attr_payload.dat`",
+            )
+            _write_text(fx_d["milestones"], ms_d_text)
+            gitattributes_d = fx_d["repo"] / ".gitattributes"
+            _write_text(gitattributes_d, "*.dat -diff\n")
+            attr_dat_d = fx_d["repo"] / "src" / "attr_payload.dat"
+            _write_text(attr_dat_d, "utf8 payload v0\n")
+            _git(fx_d["repo"], "add", ".gitattributes", "src/attr_payload.dat")
+            _git(fx_d["repo"], "commit", "-q", "-m", "chore: add gitattributes -diff utf8 payload")
+
+            run_dir_d = scratch / "run-d"
+            run_dir_d.mkdir(parents=True, exist_ok=True)
+            rp_d = run_dir_d / "review-pack.md"
+            hs_path_d = run_dir_d / "hard-stop.json"
+            hist_path_d = run_dir_d / "breaker-history.json"
+            tel_path_d = run_dir_d / "routing-telemetry.jsonl"
+
+            _write_text(attr_dat_d, "utf8 payload v1\n")
+            r1_d = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_d["repo"]),
+                    "--milestones",
+                    str(fx_d["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_d["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_d),
+                    "--output",
+                    str(rp_d),
+                ],
+            )
+            self.assertEqual(
+                r1_d.returncode,
+                0,
+                f"Sub-scenario D round 1 expected exit 0, got {r1_d.returncode}:\n{r1_d.stderr}",
+            )
+            self.assertFalse(hs_path_d.exists(), "hard-stop.json must not exist after D round 1")
+            hist_d1 = json.loads(hist_path_d.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_d1.get("events", [])), 1)
+            fp_d1 = hist_d1["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_d1, "EMPTY")
+
+            _write_text(attr_dat_d, "utf8 payload v2\n")
+            r2_d = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_d["repo"]),
+                    "--milestones",
+                    str(fx_d["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_d["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_d),
+                    "--output",
+                    str(rp_d),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境D針對 .gitattributes -diff 純 UTF-8 檔案之兩輪不同實質內容產生非 EMPTY 且互異指紋，不誤觸發硬停派
+            self.assertEqual(
+                r2_d.returncode,
+                0,
+                f"Sub-scenario D round 2 expected exit 0, got {r2_d.returncode}:\n{r2_d.stderr}",
+            )
+            self.assertFalse(hs_path_d.exists(), "hard-stop.json must not exist after D round 2")
+            hist_d2 = json.loads(hist_path_d.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_d2.get("events", [])), 2)
+            fp_d2 = hist_d2["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_d2, "EMPTY")
+            self.assertNotEqual(
+                fp_d2,
+                fp_d1,
+                "diff_fingerprint must change between distinct UTF-8 edits under -diff",
+            )
+            tel_lines_d2 = [
+                json.loads(ln)
+                for ln in tel_path_d.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_d2), 2)
+            self.assertIs(tel_lines_d2[1].get("should_trip"), False)
+
+            r3_d = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_d["repo"]),
+                    "--milestones",
+                    str(fx_d["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--request",
+                    str(fx_d["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_d),
+                    "--output",
+                    str(rp_d),
+                ],
+            )
+            self.assertEqual(
+                r3_d.returncode,
+                0,
+                f"Sub-scenario D round 3 expected exit 0, got {r3_d.returncode}:\n{r3_d.stderr}",
+            )
+            hist_d3 = json.loads(hist_path_d.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_d3.get("events", [])), 3)
+            fp_d3 = hist_d3["events"][2].get("diff_fingerprint")
+            self.assertEqual(fp_d3, fp_d2)
+            tel_lines_d3 = [
+                json.loads(ln)
+                for ln in tel_path_d.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_d3), 3)
+            self.assertIs(tel_lines_d3[2].get("should_trip"), True)
+            self.assertTrue(hs_path_d.is_file(), "hard-stop.json must exist after D round 3")
+            hs_d = json.loads(hs_path_d.read_text(encoding="utf-8"))
+            self.assertTrue(
+                any(
+                    isinstance(r, str) and r.startswith("no_progress_rounds:")
+                    for r in hs_d.get("reason_codes", [])
+                ),
+                f"Expected no_progress_rounds:* in reason_codes, got {hs_d.get('reason_codes')!r}",
+            )
+
+            fx_e = _setup_project_workspace(scratch, "sub-e")
+            run_dir_e = scratch / "run-e"
+            run_dir_e.mkdir(parents=True, exist_ok=True)
+            rp_e = run_dir_e / "review-pack.md"
+            hist_path_e = run_dir_e / "breaker-history.json"
+            _write_text(fx_e["app_py"], "v = 1\n# comment only\n")
+            r1_e = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_e["repo"]),
+                    "--milestones",
+                    str(fx_e["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_e["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_e),
+                    "--output",
+                    str(rp_e),
+                ],
+            )
+            self.assertEqual(
+                r1_e.returncode,
+                0,
+                f"Sub-scenario E comment-only control expected exit 0, got {r1_e.returncode}:\n{r1_e.stderr}",
+            )
+            hist_e = json.loads(hist_path_e.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_e.get("events", [])), 1)
+            self.assertEqual(hist_e["events"][0].get("diff_fingerprint"), "EMPTY")
         finally:
             _cleanup_scratch_dir(scratch, base, base_existed)
 
