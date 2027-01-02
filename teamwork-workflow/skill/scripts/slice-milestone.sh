@@ -10,6 +10,7 @@ MILESTONE=""
 REQUEST=""
 CONSTRAINTS=""
 OUTPUT=""
+RUN_DIR=""
 
 usage() {
   printf '%s\n' \
@@ -23,6 +24,7 @@ usage() {
     '  --output <file>       Output slice file path (required)' \
     '  --request <file>      Optional request.md for boundary limits and matching ACs' \
     '  --constraints <file>  Optional constraints.md cache filtered by milestone paths' \
+    '  --run-dir <dir>       Optional run directory for hard-stop guard check' \
     '  -h, --help            Show this help message'
 }
 
@@ -149,6 +151,11 @@ while [ "$#" -gt 0 ]; do
       OUTPUT="$2"
       shift 2
       ;;
+    --run-dir)
+      require_opt_val "$1" "$#" "${2:-}"
+      RUN_DIR="$2"
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -202,6 +209,35 @@ fi
 
 MILESTONES=$(abspath "$MILESTONES")
 OUTPUT=$(abspath "$OUTPUT")
+
+HARD_STOP_SCRIPT="${_TW_SCRIPT_DIR}/hard-stop.sh"
+if [ -n "$RUN_DIR" ]; then
+  RUN_DIR=$(wf_norm_path "$RUN_DIR")
+  if [ ! -f "$HARD_STOP_SCRIPT" ]; then
+    printf 'Error: hard-stop guard script not found: %s\n' "$HARD_STOP_SCRIPT" >&2
+    exit 1
+  fi
+  guard_rc=0
+  /bin/bash "$HARD_STOP_SCRIPT" --guard --run-dir "$RUN_DIR" >/dev/null || guard_rc=$?
+  if [ "$guard_rc" -ne 0 ]; then
+    printf 'Error: dispatch blocked by hard-stop guard (run-dir: %s, exit=%s)\n' "$RUN_DIR" "$guard_rc" >&2
+    exit "$guard_rc"
+  fi
+else
+  OUT_DIR_CHECK=$(dirname "$OUTPUT")
+  if [ -e "${OUT_DIR_CHECK}/hard-stop.json" ] || [ -L "${OUT_DIR_CHECK}/hard-stop.json" ]; then
+    if [ ! -f "$HARD_STOP_SCRIPT" ]; then
+      printf 'Error: hard-stop guard script not found: %s\n' "$HARD_STOP_SCRIPT" >&2
+      exit 1
+    fi
+    guard_rc=0
+    /bin/bash "$HARD_STOP_SCRIPT" --guard --run-dir "$OUT_DIR_CHECK" >/dev/null || guard_rc=$?
+    if [ "$guard_rc" -ne 0 ]; then
+      printf 'Error: dispatch blocked by hard-stop guard (run-dir: %s, exit=%s)\n' "$OUT_DIR_CHECK" "$guard_rc" >&2
+      exit "$guard_rc"
+    fi
+  fi
+fi
 
 TMP_SLICE=""
 CONTRACT_FILE=""
