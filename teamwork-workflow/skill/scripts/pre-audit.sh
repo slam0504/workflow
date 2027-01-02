@@ -1024,35 +1024,37 @@ def no_dup_pairs(pairs):
         obj[k] = v
     return obj
 
+die = sys.exit
+
 progress_p = os.path.join(run_dir, "progress.md")
 if os.path.lexists(progress_p):
     st = os.lstat(progress_p)
     if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
         sys.stderr.write("Error: progress.md in --run-dir must be a regular non-symlink file\n")
-        raise SystemExit(2)
+        die(2)
 
 hist_p = os.path.join(run_dir, "breaker-history.json")
 if os.path.lexists(hist_p):
     st = os.lstat(hist_p)
     if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
         sys.stderr.write("Error: breaker-history.json in --run-dir must be a regular non-symlink file\n")
-        raise SystemExit(2)
+        die(2)
     if st.st_size > 1048576:
         sys.stderr.write("Error: breaker-history.json exceeds size limit\n")
-        raise SystemExit(2)
+        die(2)
     try:
         with open(hist_p, "r", encoding="utf-8") as fh:
             data = json.load(fh, object_pairs_hook=no_dup_pairs)
     except Exception as exc:
         sys.stderr.write(f"Error: invalid JSON in breaker-history.json: {exc}\n")
-        raise SystemExit(2)
+        die(2)
     if not isinstance(data, dict):
         sys.stderr.write("Error: breaker-history.json must be a JSON object\n")
-        raise SystemExit(2)
+        die(2)
     spec = importlib.util.spec_from_file_location("ebsh_tel_preflight", tel_path)
     if spec is None or spec.loader is None:
         sys.stderr.write("Error: unable to load l0-routing-telemetry.py\n")
-        raise SystemExit(2)
+        die(2)
     tel_mod = importlib.util.module_from_spec(spec)
     sys.modules["ebsh_tel_preflight"] = tel_mod
     spec.loader.exec_module(tel_mod)
@@ -1060,16 +1062,16 @@ if os.path.lexists(hist_p):
         tel_mod.validate_breaker_input_keys(data)
     except Exception as exc:
         sys.stderr.write(f"Error: invalid breaker-history.json schema: {exc}\n")
-        raise SystemExit(2)
+        die(2)
     events = data.get("events")
     if not isinstance(events, list) or not all(isinstance(ev, dict) for ev in events):
         sys.stderr.write("Error: breaker-history.json events must be a list of objects\n")
-        raise SystemExit(2)
+        die(2)
     if len(events) > 0:
         brk_spec = importlib.util.spec_from_file_location("ebsh_brk_preflight", breaker_py_path)
         if brk_spec is None or brk_spec.loader is None:
             sys.stderr.write("Error: unable to load l0-circuit-breaker.py\n")
-            raise SystemExit(2)
+            die(2)
         brk_mod = importlib.util.module_from_spec(brk_spec)
         sys.modules["ebsh_brk_preflight"] = brk_mod
         brk_spec.loader.exec_module(brk_mod)
@@ -1080,7 +1082,7 @@ if os.path.lexists(hist_p):
             brk_mod.evaluate_input_payload(data, brk_cfg)
         except Exception as exc:
             sys.stderr.write(f"Error: invalid breaker-history.json events: {exc}\n")
-            raise SystemExit(2)
+            die(2)
 
 base_name = os.path.basename(run_dir)
 sanitized = re.sub(r"[^A-Za-z0-9._-]+", "-", base_name).strip("._-")
@@ -1978,6 +1980,7 @@ from datetime import datetime
 ) = sys.argv[1:17]
 
 hard_block = int(hard_block_str) != 0
+die = sys.exit
 
 def atomic_write_text(target_path, content):
     parent = os.path.dirname(target_path)
@@ -2005,7 +2008,7 @@ def atomic_write_text(target_path, content):
     os.close(fd)
     if os.path.lexists(target_path) and stat.S_ISLNK(os.lstat(target_path).st_mode):
         os.unlink(tmp_path)
-        raise SystemExit(2)
+        die(2)
     os.replace(tmp_path, target_path)
 
 # (a) Update progress.md heartbeat using local time (compatible with check-stale.sh)
@@ -2013,7 +2016,7 @@ progress_p = os.path.join(run_dir, "progress.md")
 if os.path.lexists(progress_p):
     st = os.lstat(progress_p)
     if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-        raise SystemExit(2)
+        die(2)
     with open(progress_p, "r", encoding="utf-8") as fh:
         prog_text = fh.read()
     now_local = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -2139,7 +2142,7 @@ hist_p = os.path.join(run_dir, "breaker-history.json")
 if os.path.lexists(hist_p):
     st = os.lstat(hist_p)
     if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-        raise SystemExit(2)
+        die(2)
     with open(hist_p, "r", encoding="utf-8") as fh:
         history = json.load(fh)
 else:
@@ -2153,7 +2156,7 @@ history.setdefault("events", []).append(event_obj)
 
 tel_spec = importlib.util.spec_from_file_location("ebsh_tel_mod", tel_py_path)
 if tel_spec is None or tel_spec.loader is None:
-    raise SystemExit(2)
+    die(2)
 tel_mod = importlib.util.module_from_spec(tel_spec)
 sys.modules["ebsh_tel_mod"] = tel_mod
 tel_spec.loader.exec_module(tel_mod)
@@ -2164,7 +2167,7 @@ atomic_write_text(hist_p, json.dumps(history, ensure_ascii=False, indent=2) + "\
 # (c) Pure-domain circuit breaker evaluation (zero writes to .scratch/circuit-breaker)
 brk_spec = importlib.util.spec_from_file_location("ebsh_brk_mod", breaker_py_path)
 if brk_spec is None or brk_spec.loader is None:
-    raise SystemExit(2)
+    die(2)
 brk_mod = importlib.util.module_from_spec(brk_spec)
 sys.modules["ebsh_brk_mod"] = brk_mod
 brk_spec.loader.exec_module(brk_mod)
