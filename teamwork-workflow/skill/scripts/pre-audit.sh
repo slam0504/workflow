@@ -2054,12 +2054,30 @@ if os.path.isfile(diff_raw_path):
     cur_structural = []
     cur_idx = []
     cur_bin = []
-    cur_hunks = []
+    cur_text_items = []
+    cur_hunk_rem = []
+    cur_hunk_add = []
+    cur_first_subst_old_ln = None
+    cur_old_start = 0
+    cur_old_ln = 0
     cur_has_hunk = False
     cur_is_bin = False
     cur_paths = set()
 
+    def _flush_hunk():
+        global cur_hunk_rem, cur_hunk_add, cur_first_subst_old_ln
+        if cur_hunk_rem:
+            anchor = cur_first_subst_old_ln
+            cur_text_items.extend(cur_hunk_rem)
+            cur_text_items.extend(f"+@{anchor}:{b}" for b in cur_hunk_add)
+        elif cur_hunk_add:
+            cur_text_items.extend(f"+@{cur_old_start}:{b}" for b in cur_hunk_add)
+        cur_hunk_rem = []
+        cur_hunk_add = []
+        cur_first_subst_old_ln = None
+
     def _flush_diff_section():
+        _flush_hunk()
         if cur_header is None:
             return
         effective_lines.extend(cur_structural)
@@ -2071,12 +2089,9 @@ if os.path.isfile(diff_raw_path):
         else:
             if cur_has_hunk:
                 text_hunk_paths.update(cur_paths)
-            non_empty_hunks = [(coord, h_lines) for coord, h_lines in cur_hunks if h_lines]
-            if non_empty_hunks:
+            if cur_text_items:
                 effective_lines.append(cur_header)
-                for coord, h_lines in non_empty_hunks:
-                    effective_lines.append(f"@@ {coord}")
-                    effective_lines.extend(h_lines)
+                effective_lines.extend(cur_text_items)
 
     with open(diff_raw_path, "r", encoding="utf-8", errors="replace") as fh:
         for raw_ln in fh:
@@ -2087,7 +2102,12 @@ if os.path.isfile(diff_raw_path):
                 cur_structural = []
                 cur_idx = []
                 cur_bin = []
-                cur_hunks = []
+                cur_text_items = []
+                cur_hunk_rem = []
+                cur_hunk_add = []
+                cur_first_subst_old_ln = None
+                cur_old_start = 0
+                cur_old_ln = 0
                 cur_has_hunk = False
                 cur_is_bin = False
                 cur_paths = set()
@@ -2124,20 +2144,33 @@ if os.path.isfile(diff_raw_path):
             if ln.startswith("+++ ") or ln.startswith("--- "):
                 continue
             if ln.startswith("@@ "):
+                _flush_hunk()
                 cur_has_hunk = True
-                m = re.match(r"^@@\s+(-\d+(?:,\d+)?)\s+\+\d+(?:,\d+)?\s+@@", ln)
-                coord = m.group(1) if m else ln
-                cur_hunks.append([coord, []])
+                m = re.match(r"^@@\s+-(\d+)(?:,\d+)?\s+\+\d+(?:,\d+)?\s+@@", ln)
+                cur_old_start = int(m.group(1)) if m else 0
+                cur_old_ln = cur_old_start
                 continue
-            if not (ln.startswith("+") or ln.startswith("-")):
+            if ln.startswith("-"):
+                line_no = cur_old_ln
+                cur_old_ln += 1
+                body = ln[1:]
+                stripped = body.strip()
+                if not stripped or stripped.startswith("#") or stripped.startswith("//"):
+                    continue
+                if cur_first_subst_old_ln is None:
+                    cur_first_subst_old_ln = line_no
+                cur_hunk_rem.append(f"-@{line_no}:{body}")
                 continue
-            body = ln[1:]
-            stripped = body.strip()
-            if not stripped or stripped.startswith("#") or stripped.startswith("//"):
+            if ln.startswith("+"):
+                body = ln[1:]
+                stripped = body.strip()
+                if not stripped or stripped.startswith("#") or stripped.startswith("//"):
+                    continue
+                cur_hunk_add.append(body)
                 continue
-            if not cur_hunks:
-                cur_hunks.append(["PRE", []])
-            cur_hunks[-1][1].append(ln)
+            if cur_has_hunk and ln.startswith(" "):
+                cur_old_ln += 1
+                continue
     _flush_diff_section()
 
 if os.path.isfile(changed_path):
@@ -2280,6 +2313,8 @@ if isinstance(prev_top_allowed, list):
             prev_ev["allowed_files"] = list(prev_top_allowed)
 if allowed_files is not None:
     history["allowed_files"] = allowed_files
+else:
+    history.pop("allowed_files", None)
 history.setdefault("events", []).append(event_obj)
 
 tel_spec = importlib.util.spec_from_file_location("ebsh_tel_mod", tel_py_path)

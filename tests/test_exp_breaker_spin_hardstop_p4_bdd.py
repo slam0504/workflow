@@ -1315,6 +1315,194 @@ class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
             ]
             self.assertEqual(len(tel_lines_g2), 2)
             self.assertIs(tel_lines_g2[1].get("should_trip"), False)
+
+            # --- Sub-scenario H: deleting/editing adjacent baseline comments must keep identical diff_fingerprint and trip no_progress_rounds ---
+            fx_h = _setup_project_workspace(scratch, "sub-h")
+            _write_text(
+                fx_h["app_py"],
+                "# header comment\nv = 1\n# trailing comment\n",
+            )
+            _git(fx_h["repo"], "add", "src/app.py")
+            _git(fx_h["repo"], "commit", "-q", "-m", "chore: init sub-h comments")
+
+            run_dir_h = scratch / "run-h"
+            run_dir_h.mkdir(parents=True, exist_ok=True)
+            rp_h = run_dir_h / "review-pack.md"
+            hs_path_h = run_dir_h / "hard-stop.json"
+            hist_path_h = run_dir_h / "breaker-history.json"
+            tel_path_h = run_dir_h / "routing-telemetry.jsonl"
+
+            _write_text(
+                fx_h["app_py"],
+                "# header comment\nv = 2\n# trailing comment\n",
+            )
+            r1_h = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_h["repo"]),
+                    "--milestones",
+                    str(fx_h["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_h["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_h),
+                    "--output",
+                    str(rp_h),
+                ],
+            )
+            self.assertEqual(r1_h.returncode, 0, r1_h.stderr)
+            self.assertFalse(hs_path_h.exists(), "hard-stop.json must not exist after H round 1")
+            hist_h1 = json.loads(hist_path_h.read_text(encoding="utf-8"))
+            fp_h1 = hist_h1["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_h1, "EMPTY")
+
+            _write_text(fx_h["app_py"], "v = 2\n")
+            r2_h = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_h["repo"]),
+                    "--milestones",
+                    str(fx_h["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_h["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_h),
+                    "--output",
+                    str(rp_h),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境H刪改鄰接基準註解之無進展重送產生相同指紋並觸發 no_progress_rounds 硬停派
+            self.assertEqual(r2_h.returncode, 0, r2_h.stderr)
+            hist_h2 = json.loads(hist_path_h.read_text(encoding="utf-8"))
+            fp_h2 = hist_h2["events"][1].get("diff_fingerprint")
+            self.assertEqual(fp_h2, fp_h1)
+            self.assertTrue(hs_path_h.is_file(), "hard-stop.json must exist after H round 2")
+            hs_h = json.loads(hs_path_h.read_text(encoding="utf-8"))
+            self.assertTrue(
+                any(
+                    isinstance(r, str) and r.startswith("no_progress_rounds:")
+                    for r in hs_h.get("reason_codes", [])
+                ),
+                f"Expected no_progress_rounds:* in reason_codes, got {hs_h.get('reason_codes')!r}",
+            )
+            tel_lines_h2 = [
+                json.loads(ln)
+                for ln in tel_path_h.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_h2), 2)
+            self.assertIs(tel_lines_h2[1].get("should_trip"), True)
+
+            # --- Sub-scenario I: legacy breaker-history.json event missing per-event allowed_files must be backfilled from top-level allowed_files ---
+            fx_i = _setup_project_workspace(scratch, "sub-i")
+            _write_text(
+                fx_i["milestones"],
+                "# Milestones: ebsh-p5-i\n"
+                "Plan-Audit-Status: reviewed\n\n"
+                "## 規劃總覽\nSub-scenario I\n\n"
+                "## 介面契約與共用規範\nShared contract v1\n\n"
+                "## 里程碑清單\n\n"
+                "### M1: First\n"
+                "- **目標**：Verify M1\n"
+                "- **子任務**：\n"
+                "  - [ ] Task 1\n"
+                "- **允許修改檔案**：`src/a.py`\n"
+                "- **禁止修改檔案**：`無`\n"
+                "- **自動化驗收指令**：`echo ok`\n"
+                "- **對應驗收標準**：AC-1\n\n"
+                "### M2: Second\n"
+                "- **目標**：Verify M2\n"
+                "- **子任務**：\n"
+                "  - [ ] Task 2\n"
+                "- **允許修改檔案**：`src/b.py`\n"
+                "- **禁止修改檔案**：`無`\n"
+                "- **自動化驗收指令**：`echo ok`\n"
+                "- **對應驗收標準**：AC-1\n\n"
+                "## 平行工作軌與風險控管\nNone\n",
+            )
+            a_py_i = fx_i["repo"] / "src" / "a.py"
+            b_py_i = fx_i["repo"] / "src" / "b.py"
+            _write_text(a_py_i, "a = 1\n")
+            _write_text(b_py_i, "b = 1\n")
+            _git(fx_i["repo"], "add", "src/a.py", "src/b.py")
+            _git(fx_i["repo"], "commit", "-q", "-m", "chore: init sub-i files")
+
+            run_dir_i = scratch / "run-i"
+            run_dir_i.mkdir(parents=True, exist_ok=True)
+            rp_i = run_dir_i / "review-pack.md"
+            hs_path_i = run_dir_i / "hard-stop.json"
+            hist_path_i = run_dir_i / "breaker-history.json"
+            tel_path_i = run_dir_i / "routing-telemetry.jsonl"
+            _write_text(
+                hist_path_i,
+                json.dumps(
+                    {
+                        "sequence_id": "M1",
+                        "allowed_files": ["src/a.py"],
+                        "events": [
+                            {
+                                "outcome": "success",
+                                "changed_files": ["src/a.py"],
+                                "diff_fingerprint": "diff:legacy01",
+                            }
+                        ],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n",
+            )
+
+            _write_text(b_py_i, "b = 2\n")
+            r1_i = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_i["repo"]),
+                    "--milestones",
+                    str(fx_i["milestones"]),
+                    "--milestone",
+                    "M2",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_i["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_i),
+                    "--output",
+                    str(rp_i),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境I既有舊歷史事件缺少事件級 allowed_files 時正確回填舊頂層範圍且 M2 不追溯誤停
+            self.assertEqual(r1_i.returncode, 0, r1_i.stderr)
+            self.assertFalse(hs_path_i.exists(), "hard-stop.json must not exist after I M2")
+            hist_i = json.loads(hist_path_i.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_i.get("events", [])), 2)
+            self.assertEqual(hist_i["events"][0].get("allowed_files"), ["src/a.py"])
+            self.assertEqual(hist_i["events"][1].get("allowed_files"), ["src/b.py"])
+            tel_lines_i = [
+                json.loads(ln)
+                for ln in tel_path_i.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_i), 1)
+            self.assertIs(tel_lines_i[0].get("should_trip"), False)
         finally:
             _cleanup_scratch_dir(scratch, base, base_existed)
 
