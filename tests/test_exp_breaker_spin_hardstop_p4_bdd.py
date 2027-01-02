@@ -1594,6 +1594,282 @@ class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
             ]
             self.assertEqual(len(tel_lines_j2), 2)
             self.assertIs(tel_lines_j2[1].get("should_trip"), True)
+
+            # --- Sub-scenario K: editing # / // lines inside a multi-line string must NOT become EMPTY or false-trip ---
+            fx_k = _setup_project_workspace(scratch, "sub-k")
+            _write_text(
+                fx_k["app_py"],
+                'PROMPT = """\n# Mode: initial\n// Submode: v0\n"""\n',
+            )
+            _git(fx_k["repo"], "add", "src/app.py")
+            _git(fx_k["repo"], "commit", "-q", "-m", "chore: init sub-k multiline prompt")
+
+            run_dir_k = scratch / "run-k"
+            run_dir_k.mkdir(parents=True, exist_ok=True)
+            rp_k = run_dir_k / "review-pack.md"
+            hs_path_k = run_dir_k / "hard-stop.json"
+            hist_path_k = run_dir_k / "breaker-history.json"
+            tel_path_k = run_dir_k / "routing-telemetry.jsonl"
+
+            _write_text(
+                fx_k["app_py"],
+                'PROMPT = """\n# Mode: review\n// Submode: v1\n"""\n',
+            )
+            r1_k = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_k["repo"]),
+                    "--milestones",
+                    str(fx_k["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_k["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_k),
+                    "--output",
+                    str(rp_k),
+                ],
+            )
+            self.assertEqual(r1_k.returncode, 0, r1_k.stderr)
+            self.assertFalse(hs_path_k.exists(), "hard-stop.json must not exist after K round 1")
+            hist_k1 = json.loads(hist_path_k.read_text(encoding="utf-8"))
+            fp_k1 = hist_k1["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_k1, "EMPTY")
+
+            _write_text(
+                fx_k["app_py"],
+                'PROMPT = """\n# Mode: approve\n// Submode: v2\n"""\n',
+            )
+            r2_k = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_k["repo"]),
+                    "--milestones",
+                    str(fx_k["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_k["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_k),
+                    "--output",
+                    str(rp_k),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境K多行字串內以#或//開頭之有效內容修改產出互異指紋且不誤判EMPTY或誤停
+            self.assertEqual(r2_k.returncode, 0, r2_k.stderr)
+            self.assertFalse(hs_path_k.exists(), "hard-stop.json must not exist after K round 2")
+            hist_k2 = json.loads(hist_path_k.read_text(encoding="utf-8"))
+            fp_k2 = hist_k2["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_k2, "EMPTY")
+            self.assertNotEqual(fp_k2, fp_k1)
+            tel_lines_k2 = [
+                json.loads(ln)
+                for ln in tel_path_k.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_k2), 2)
+            self.assertIs(tel_lines_k2[1].get("should_trip"), False)
+
+            # --- Sub-scenario L: untracked text file comment-only edits must trip hard-stop, substantive edits must proceed ---
+            fx_l = _setup_project_workspace(scratch, "sub-l")
+            _write_text(
+                fx_l["milestones"],
+                "# Milestones: ebsh-p6-l\n"
+                "Plan-Audit-Status: reviewed\n\n"
+                "## 規劃總覽\nSub-scenario L\n\n"
+                "## 介面契約與共用規範\nShared contract v1\n\n"
+                "## 里程碑清單\n\n"
+                "### M1: Core\n"
+                "- **目標**：Verify M1\n"
+                "- **子任務**：\n"
+                "  - [ ] Task 1\n"
+                "- **允許修改檔案**：`src/app.py`, `src/new.py`\n"
+                "- **禁止修改檔案**：`無`\n"
+                "- **自動化驗收指令**：`echo ok`\n"
+                "- **對應驗收標準**：AC-1\n\n"
+                "## 平行工作軌與風險控管\nNone\n",
+            )
+            new_py_l = fx_l["repo"] / "src" / "new.py"
+
+            run_dir_l_code = scratch / "run-l-code"
+            run_dir_l_code.mkdir(parents=True, exist_ok=True)
+            rp_l_code = run_dir_l_code / "review-pack.md"
+            hs_path_l_code = run_dir_l_code / "hard-stop.json"
+            hist_path_l_code = run_dir_l_code / "breaker-history.json"
+
+            _write_text(new_py_l, "x = 1\n")
+            r1_lc = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_l["repo"]),
+                    "--milestones",
+                    str(fx_l["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_l["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_l_code),
+                    "--output",
+                    str(rp_l_code),
+                ],
+            )
+            self.assertEqual(r1_lc.returncode, 0, r1_lc.stderr)
+            self.assertFalse(hs_path_l_code.exists())
+
+            _write_text(new_py_l, "x = 2\n")
+            r2_lc = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_l["repo"]),
+                    "--milestones",
+                    str(fx_l["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_l["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_l_code),
+                    "--output",
+                    str(rp_l_code),
+                ],
+            )
+            self.assertEqual(r2_lc.returncode, 0, r2_lc.stderr)
+            self.assertFalse(hs_path_l_code.exists())
+            hist_lc = json.loads(hist_path_l_code.read_text(encoding="utf-8"))
+            fp_lc1 = hist_lc["events"][0].get("diff_fingerprint")
+            fp_lc2 = hist_lc["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_lc1, "EMPTY")
+            self.assertNotEqual(fp_lc2, "EMPTY")
+            self.assertNotEqual(fp_lc2, fp_lc1)
+
+            new_py_l.unlink()
+            run_dir_l_spin = scratch / "run-l-spin"
+            run_dir_l_spin.mkdir(parents=True, exist_ok=True)
+            rp_l_spin = run_dir_l_spin / "review-pack.md"
+            hs_path_l_spin = run_dir_l_spin / "hard-stop.json"
+            hist_path_l_spin = run_dir_l_spin / "breaker-history.json"
+            tel_path_l_spin = run_dir_l_spin / "routing-telemetry.jsonl"
+
+            _write_text(new_py_l, "# comment 1\n")
+            r1_ls = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_l["repo"]),
+                    "--milestones",
+                    str(fx_l["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_l["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_l_spin),
+                    "--output",
+                    str(rp_l_spin),
+                ],
+            )
+            self.assertEqual(r1_ls.returncode, 0, r1_ls.stderr)
+            self.assertFalse(hs_path_l_spin.exists())
+            hist_ls1 = json.loads(hist_path_l_spin.read_text(encoding="utf-8"))
+            self.assertEqual(hist_ls1["events"][0].get("diff_fingerprint"), "EMPTY")
+
+            _write_text(new_py_l, "# comment 2\n")
+            r2_ls = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_l["repo"]),
+                    "--milestones",
+                    str(fx_l["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_l["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_l_spin),
+                    "--output",
+                    str(rp_l_spin),
+                ],
+            )
+            self.assertEqual(r2_ls.returncode, 0, r2_ls.stderr)
+            hist_ls2 = json.loads(hist_path_l_spin.read_text(encoding="utf-8"))
+            self.assertEqual(hist_ls2["events"][1].get("diff_fingerprint"), "EMPTY")
+            tel_lines_ls2 = [
+                json.loads(ln)
+                for ln in tel_path_l_spin.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_ls2), 2)
+            self.assertIs(tel_lines_ls2[1].get("should_trip"), True)
+            self.assertTrue(hs_path_l_spin.is_file(), "hard-stop.json must exist after L spin round 2")
+            hs_ls = json.loads(hs_path_l_spin.read_text(encoding="utf-8"))
+            self.assertTrue(
+                any(
+                    isinstance(r, str) and r.startswith("no_progress_rounds:")
+                    for r in hs_ls.get("reason_codes", [])
+                ),
+                f"Expected no_progress_rounds:* in reason_codes, got {hs_ls.get('reason_codes')!r}",
+            )
+
+            _write_text(new_py_l, "# comment 3\n")
+            r3_ls = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_l["repo"]),
+                    "--milestones",
+                    str(fx_l["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--request",
+                    str(fx_l["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_l_spin),
+                    "--output",
+                    str(rp_l_spin),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境L未追蹤文字檔連續純註解修改收斂EMPTY觸發停派而實質程式碼修改正常放行
+            self.assertEqual(
+                r3_ls.returncode,
+                1,
+                f"Sub-scenario L spin round 3 expected entry guard exit 1, got {r3_ls.returncode}:\n{r3_ls.stderr}",
+            )
         finally:
             _cleanup_scratch_dir(scratch, base, base_existed)
 

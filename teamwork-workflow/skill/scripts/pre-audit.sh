@@ -1953,12 +1953,14 @@ run_dir_post_checks() {
   should_trip_flag=$(PYTHONDONTWRITEBYTECODE=1 "$py_bin" -B -c '
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
 import stat
 import subprocess
 import sys
+import tokenize
 from datetime import datetime
 
 (
@@ -2037,32 +2039,327 @@ if os.path.lexists(progress_p):
 # (b) Compute observation event & update breaker-history.json
 outcome = "failure" if hard_block else "success"
 
-def substantive_text_lines(text):
+_GENERIC_HASH_DIRECTIVE_RE = re.compile(
+    r"^#(?:include|define|ifdef|ifndef|if|elif|else|endif|pragma|error|line)\b"
+)
+_HEREDOC_DELIM_RE = re.compile(
+    r"^(-?)[ \t]*(?:\x27([^\x27]+)\x27|\"([^\"]+)\"|\\([A-Za-z_][A-Za-z0-9_.-]*)|([A-Za-z_][A-Za-z0-9_.-]*))(?=[ \t]*(?:[|&)>#]|$))"
+)
+
+def _detect_lang_family(norm_text, rel_path=""):
+    base = os.path.basename(rel_path).lower() if rel_path else ""
+    _, ext = os.path.splitext(base)
+    first_line = norm_text.split("\n", 1)[0].strip().lower()
+    is_shebang = first_line.startswith("#!")
+    if ext in (".py", ".pyw", ".pyi") or (is_shebang and "python" in first_line):
+        return "python"
+    if ext in (
+        ".md",
+        ".markdown",
+        ".json",
+        ".csv",
+        ".tsv",
+        ".html",
+        ".htm",
+        ".xml",
+        ".txt",
+        ".rst",
+    ):
+        return "none"
+    if (
+        ext
+        in (
+            ".c",
+            ".cc",
+            ".cpp",
+            ".cxx",
+            ".h",
+            ".hh",
+            ".hpp",
+            ".rs",
+            ".go",
+            ".js",
+            ".jsx",
+            ".ts",
+            ".tsx",
+            ".mjs",
+            ".cjs",
+            ".java",
+            ".kt",
+            ".kts",
+            ".swift",
+            ".cs",
+            ".scala",
+            ".dart",
+        )
+        or (is_shebang and ("node" in first_line or "deno" in first_line))
+    ):
+        return "slash"
+    if (
+        ext
+        in (
+            ".sh",
+            ".bash",
+            ".zsh",
+            ".ksh",
+            ".yml",
+            ".yaml",
+            ".toml",
+            ".conf",
+            ".cfg",
+            ".ini",
+            ".env",
+            ".properties",
+            ".rb",
+            ".pl",
+            ".r",
+        )
+        or base in ("makefile", "dockerfile", ".gitignore")
+        or (is_shebang and any(tok in first_line for tok in ("sh", "bash", "zsh")))
+    ):
+        return "hash"
+    return "generic"
+
+def _python_substantive_lines(norm_text):
+    lines = norm_text.split("\n")
+    comment_spans = {}
+    code_lines = set()
+    err_start_line = len(lines) + 1
+    ignored_tokens = {
+        tokenize.COMMENT,
+        tokenize.NL,
+        tokenize.NEWLINE,
+        tokenize.INDENT,
+        tokenize.DEDENT,
+        tokenize.ENCODING,
+        tokenize.ENDMARKER,
+    }
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(norm_text).readline):
+            srow, scol = tok.start
+            erow, _ = tok.end
+            if tok.type == tokenize.COMMENT:
+                comment_spans[srow] = scol
+            elif tok.type not in ignored_tokens:
+                for r in range(srow, erow + 1):
+                    code_lines.add(r)
+    except (tokenize.TokenError, IndentationError) as exc:
+        if isinstance(exc, IndentationError) and getattr(exc, "lineno", None):
+            err_start_line = exc.lineno
+        elif (
+            len(exc.args) >= 2
+            and isinstance(exc.args[1], tuple)
+            and exc.args[1]
+            and isinstance(exc.args[1][0], int)
+        ):
+            err_start_line = exc.args[1][0]
+        else:
+            err_start_line = 1
     out = []
-    for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        s = ln.strip()
-        if not s or s.startswith("#") or s.startswith("//"):
-            continue
-        out.append(ln)
+    for idx, line in enumerate(lines, start=1):
+        if idx >= err_start_line:
+            if line.strip():
+                out.append(line)
+        elif idx in comment_spans:
+            cut = line[:comment_spans[idx]].rstrip(" \t")
+            if cut.strip() or idx in code_lines:
+                out.append(cut)
+        elif idx in code_lines:
+            out.append(line)
+        elif line.strip():
+            out.append(line)
     return out
+
+def _has_closing_delim_on_line(ln, start_idx, delim):
+    i = start_idx
+    n = len(ln)
+    while i < n:
+        ch = ln[i]
+        if ch == "\\":
+            if i + 1 >= n:
+                return True
+            i += 2
+            continue
+        if ch == delim:
+            return True
+        i += 1
+    return False
+
+def _extract_heredoc_delim(ln, pos):
+    m = _HEREDOC_DELIM_RE.match(ln[pos + 2 :])
+    if not m:
+        return None
+    delim = m.group(2) or m.group(3) or m.group(4) or m.group(5)
+    if not delim:
+        return None
+    return (delim, bool(m.group(1)), pos + 2 + m.end())
+
+def _scan_substantive_lines(norm_text, mode):
+    if mode == "none":
+        return [ln for ln in norm_text.split("\n") if ln.strip()]
+    lines = norm_text.split("\n")
+    out = []
+    in_quote = None
+    in_block_comment = False
+    heredoc_queue = []
+    allow_slash = mode in ("slash", "generic")
+    allow_hash = mode in ("hash", "generic")
+    allow_heredoc = mode in ("hash", "generic")
+    allow_triple_single = mode in ("hash", "generic")
+    allow_triple_double = mode in ("slash", "hash", "generic")
+    allow_backtick_multiline = mode in ("slash", "generic")
+    single_line_quotes = mode == "slash"
+    total_lines = len(lines)
+    for idx, ln in enumerate(lines, start=1):
+        if heredoc_queue:
+            h_delim, h_strip = heredoc_queue[0]
+            if not (idx == total_lines and ln == ""):
+                out.append(ln)
+            cand = ln.lstrip("\t") if h_strip else ln
+            if cand == h_delim:
+                heredoc_queue.pop(0)
+            continue
+        if (
+            idx == 1
+            and allow_hash
+            and ln.startswith("#!")
+            and not in_quote
+            and not in_block_comment
+        ):
+            out.append(ln)
+            continue
+        i = 0
+        n = len(ln)
+        buf = []
+        started_in_quote = in_quote is not None
+        line_cont = False
+        while i < n:
+            if in_block_comment:
+                end_bc = ln.find("*/", i)
+                if end_bc == -1:
+                    i = n
+                    break
+                in_block_comment = False
+                i = end_bc + 2
+                continue
+            if in_quote is not None:
+                if ln[i] == "\\":
+                    if i + 1 < n:
+                        buf.append(ln[i : i + 2])
+                        i += 2
+                        continue
+                    buf.append("\\")
+                    line_cont = True
+                    i += 1
+                    continue
+                if ln.startswith(in_quote, i):
+                    buf.append(in_quote)
+                    i += len(in_quote)
+                    in_quote = None
+                    continue
+                buf.append(ln[i])
+                i += 1
+                continue
+            if allow_triple_double and ln.startswith("\"\"\"", i):
+                in_quote = "\"\"\""
+                buf.append("\"\"\"")
+                i += 3
+                continue
+            if allow_triple_single and ln.startswith("\x27\x27\x27", i):
+                in_quote = "\x27\x27\x27"
+                buf.append("\x27\x27\x27")
+                i += 3
+                continue
+            if allow_slash and ln.startswith("/*", i):
+                in_block_comment = True
+                i += 2
+                continue
+            if allow_slash and ln.startswith("//", i):
+                if i > 0 and ln[i - 1] == ":":
+                    buf.append("//")
+                    i += 2
+                    continue
+                break
+            if allow_hash and ln[i] == "#":
+                if mode == "generic":
+                    rest = ln[i:]
+                    if rest.startswith(("#!", "#[", "#![")) or _GENERIC_HASH_DIRECTIVE_RE.match(rest):
+                        buf.append(rest)
+                        i = n
+                        break
+                break
+            if allow_heredoc and ln.startswith("\x3c\x3c", i):
+                if ln.startswith("\x3c\x3c\x3c", i) or ln.startswith("\x3c\x3c=", i):
+                    buf.append(ln[i : i + 3])
+                    i += 3
+                    continue
+                hd = _extract_heredoc_delim(ln, i)
+                if hd is not None:
+                    h_delim, h_strip, next_i = hd
+                    heredoc_queue.append((h_delim, h_strip))
+                    buf.append(ln[i:next_i])
+                    i = next_i
+                    continue
+            if ln[i] == "\"":
+                in_quote = "\""
+                buf.append("\"")
+                i += 1
+                continue
+            if ln[i] == "\x27":
+                if single_line_quotes and not _has_closing_delim_on_line(ln, i + 1, "\x27"):
+                    buf.append("\x27")
+                    i += 1
+                    continue
+                in_quote = "\x27"
+                buf.append("\x27")
+                i += 1
+                continue
+            if ln[i] == "`":
+                if allow_backtick_multiline or _has_closing_delim_on_line(ln, i + 1, "`"):
+                    in_quote = "`"
+                    buf.append("`")
+                    i += 1
+                    continue
+                buf.append("`")
+                i += 1
+                continue
+            buf.append(ln[i])
+            i += 1
+        if single_line_quotes and in_quote in ("\"", "\x27") and not line_cont:
+            in_quote = None
+        out_ln = "".join(buf)
+        if in_quote is None:
+            out_ln = out_ln.rstrip(" \t")
+        if started_in_quote and not (idx == total_lines and ln == ""):
+            out.append(out_ln)
+        elif out_ln.strip():
+            out.append(out_ln)
+    return out
+
+def substantive_text_lines(text, rel_path=""):
+    norm_text = text.replace("\r\n", "\n").replace("\r", "\n")
+    mode = _detect_lang_family(norm_text, rel_path)
+    if mode == "python":
+        return _python_substantive_lines(norm_text)
+    return _scan_substantive_lines(norm_text, mode)
 
 def hash_line_seq(lines):
     payload = "\n".join(f"{len(x)}:{x}" for x in lines)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 def fingerprint_text_pair(rel_path, base_text, curr_text):
-    curr_subst = substantive_text_lines(curr_text)
+    curr_subst = substantive_text_lines(curr_text, rel_path)
     if base_text is None:
         if curr_subst:
             return f"TEXT_NEW\t{rel_path}\t{hash_line_seq(curr_subst)}"
         return None
-    base_subst = substantive_text_lines(base_text)
+    base_subst = substantive_text_lines(base_text, rel_path)
     if curr_subst == base_subst:
         return None
     return f"TEXT\t{rel_path}\t{hash_line_seq(base_subst)}\t{hash_line_seq(curr_subst)}"
 
-def read_git_base_reg_blob(repo_dir, base_commit, rel_path):
-    clean_env = {
+def _git_clean_env():
+    return {
         k: v
         for k, v in os.environ.items()
         if k not in {
@@ -2074,6 +2371,42 @@ def read_git_base_reg_blob(repo_dir, base_commit, rel_path):
             "GIT_ALTERNATE_OBJECT_DIRECTORIES",
         }
     }
+
+def is_git_binary_attr(repo_dir, rel_path):
+    if not repo_dir:
+        return False
+    res = subprocess.run(
+        ["git", "-C", repo_dir, "check-attr", "diff", "--", rel_path],
+        env=_git_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        return False
+    out = res.stdout.strip()
+    return out.endswith(": diff: unset") or out.endswith(": diff: binary")
+
+def fingerprint_untracked_regular(rel_path, raw_bytes, mode_int=0o644, repo_dir=None):
+    u_is_bin = (b"\x00" in raw_bytes[:8192]) or (
+        bool(repo_dir) and is_git_binary_attr(repo_dir, rel_path)
+    )
+    u_text = None
+    if not u_is_bin:
+        try:
+            u_text = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            u_is_bin = True
+    if u_is_bin:
+        return f"U_BIN\t{rel_path}\t{mode_int:o}\t{hashlib.sha256(raw_bytes).hexdigest()}"
+    u_subst = substantive_text_lines(u_text, rel_path)
+    if not u_subst:
+        if mode_int & 0o111:
+            return f"U_EXEC_EMPTY\t{rel_path}\t{mode_int:o}"
+        return None
+    return f"U_TEXT\t{rel_path}\t{mode_int:o}\t{hash_line_seq(u_subst)}"
+
+def read_git_base_reg_blob(repo_dir, base_commit, rel_path):
+    clean_env = _git_clean_env()
     ref = base_commit.strip() if base_commit and base_commit.strip() else "HEAD"
     chk = subprocess.run(
         ["git", "-C", repo_dir, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
@@ -2236,14 +2569,21 @@ if os.path.isfile(untracked_path):
             if not rel:
                 continue
             full_u = os.path.join(inspect_dir, rel)
-            if os.path.islink(full_u):
+            if not os.path.lexists(full_u):
+                continue
+            st_u = os.lstat(full_u)
+            if stat.S_ISLNK(st_u.st_mode):
                 target = os.readlink(full_u)
                 h = hashlib.sha256(target.encode("utf-8", errors="replace")).hexdigest()
                 untracked_entries.append(f"L:{rel}:{h}")
-            elif os.path.isfile(full_u):
+            elif stat.S_ISREG(st_u.st_mode):
                 with open(full_u, "rb") as ufh:
-                    h = hashlib.sha256(ufh.read()).hexdigest()
-                untracked_entries.append(f"F:{rel}:{h}")
+                    u_bytes = ufh.read()
+                u_entry = fingerprint_untracked_regular(
+                    rel, u_bytes, stat.S_IMODE(st_u.st_mode), inspect_dir
+                )
+                if u_entry is not None:
+                    untracked_entries.append(u_entry)
 
 if not effective_lines and not untracked_entries:
     diff_fingerprint = "EMPTY"
