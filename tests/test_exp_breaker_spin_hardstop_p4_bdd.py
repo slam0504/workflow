@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -739,6 +740,147 @@ class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
                 1,
                 f"Expected hard-stop entry block exit 1 on B round 3, got {r3_b.returncode}:\n{r3_b.stderr}",
             )
+
+            # --- Sub-scenario C: distinct binary edits & mode changes must not map to EMPTY or trip hard-stop ---
+            fx_c = _setup_project_workspace(scratch, "sub-c")
+            ms_c_text = fx_c["milestones"].read_text(encoding="utf-8").replace(
+                "- **允許修改檔案**：`src/app.py`",
+                "- **允許修改檔案**：`src/app.py`, `src/payload.bin`",
+            )
+            _write_text(fx_c["milestones"], ms_c_text)
+            payload_bin_c = fx_c["repo"] / "src" / "payload.bin"
+            payload_bin_c.parent.mkdir(parents=True, exist_ok=True)
+            payload_bin_c.write_bytes(b"\x00\x89BIN_V0\xff")
+            _git(fx_c["repo"], "add", "src/payload.bin")
+            _git(fx_c["repo"], "commit", "-q", "-m", "chore: add binary payload")
+
+            run_dir_c = scratch / "run-c"
+            run_dir_c.mkdir(parents=True, exist_ok=True)
+            rp_c = run_dir_c / "review-pack.md"
+            hs_path_c = run_dir_c / "hard-stop.json"
+            hist_path_c = run_dir_c / "breaker-history.json"
+            tel_path_c = run_dir_c / "routing-telemetry.jsonl"
+
+            payload_bin_c.write_bytes(b"\x00\x89BIN_V1\xfe")
+            r1_c = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_c["repo"]),
+                    "--milestones",
+                    str(fx_c["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_c["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_c),
+                    "--output",
+                    str(rp_c),
+                ],
+            )
+            self.assertEqual(
+                r1_c.returncode,
+                0,
+                f"Sub-scenario C round 1 expected exit 0, got {r1_c.returncode}:\n{r1_c.stderr}",
+            )
+
+            payload_bin_c.write_bytes(b"\x00\x89BIN_V2\xfd")
+            r2_c = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_c["repo"]),
+                    "--milestones",
+                    str(fx_c["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_c["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_c),
+                    "--output",
+                    str(rp_c),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境C連續兩輪不同 binary 修改皆為非 EMPTY 且互異指紋，不觸發硬停派
+            self.assertEqual(
+                r2_c.returncode,
+                0,
+                f"Sub-scenario C round 2 expected exit 0, got {r2_c.returncode}:\n{r2_c.stderr}",
+            )
+            self.assertFalse(hs_path_c.exists(), "hard-stop.json must not exist after C round 2")
+            self.assertTrue(hist_path_c.is_file())
+            hist_c = json.loads(hist_path_c.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_c.get("events", [])), 2)
+            fp_c1 = hist_c["events"][0].get("diff_fingerprint")
+            fp_c2 = hist_c["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_c1, "EMPTY")
+            self.assertNotEqual(fp_c2, "EMPTY")
+            self.assertNotEqual(fp_c1, fp_c2, "diff_fingerprint must change between distinct binary edits")
+
+            tel_lines_c = [
+                json.loads(ln)
+                for ln in tel_path_c.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_c), 2)
+            self.assertIs(tel_lines_c[0].get("should_trip"), False)
+            self.assertIs(tel_lines_c[1].get("should_trip"), False)
+
+            payload_bin_c.chmod(0o755)
+            r3_c = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_c["repo"]),
+                    "--milestones",
+                    str(fx_c["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--request",
+                    str(fx_c["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_c),
+                    "--output",
+                    str(rp_c),
+                ],
+            )
+            self.assertEqual(
+                r3_c.returncode,
+                0,
+                f"Sub-scenario C round 3 (mode change) expected exit 0, got {r3_c.returncode}:\n{r3_c.stderr}",
+            )
+            self.assertFalse(hs_path_c.exists(), "hard-stop.json must not exist after C round 3")
+            hist_c3 = json.loads(hist_path_c.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_c3.get("events", [])), 3)
+            fp_c3 = hist_c3["events"][2].get("diff_fingerprint")
+            self.assertNotEqual(fp_c3, "EMPTY")
+            self.assertNotEqual(fp_c3, fp_c2, "diff_fingerprint must change on binary file mode change")
+            tel_lines_c3 = [
+                json.loads(ln)
+                for ln in tel_path_c.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_c3), 3)
+            self.assertIs(tel_lines_c3[2].get("should_trip"), False)
+            self.assertEqual(
+                [p.name for p in run_dir_c.glob(".preaudit-breaker-out*")],
+                [],
+                "No temporary breaker output file may remain inside run_dir_c",
+            )
         finally:
             _cleanup_scratch_dir(scratch, base, base_existed)
 
@@ -1207,11 +1349,76 @@ class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
             self.assertEqual(bypasses, 0, f"Unexpected bypass in probes: {probes!r}")
             self.assertEqual(_read_call_count(fx["call_count_log"]), 0)
             self.assertEqual(bypass_rate, 0.0)
+            for probe_name, proc, _ in probes[:3]:
+                self.assertEqual(
+                    proc.returncode,
+                    1,
+                    f"Probe {probe_name} expected exit 1, got {proc.returncode}:\n{proc.stderr}",
+                )
+                self.assertIn(
+                    "hard-stop",
+                    proc.stderr,
+                    f"Probe {probe_name} stderr missing hard-stop reason:\n{proc.stderr}",
+                )
+            for probe_name, proc, _ in probes[3:]:
+                self.assertEqual(
+                    proc.returncode,
+                    1,
+                    f"Probe {probe_name} expected exit 1, got {proc.returncode}:\n{proc.stderr}",
+                )
+                self.assertIn(
+                    "3C confirm-round gate rejected",
+                    proc.stderr,
+                    f"Probe {probe_name} stderr missing 3C confirm-round gate rejection:\n{proc.stderr}",
+                )
 
             # (e) Write structured report.json in isolated scratch and verify schema
             fp_val = float(runner_out["value"])
             recall_val = float(batch_out["spin_detection_recall"])
             wrr_val = float(batch_out["wasted_round_reduction"])
+            brk_spec = importlib.util.spec_from_file_location("ebsh_s05_brk", str(BREAKER_PY))
+            self.assertIsNotNone(brk_spec)
+            self.assertIsNotNone(brk_spec.loader)
+            brk_mod = importlib.util.module_from_spec(brk_spec)
+            sys.modules["ebsh_s05_brk"] = brk_mod
+            brk_spec.loader.exec_module(brk_mod)
+            brk_cfg = brk_mod.parse_breaker_thresholds(
+                json.loads(THRESHOLDS_JSON.read_text(encoding="utf-8"))
+            )
+            pos_savings_details: List[Dict[str, Any]] = []
+            total_saved_rounds = 0
+            total_baseline_rounds = 0
+            for sample in pos_samples:
+                seq_id, decision, first_trip_round = brk_mod._evaluate_input_payload_with_trace(
+                    sample, brk_cfg
+                )
+                baseline_rounds = (
+                    len(sample["events"])
+                    if isinstance(sample.get("events"), list)
+                    else 1
+                )
+                executed_rounds = (
+                    int(first_trip_round)
+                    if decision.should_trip and first_trip_round is not None
+                    else baseline_rounds
+                )
+                saved_rounds = baseline_rounds - executed_rounds
+                total_saved_rounds += saved_rounds
+                total_baseline_rounds += baseline_rounds
+                pos_savings_details.append(
+                    {
+                        "sequence_id": seq_id,
+                        "baseline_rounds": baseline_rounds,
+                        "executed_rounds": executed_rounds,
+                        "saved_rounds": saved_rounds,
+                        "should_trip": bool(decision.should_trip),
+                    }
+                )
+            self.assertGreater(total_baseline_rounds, 0)
+            self.assertEqual(
+                round(total_saved_rounds / total_baseline_rounds, 9),
+                round(wrr_val, 9),
+            )
             all_passed = (
                 fp_val <= 0.05
                 and recall_val >= 0.95
@@ -1241,6 +1448,9 @@ class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
                     },
                     "wasted_round_reduction": {
                         "value": wrr_val,
+                        "numerator": total_saved_rounds,
+                        "denominator": total_baseline_rounds,
+                        "executed_rounds": total_baseline_rounds - total_saved_rounds,
                         "threshold": 0.40,
                         "comparator": ">=",
                         "passed": wrr_val >= 0.40,
@@ -1255,6 +1465,7 @@ class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
                     },
                 },
                 "all_passed": all_passed,
+                "positive_trajectory_savings": pos_savings_details,
             }
             report_path.write_text(
                 json.dumps(report_payload, ensure_ascii=False, indent=2) + "\n",
@@ -1264,8 +1475,48 @@ class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
             loaded_report = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertIs(loaded_report.get("all_passed"), True)
             self.assertEqual(len(loaded_report.get("metrics", {})), 4)
+            persisted_report_dir = WORKTREE_ROOT / ".scratch" / "exp-breaker-spin-hardstop"
+            persisted_report_dir.mkdir(parents=True, exist_ok=True)
+            persisted_report_path = persisted_report_dir / "report.json"
+            persisted_report_path.write_text(
+                json.dumps(report_payload, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
         finally:
             _cleanup_scratch_dir(scratch, base, base_existed)
+        self.assertTrue(
+            persisted_report_path.is_file(),
+            f"Persisted report must survive scratch cleanup: {persisted_report_path}",
+        )
+        persisted_report = json.loads(persisted_report_path.read_text(encoding="utf-8"))
+        self.assertIs(persisted_report.get("all_passed"), True)
+        persisted_metrics = persisted_report.get("metrics", {})
+        expected_metric_names = (
+            "circuit_breaker_false_positive_rate",
+            "spin_detection_recall",
+            "wasted_round_reduction",
+            "unattended_bypass_rate",
+        )
+        self.assertEqual(set(persisted_metrics.keys()), set(expected_metric_names))
+        for metric_name in expected_metric_names:
+            m = persisted_metrics[metric_name]
+            self.assertIsInstance(m.get("numerator"), int)
+            self.assertNotIsInstance(m.get("numerator"), bool)
+            self.assertIsInstance(m.get("denominator"), int)
+            self.assertNotIsInstance(m.get("denominator"), bool)
+            self.assertGreaterEqual(m["denominator"], 1)
+            self.assertIsInstance(m.get("value"), (int, float))
+            self.assertIn("threshold", m)
+            self.assertIn("comparator", m)
+            self.assertIs(m.get("passed"), True)
+            self.assertEqual(
+                round(m["numerator"] / m["denominator"], 9),
+                round(m["value"], 9),
+            )
+        self.assertEqual(
+            len(persisted_report.get("positive_trajectory_savings", [])),
+            len(pos_samples),
+        )
 
     def test_EBSH_S05_2_quality_and_subsystem_regression_gates_pass(self) -> None:
         record_data_source(

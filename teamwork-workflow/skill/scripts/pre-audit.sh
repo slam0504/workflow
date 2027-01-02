@@ -1948,7 +1948,7 @@ run_dir_post_checks() {
   local hs_rc=0
 
   py_bin=$(resolve_fixture_python_bin) || exit 2
-  BREAKER_OUT_TMP=$(mktemp "${TMPDIR:-/tmp}/preaudit-breaker-out.XXXXXX") || exit 2
+  BREAKER_OUT_TMP=$(mktemp "${RUN_DIR_ABS}/.preaudit-breaker-out.XXXXXX") || exit 2
 
   should_trip_flag=$(PYTHONDONTWRITEBYTECODE=1 "$py_bin" -B -c '
 import hashlib
@@ -2035,11 +2035,24 @@ if os.path.lexists(progress_p):
 # (b) Compute observation event & update breaker-history.json
 outcome = "failure" if hard_block else "success"
 
+_STRUCTURAL_DIFF_PREFIXES = (
+    "old mode ",
+    "new mode ",
+    "new file mode ",
+    "deleted file mode ",
+    "rename from ",
+    "rename to ",
+    "copy from ",
+    "copy to ",
+)
 effective_lines = []
 if os.path.isfile(diff_raw_path):
     with open(diff_raw_path, "r", encoding="utf-8", errors="replace") as fh:
         for raw_ln in fh:
             ln = raw_ln.rstrip("\r\n")
+            if ln.startswith(_STRUCTURAL_DIFF_PREFIXES):
+                effective_lines.append(ln)
+                continue
             if ln.startswith("+++ ") or ln.startswith("--- "):
                 continue
             if not (ln.startswith("+") or ln.startswith("-")):
@@ -2049,6 +2062,33 @@ if os.path.isfile(diff_raw_path):
             if not stripped or stripped.startswith("#") or stripped.startswith("//"):
                 continue
             effective_lines.append(ln)
+
+if os.path.isfile(changed_path):
+    with open(changed_path, "r", encoding="utf-8", errors="replace") as fh:
+        for raw_rel in fh:
+            rel = raw_rel.rstrip("\r\n")
+            if not rel:
+                continue
+            full_p = os.path.join(inspect_dir, rel)
+            if not os.path.lexists(full_p):
+                effective_lines.append(f"DEL\t{rel}")
+                continue
+            st = os.lstat(full_p)
+            if stat.S_ISLNK(st.st_mode):
+                effective_lines.append(f"SYM\t{rel}\t{os.readlink(full_p)}")
+            elif stat.S_ISREG(st.st_mode):
+                with open(full_p, "rb") as bfh:
+                    raw_bytes = bfh.read()
+                is_binary = b"\x00" in raw_bytes[:8192]
+                if not is_binary:
+                    try:
+                        raw_bytes.decode("utf-8")
+                    except UnicodeDecodeError:
+                        is_binary = True
+                if is_binary:
+                    effective_lines.append(
+                        f"BIN\t{rel}\t{stat.S_IMODE(st.st_mode):o}\t{hashlib.sha256(raw_bytes).hexdigest()}"
+                    )
 
 untracked_entries = []
 if os.path.isfile(untracked_path):
@@ -2225,6 +2265,9 @@ sys.stdout.write("1" if decision.should_trip else "0")
       exit 2
     fi
   fi
+
+  rm -f "${BREAKER_OUT_TMP:-}"
+  BREAKER_OUT_TMP=""
 }
 
 if [ "$RUN_DIR_SET" -eq 1 ]; then
