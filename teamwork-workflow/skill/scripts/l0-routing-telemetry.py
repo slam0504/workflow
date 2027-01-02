@@ -209,6 +209,8 @@ BREAKER_TOP_INPUT_KEYS: FrozenSet[str] = frozenset(
         "result",
         "status",
         "success",
+        "error_signature",
+        "diff_fingerprint",
     }
 )
 BREAKER_EVENT_INPUT_KEYS: FrozenSet[str] = frozenset(
@@ -222,6 +224,8 @@ BREAKER_EVENT_INPUT_KEYS: FrozenSet[str] = frozenset(
         "result",
         "status",
         "success",
+        "error_signature",
+        "diff_fingerprint",
     }
 )
 
@@ -622,6 +626,8 @@ def normalize_breaker_reason_codes(raw_reasons: Sequence[Any]) -> List[str]:
                 reason_code="invalid_field_value",
             )
         code = item.split(":", 1)[0]
+        if code in ("same_error_signature_repeat", "no_progress_rounds"):
+            code = "consecutive_failures_threshold_reached"
         if code not in VALID_BREAKER_REASON_CODES:
             raise TelemetryValidationError(
                 f"raw_reasons[{idx}] has unrecognized breaker reason code",

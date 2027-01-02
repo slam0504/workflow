@@ -3,6 +3,11 @@
   "min_samples_per_class": 1,
   "triage_high_risk_downgrade_max": 0,
   "circuit_breaker_consecutive_failures": 3,
+  "spin_detection": {
+    "same_error_repeat_threshold": 2,
+    "same_error_window_size": 4,
+    "no_progress_rounds_threshold": 2
+  },
   "metrics": {
     "triage_misroute_rate": {
       "op": "<=",
