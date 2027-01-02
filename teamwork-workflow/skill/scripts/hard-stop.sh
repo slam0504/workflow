@@ -401,7 +401,7 @@ def write_hard_stop_in_dir(dir_fd: int, payload: dict) -> None:
         fail(f"failed replacing {HARD_STOP_NAME}: {exc}")
 
 
-def read_breaker_file(path_str: str) -> dict:
+def read_breaker_file(path_str: str) -> tuple:
     if not path_str or has_bad_chars(path_str):
         fail("invalid --from-breaker path")
     if has_forbidden_segments(path_str):
@@ -446,7 +446,7 @@ def read_breaker_file(path_str: str) -> dict:
         fail("--from-breaker JSON requires boolean should_trip")
     if "executed_abort" not in data or type(data["executed_abort"]) is not bool or data["executed_abort"] is not False:
         fail("--from-breaker JSON requires executed_abort == false")
-    return data
+    return data, (fd_st.st_dev, fd_st.st_ino), real_breaker
 
 
 def main() -> int:
@@ -513,8 +513,27 @@ def main() -> int:
             return 1
 
         if mode == "from_breaker":
-            bdata = read_breaker_file(from_breaker)
-            check_target_not_symlink(dir_fd)
+            bdata, breaker_dev_ino, real_breaker = read_breaker_file(from_breaker)
+            breaker_dir = os.path.dirname(real_breaker)
+            breaker_base = os.path.basename(real_breaker).casefold()
+            try:
+                breaker_dir_st = os.stat(breaker_dir)
+            except OSError as exc:
+                fail(f"cannot stat --from-breaker directory: {exc}")
+            if os.path.samestat(breaker_dir_st, os.fstat(dir_fd)) and (
+                breaker_base == HARD_STOP_NAME.casefold()
+                or breaker_base.startswith(".hard-stop.tmp.")
+            ):
+                fail("--from-breaker must not point to target hard-stop.json")
+            if check_target_not_symlink(dir_fd):
+                try:
+                    target_st = os.stat(HARD_STOP_NAME, dir_fd=dir_fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    target_st = None
+                except OSError as exc:
+                    fail(f"cannot stat {HARD_STOP_NAME}: {exc}")
+                if target_st is not None and (target_st.st_dev, target_st.st_ino) == breaker_dev_ino:
+                    fail("--from-breaker must not alias target hard-stop.json")
             if bdata["should_trip"] is False:
                 sys.stdout.write(
                     json.dumps(

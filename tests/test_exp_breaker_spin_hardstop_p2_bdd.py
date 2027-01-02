@@ -518,6 +518,97 @@ class ExpBreakerSpinHardstopP2BddTests(unittest.TestCase):
                     f"Expected exit 2 for CLI args {args}: rc={res.returncode}, stderr={res.stderr}",
                 )
                 self.assertFalse((clean_run / "hard-stop.json").exists())
+
+            # (g) Same-path / case-variant / hardlink --from-breaker -> exit 2, zero mutation, no temp leftovers
+            # AC-ASSERT: EBSH_S02_2 --from-breaker 指向目標 hard-stop.json、大小寫變體或同 inode hardlink 一律回傳 exit 2 且來源 bytes/SHA-256 零變動
+            same_path_run = scratch / "same-path-run"
+            same_path_run.mkdir(parents=True, exist_ok=True)
+            same_path_target = same_path_run / "hard-stop.json"
+            same_path_bytes = (
+                json.dumps(
+                    {
+                        "schema": "breaker/1",
+                        "state": "open",
+                        "should_trip": True,
+                        "executed_abort": False,
+                        "reasons": ["no_progress_rounds:2>=2"],
+                    }
+                )
+                + "\n"
+            ).encode("utf-8")
+            same_path_target.write_bytes(same_path_bytes)
+            same_path_sha = hashlib.sha256(same_path_bytes).hexdigest()
+
+            hardlink_breaker = scratch / "hardlink-breaker.json"
+            os.link(same_path_target, hardlink_breaker)
+
+            for alias_path in (
+                same_path_target,
+                same_path_run / "HARD-STOP.JSON",
+                hardlink_breaker,
+            ):
+                res_alias = _run_bash(
+                    HARD_STOP_SH,
+                    ["--from-breaker", str(alias_path), "--run-dir", str(same_path_run)],
+                )
+                self.assertEqual(
+                    res_alias.returncode,
+                    2,
+                    f"Expected exit 2 for alias {alias_path}: rc={res_alias.returncode}, stderr={res_alias.stderr}",
+                )
+                self.assertEqual(same_path_target.read_bytes(), same_path_bytes)
+                self.assertEqual(_sha256_bytes(same_path_target), same_path_sha)
+                self.assertEqual(
+                    [p.name for p in same_path_run.iterdir() if p.name.startswith(".hard-stop.tmp.")],
+                    [],
+                )
+
+            same_path_untripped_run = scratch / "same-path-untripped-run"
+            same_path_untripped_run.mkdir(parents=True, exist_ok=True)
+            same_path_untripped = same_path_untripped_run / "hard-stop.json"
+            same_path_untripped_bytes = (
+                json.dumps(
+                    {
+                        "schema": "breaker/1",
+                        "state": "closed",
+                        "should_trip": False,
+                        "executed_abort": False,
+                        "reasons": [],
+                    }
+                )
+                + "\n"
+            ).encode("utf-8")
+            same_path_untripped.write_bytes(same_path_untripped_bytes)
+            same_path_untripped_sha = hashlib.sha256(same_path_untripped_bytes).hexdigest()
+
+            hardlink_untripped = scratch / "hardlink-untripped-breaker.json"
+            os.link(same_path_untripped, hardlink_untripped)
+
+            for alias_untripped in (same_path_untripped, hardlink_untripped):
+                res_untripped_alias = _run_bash(
+                    HARD_STOP_SH,
+                    [
+                        "--from-breaker",
+                        str(alias_untripped),
+                        "--run-dir",
+                        str(same_path_untripped_run),
+                    ],
+                )
+                self.assertEqual(
+                    res_untripped_alias.returncode,
+                    2,
+                    f"Expected exit 2 for untripped alias {alias_untripped}: rc={res_untripped_alias.returncode}, stderr={res_untripped_alias.stderr}",
+                )
+                self.assertEqual(same_path_untripped.read_bytes(), same_path_untripped_bytes)
+                self.assertEqual(_sha256_bytes(same_path_untripped), same_path_untripped_sha)
+                self.assertEqual(
+                    [
+                        p.name
+                        for p in same_path_untripped_run.iterdir()
+                        if p.name.startswith(".hard-stop.tmp.")
+                    ],
+                    [],
+                )
         finally:
             _cleanup_scratch_dir(scratch, base, base_existed)
 
