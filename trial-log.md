@@ -39,3 +39,5 @@
 - **2026-12-11 | 整合者 | 草案 4.4（確認輪 3C）**：`tw-ctx-opt-s2` p1 審查於 r1–r4 連續 4 輪針對 `slice-milestone.sh` 的 `patterns_intersect` 探測遞進式 Bash glob 邊界（目錄前綴 vs glob → `[...]` 字元集 → `[[:alpha:]]` POSIX 類別 → 檔名含字面 `\*` 的 `\**`），其餘全部實作、11 項 BDD 與 305 項 unittest 均已通過。整合者依規則於連續 3 輪修正後停下向使用者說明可疑假設與 4 行根因修法，經使用者明確選擇「修正 B1 並授權單次確認輪 3C（僅審本次修正 diff）」。
 
 - 2026-12-12｜整合者｜4.6／5.1｜`swarm-research` 4.6 整合驗證時 `ac_trace.py --run` 擋下：原 `feat/swarm-research-p1-impl` 紅燈 commit `5d742b6` 缺少 `Phase: swarm-research-p1` trailer，導致 squash 後無法透過 `Reviewed-SHA` 追溯紅燈。｜重置尚未推送之本機 `feat/swarm-research` 回 `e19362b`，不對原已推送階段分支做 rebase／force push，改自 `swarm-research-base-v1` 建立 `feat/swarm-research-p1b-impl` 補齊含 `Phase: swarm-research-p1` 之紅燈 commit（`3efe892`、`red-p1b.md`）與與 `60ec4ab` 零差異實作（`8d76bee`），重送獨立覆審並執行 4.5／4.6。
+
+- 2027-01-02｜整合者｜草案 4.3／4.4／5.1｜`exp-breaker-spin-hardstop` p1 R2 獨立審查通過全部程式碼與 BDD 13 項檢查，僅擋原分支中間實作 commit `9d8c1ee` 缺 `Phase:` trailer；比照 `cli-i18n`／`tw-ctx-opt-s1` 不 rebase／force-push 已推送舊分支，改從原紅燈 commit `9b5ed1f` 切出 `feat/exp-breaker-spin-hardstop-p1-domain-spin-v2` 提交與 `cd9281c` 零差異且含完整 `Phase: exp-breaker-spin-hardstop-p1` 之綠燈 commit `cd3fdd8` 送 R3 覆審。
