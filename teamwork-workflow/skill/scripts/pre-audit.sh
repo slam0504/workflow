@@ -2054,7 +2054,7 @@ if os.path.isfile(diff_raw_path):
     cur_structural = []
     cur_idx = []
     cur_bin = []
-    cur_text = []
+    cur_hunks = []
     cur_has_hunk = False
     cur_is_bin = False
     cur_paths = set()
@@ -2071,7 +2071,12 @@ if os.path.isfile(diff_raw_path):
         else:
             if cur_has_hunk:
                 text_hunk_paths.update(cur_paths)
-            effective_lines.extend(cur_text)
+            non_empty_hunks = [(coord, h_lines) for coord, h_lines in cur_hunks if h_lines]
+            if non_empty_hunks:
+                effective_lines.append(cur_header)
+                for coord, h_lines in non_empty_hunks:
+                    effective_lines.append(f"@@ {coord}")
+                    effective_lines.extend(h_lines)
 
     with open(diff_raw_path, "r", encoding="utf-8", errors="replace") as fh:
         for raw_ln in fh:
@@ -2082,7 +2087,7 @@ if os.path.isfile(diff_raw_path):
                 cur_structural = []
                 cur_idx = []
                 cur_bin = []
-                cur_text = []
+                cur_hunks = []
                 cur_has_hunk = False
                 cur_is_bin = False
                 cur_paths = set()
@@ -2120,6 +2125,9 @@ if os.path.isfile(diff_raw_path):
                 continue
             if ln.startswith("@@ "):
                 cur_has_hunk = True
+                m = re.match(r"^@@\s+(-\d+(?:,\d+)?)\s+\+\d+(?:,\d+)?\s+@@", ln)
+                coord = m.group(1) if m else ln
+                cur_hunks.append([coord, []])
                 continue
             if not (ln.startswith("+") or ln.startswith("-")):
                 continue
@@ -2127,7 +2135,9 @@ if os.path.isfile(diff_raw_path):
             stripped = body.strip()
             if not stripped or stripped.startswith("#") or stripped.startswith("//"):
                 continue
-            cur_text.append(ln)
+            if not cur_hunks:
+                cur_hunks.append(["PRE", []])
+            cur_hunks[-1][1].append(ln)
     _flush_diff_section()
 
 if os.path.isfile(changed_path):
@@ -2212,6 +2222,8 @@ event_obj = {
 }
 if changed_files:
     event_obj["changed_files"] = changed_files
+if allowed_files is not None:
+    event_obj["allowed_files"] = list(allowed_files)
 
 if outcome == "failure":
     err_parts = []
@@ -2261,6 +2273,11 @@ else:
 
 if not history.get("sequence_id"):
     history["sequence_id"] = task_id
+prev_top_allowed = history.get("allowed_files")
+if isinstance(prev_top_allowed, list):
+    for prev_ev in history.get("events", []):
+        if isinstance(prev_ev, dict) and "allowed_files" not in prev_ev:
+            prev_ev["allowed_files"] = list(prev_top_allowed)
 if allowed_files is not None:
     history["allowed_files"] = allowed_files
 history.setdefault("events", []).append(event_obj)

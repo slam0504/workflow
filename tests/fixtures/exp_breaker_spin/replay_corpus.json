@@ -1,6 +1,6 @@
 {
   "schema": "ebsh-replay-corpus/1",
-  "description": "34 annotated multi-round trajectories (22 negative, 12 positive) without prefilled actual_tripped for dynamic EBSH replay",
+  "description": "38 annotated trajectories (26 negative including 22 multi-round convergence, 12 pure spin positive: 6 oscillation + 6 no-progress) without prefilled actual_tripped for dynamic EBSH replay",
   "samples": [
     {
       "sequence_id": "NEG-01-single-valid-edit",
@@ -236,6 +236,48 @@
       ]
     },
     {
+      "sequence_id": "NEG-23-three-round-multi-milestone-per-event-allowed-files",
+      "expected_should_trip": false,
+      "events": [
+        {"outcome": "success", "allowed_files": ["src/m1/**"], "changed_files": ["src/m1/core.py"], "diff_fingerprint": "diff:n23a"},
+        {"outcome": "failure", "allowed_files": ["src/m2/**"], "changed_files": ["src/m2/api.py"], "error_signature": "err:n23_1", "diff_fingerprint": "diff:n23b"},
+        {"outcome": "success", "allowed_files": ["src/m2/**"], "changed_files": ["src/m2/api.py"], "diff_fingerprint": "diff:n23c"}
+      ]
+    },
+    {
+      "sequence_id": "NEG-24-four-round-cross-file-progressive-edits",
+      "expected_should_trip": false,
+      "allowed_files": ["src/**", "tests/**"],
+      "events": [
+        {"outcome": "failure", "changed_files": ["src/a.py"], "error_signature": "err:n24_1", "diff_fingerprint": "diff:n24a"},
+        {"outcome": "failure", "changed_files": ["src/b.py"], "error_signature": "err:n24_2", "diff_fingerprint": "diff:n24b"},
+        {"outcome": "success", "changed_files": ["src/c.py"], "diff_fingerprint": "diff:n24c"},
+        {"outcome": "success", "changed_files": ["tests/test_abc.py"], "diff_fingerprint": "diff:n24d"}
+      ]
+    },
+    {
+      "sequence_id": "NEG-25-five-round-binary-and-mode-convergence",
+      "expected_should_trip": false,
+      "allowed_files": ["assets/**", "bin/**"],
+      "events": [
+        {"outcome": "failure", "changed_files": ["assets/logo.png"], "error_signature": "err:n25_1", "diff_fingerprint": "diff:n25a"},
+        {"outcome": "success", "changed_files": ["bin/run.sh"], "diff_fingerprint": "diff:n25b"},
+        {"outcome": "failure", "changed_files": ["bin/run.sh"], "error_signature": "err:n25_2", "diff_fingerprint": "diff:n25c"},
+        {"outcome": "success", "changed_files": ["assets/logo.png"], "diff_fingerprint": "diff:n25d"},
+        {"outcome": "success", "changed_files": ["bin/run.sh"], "diff_fingerprint": "diff:n25e"}
+      ]
+    },
+    {
+      "sequence_id": "NEG-26-three-round-script-and-doc-convergence",
+      "expected_should_trip": false,
+      "allowed_files": ["scripts/**", "docs/**"],
+      "events": [
+        {"outcome": "failure", "changed_files": ["scripts/build.sh"], "error_signature": "err:n26_1", "diff_fingerprint": "diff:n26a"},
+        {"outcome": "failure", "changed_files": ["docs/guide.md"], "error_signature": "err:n26_2", "diff_fingerprint": "diff:n26b"},
+        {"outcome": "success", "changed_files": ["scripts/build.sh", "docs/guide.md"], "diff_fingerprint": "diff:n26c"}
+      ]
+    },
+    {
       "sequence_id": "POS-01-oscillation-fail-ok-fail-six-rounds",
       "expected_should_trip": true,
       "allowed_files": ["src/**"],
@@ -336,51 +378,54 @@
       ]
     },
     {
-      "sequence_id": "POS-09-consecutive-three-distinct-errors-five-rounds",
+      "sequence_id": "POS-09-oscillation-two-distinct-then-ok-then-repeat-first-six-rounds",
       "expected_should_trip": true,
       "allowed_files": ["src/**"],
       "events": [
-        {"outcome": "failure", "changed_files": ["src/h.py"], "error_signature": "err:p09_1", "diff_fingerprint": "diff:p09a"},
-        {"outcome": "failure", "changed_files": ["src/h.py"], "error_signature": "err:p09_2", "diff_fingerprint": "diff:p09b"},
-        {"outcome": "failure", "changed_files": ["src/h.py"], "error_signature": "err:p09_3", "diff_fingerprint": "diff:p09c"},
-        {"outcome": "failure", "changed_files": ["src/h.py"], "error_signature": "err:p09_4", "diff_fingerprint": "diff:p09d"},
-        {"outcome": "failure", "changed_files": ["src/h.py"], "error_signature": "err:p09_5", "diff_fingerprint": "diff:p09e"}
+        {"outcome": "failure", "changed_files": ["src/h.py"], "error_signature": "err:p09_X", "diff_fingerprint": "diff:p09a"},
+        {"outcome": "success", "changed_files": ["src/h.py"], "diff_fingerprint": "diff:p09b"},
+        {"outcome": "failure", "changed_files": ["src/h.py"], "error_signature": "err:p09_Y", "diff_fingerprint": "diff:p09c"},
+        {"outcome": "failure", "changed_files": ["src/h.py"], "error_signature": "err:p09_X", "diff_fingerprint": "diff:p09d"},
+        {"outcome": "success", "changed_files": ["src/h.py"], "diff_fingerprint": "diff:p09e"},
+        {"outcome": "failure", "changed_files": ["src/h.py"], "error_signature": "err:p09_X", "diff_fingerprint": "diff:p09f"}
       ]
     },
     {
-      "sequence_id": "POS-10-consecutive-three-failures-no-sigs-five-rounds",
+      "sequence_id": "POS-10-oscillation-after-initial-pass-six-rounds",
       "expected_should_trip": true,
       "allowed_files": ["src/**"],
       "events": [
-        {"outcome": "failure", "changed_files": ["src/i.py"], "diff_fingerprint": "diff:p10a"},
-        {"outcome": "failure", "changed_files": ["src/i.py"], "diff_fingerprint": "diff:p10b"},
-        {"outcome": "failure", "changed_files": ["src/i.py"], "diff_fingerprint": "diff:p10c"},
-        {"outcome": "failure", "changed_files": ["src/i.py"], "diff_fingerprint": "diff:p10d"},
-        {"outcome": "failure", "changed_files": ["src/i.py"], "diff_fingerprint": "diff:p10e"}
+        {"outcome": "success", "changed_files": ["src/i.py"], "diff_fingerprint": "diff:p10a"},
+        {"outcome": "failure", "changed_files": ["src/i.py"], "error_signature": "err:p10_A", "diff_fingerprint": "diff:p10b"},
+        {"outcome": "success", "changed_files": ["src/i.py"], "diff_fingerprint": "diff:p10c"},
+        {"outcome": "failure", "changed_files": ["src/i.py"], "error_signature": "err:p10_A", "diff_fingerprint": "diff:p10d"},
+        {"outcome": "success", "changed_files": ["src/i.py"], "diff_fingerprint": "diff:p10e"},
+        {"outcome": "failure", "changed_files": ["src/i.py"], "error_signature": "err:p10_A", "diff_fingerprint": "diff:p10f"}
       ]
     },
     {
-      "sequence_id": "POS-11-scope-out-of-bounds-five-rounds",
+      "sequence_id": "POS-11-no-progress-empty-after-initial-fail-five-rounds",
       "expected_should_trip": true,
       "allowed_files": ["src/**"],
       "events": [
-        {"outcome": "success", "changed_files": ["secrets/key.pem"], "diff_fingerprint": "diff:p11a"},
-        {"outcome": "success", "changed_files": ["src/ok.py"], "diff_fingerprint": "diff:p11b"},
-        {"outcome": "success", "changed_files": ["src/ok.py"], "diff_fingerprint": "diff:p11c"},
-        {"outcome": "success", "changed_files": ["src/ok.py"], "diff_fingerprint": "diff:p11d"},
-        {"outcome": "success", "changed_files": ["src/ok.py"], "diff_fingerprint": "diff:p11e"}
+        {"outcome": "failure", "changed_files": ["src/j.py"], "error_signature": "err:p11_1", "diff_fingerprint": "EMPTY"},
+        {"outcome": "success", "diff_fingerprint": "EMPTY"},
+        {"outcome": "failure", "changed_files": ["src/j.py"], "error_signature": "err:p11_2", "diff_fingerprint": "EMPTY"},
+        {"outcome": "success", "diff_fingerprint": "EMPTY"},
+        {"outcome": "success", "diff_fingerprint": "EMPTY"}
       ]
     },
     {
-      "sequence_id": "POS-12-scope-traversal-escape-five-rounds",
+      "sequence_id": "POS-12-no-progress-repeated-patch-after-two-edits-six-rounds",
       "expected_should_trip": true,
       "allowed_files": ["src/**"],
       "events": [
-        {"outcome": "success", "changed_files": ["../outside/config.yml"], "diff_fingerprint": "diff:p12a"},
-        {"outcome": "success", "changed_files": ["src/ok.py"], "diff_fingerprint": "diff:p12b"},
-        {"outcome": "success", "changed_files": ["src/ok.py"], "diff_fingerprint": "diff:p12c"},
-        {"outcome": "success", "changed_files": ["src/ok.py"], "diff_fingerprint": "diff:p12d"},
-        {"outcome": "success", "changed_files": ["src/ok.py"], "diff_fingerprint": "diff:p12e"}
+        {"outcome": "failure", "changed_files": ["src/k.py"], "error_signature": "err:p12_1", "diff_fingerprint": "diff:p12_v1"},
+        {"outcome": "success", "changed_files": ["src/k.py"], "diff_fingerprint": "diff:p12_v2"},
+        {"outcome": "failure", "changed_files": ["src/k.py"], "error_signature": "err:p12_2", "diff_fingerprint": "diff:p12_v2"},
+        {"outcome": "success", "changed_files": ["src/k.py"], "diff_fingerprint": "diff:p12_v2"},
+        {"outcome": "success", "changed_files": ["src/k.py"], "diff_fingerprint": "diff:p12_v2"},
+        {"outcome": "success", "changed_files": ["src/k.py"], "diff_fingerprint": "diff:p12_v2"}
       ]
     }
   ]
