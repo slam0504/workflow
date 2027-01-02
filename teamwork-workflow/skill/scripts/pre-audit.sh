@@ -30,6 +30,10 @@ TASK_ID=""
 TASK_ID_SET=0
 RECORD_OUTCOME=""
 RECORD_OUTCOME_SET=0
+RUN_DIR=""
+RUN_DIR_SET=0
+RUN_DIR_ABS=""
+BREAKER_OUT_TMP=""
 
 usage() {
   printf '%s\n' \
@@ -55,6 +59,7 @@ usage() {
     '  --breaker-input <json>    Optional circuit-breaker input JSON (requires --telemetry-file & --task-id)' \
     '  --task-id <id>            Optional task ID for telemetry writes' \
     '  --record-outcome <result> Optional outcome (passed|failed|reworked|escalated; requires --telemetry-file & --task-id)' \
+    '  --run-dir <dir>           Optional isolated run directory for heartbeat, breaker history & hard-stop' \
     '  --fixture-only            Run offline read-only triage & breaker fixture checks and exit' \
     '  -h, --help                Show this help message'
 }
@@ -829,6 +834,21 @@ while [ "$#" -gt 0 ]; do
       RECORD_OUTCOME_SET=1
       shift
       ;;
+    --run-dir)
+      require_telemetry_opt_val "$1" "$#" "${2:-}"
+      RUN_DIR="$2"
+      RUN_DIR_SET=1
+      shift 2
+      ;;
+    --run-dir=*)
+      RUN_DIR="${1#--run-dir=}"
+      if [ -z "$RUN_DIR" ] || [[ ! "$RUN_DIR" =~ [^[:space:]] ]]; then
+        printf 'Error: --run-dir requires a non-empty value\n' >&2
+        exit 2
+      fi
+      RUN_DIR_SET=1
+      shift
+      ;;
     --fixture-only)
       FIXTURE_ONLY=1
       shift
@@ -954,6 +974,166 @@ if { [ -n "$VERIFY_CMD" ] || [ "$LOG_DIR_EXPLICIT" -eq 1 ]; } && is_same_or_insi
   exit 1
 fi
 
+run_dir_preflight() {
+  local hs_script="${_TW_SCRIPT_DIR}/hard-stop.sh"
+  local tel_script="${_TW_SCRIPT_DIR}/l0-routing-telemetry.py"
+  local breaker_py="${_TW_SCRIPT_DIR}/l0-circuit-breaker.py"
+  local thresholds_json="${_TW_SCRIPT_DIR}/../config/thresholds.json"
+  local hs_rc=0
+  local py_bin=""
+  local derived_tid=""
+  local check_file=""
+  local ms_lower=""
+  local expected_verify_log=""
+
+  if [ ! -f "$hs_script" ]; then
+    printf 'Error: hard-stop script not found: %s\n' "$hs_script" >&2
+    exit 2
+  fi
+
+  /bin/bash "$hs_script" --guard --run-dir "$RUN_DIR" >/dev/null || hs_rc=$?
+  if [ "$hs_rc" -eq 1 ]; then
+    printf 'Error: pre-audit blocked by hard-stop guard (run-dir: %s)\n' "$RUN_DIR" >&2
+    exit 1
+  elif [ "$hs_rc" -ne 0 ]; then
+    printf 'Error: invalid --run-dir for pre-audit (run-dir: %s, exit=%s)\n' "$RUN_DIR" "$hs_rc" >&2
+    exit 2
+  fi
+
+  RUN_DIR_ABS=$(cd -P "$RUN_DIR" && pwd) || exit 2
+  py_bin=$(resolve_fixture_python_bin) || exit 2
+
+  derived_tid=$(PYTHONDONTWRITEBYTECODE=1 "$py_bin" -B -c '
+import importlib.util
+import json
+import os
+import re
+import stat
+import sys
+
+run_dir = sys.argv[1]
+tel_path = sys.argv[2]
+breaker_py_path = sys.argv[3]
+thresholds_path = sys.argv[4]
+
+def no_dup_pairs(pairs):
+    obj = {}
+    for k, v in pairs:
+        if k in obj:
+            raise ValueError(f"duplicate JSON key: {k}")
+        obj[k] = v
+    return obj
+
+die = sys.exit
+
+progress_p = os.path.join(run_dir, "progress.md")
+if os.path.lexists(progress_p):
+    st = os.lstat(progress_p)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        sys.stderr.write("Error: progress.md in --run-dir must be a regular non-symlink file\n")
+        die(2)
+
+hist_p = os.path.join(run_dir, "breaker-history.json")
+if os.path.lexists(hist_p):
+    st = os.lstat(hist_p)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        sys.stderr.write("Error: breaker-history.json in --run-dir must be a regular non-symlink file\n")
+        die(2)
+    if st.st_size > 1048576:
+        sys.stderr.write("Error: breaker-history.json exceeds size limit\n")
+        die(2)
+    try:
+        with open(hist_p, "r", encoding="utf-8") as fh:
+            data = json.load(fh, object_pairs_hook=no_dup_pairs)
+    except Exception as exc:
+        sys.stderr.write(f"Error: invalid JSON in breaker-history.json: {exc}\n")
+        die(2)
+    if not isinstance(data, dict):
+        sys.stderr.write("Error: breaker-history.json must be a JSON object\n")
+        die(2)
+    spec = importlib.util.spec_from_file_location("ebsh_tel_preflight", tel_path)
+    if spec is None or spec.loader is None:
+        sys.stderr.write("Error: unable to load l0-routing-telemetry.py\n")
+        die(2)
+    tel_mod = importlib.util.module_from_spec(spec)
+    sys.modules["ebsh_tel_preflight"] = tel_mod
+    spec.loader.exec_module(tel_mod)
+    try:
+        tel_mod.validate_breaker_input_keys(data)
+    except Exception as exc:
+        sys.stderr.write(f"Error: invalid breaker-history.json schema: {exc}\n")
+        die(2)
+    events = data.get("events")
+    if not isinstance(events, list) or not all(isinstance(ev, dict) for ev in events):
+        sys.stderr.write("Error: breaker-history.json events must be a list of objects\n")
+        die(2)
+    if len(events) > 0:
+        brk_spec = importlib.util.spec_from_file_location("ebsh_brk_preflight", breaker_py_path)
+        if brk_spec is None or brk_spec.loader is None:
+            sys.stderr.write("Error: unable to load l0-circuit-breaker.py\n")
+            die(2)
+        brk_mod = importlib.util.module_from_spec(brk_spec)
+        sys.modules["ebsh_brk_preflight"] = brk_mod
+        brk_spec.loader.exec_module(brk_mod)
+        try:
+            with open(thresholds_path, "r", encoding="utf-8") as tfh:
+                thresholds_raw = json.load(tfh)
+            brk_cfg = brk_mod.parse_breaker_thresholds(thresholds_raw)
+            brk_mod.evaluate_input_payload(data, brk_cfg)
+        except Exception as exc:
+            sys.stderr.write(f"Error: invalid breaker-history.json events: {exc}\n")
+            die(2)
+
+base_name = os.path.basename(run_dir)
+sanitized = re.sub(r"[^A-Za-z0-9._-]+", "-", base_name).strip("._-")
+if not sanitized or not re.match(r"^[A-Za-z0-9]", sanitized):
+    sanitized = f"t-{sanitized}" if sanitized else "run-task"
+sanitized = sanitized[:64]
+if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", sanitized):
+    sanitized = "run-task"
+sys.stdout.write(sanitized)
+' "$RUN_DIR_ABS" "$tel_script" "$breaker_py" "$thresholds_json") || exit 2
+
+  if [ "$TASK_ID_SET" -eq 0 ]; then
+    TASK_ID="$derived_tid"
+    TASK_ID_SET=1
+  fi
+  if [ "$TELEMETRY_FILE_SET" -eq 0 ]; then
+    TELEMETRY_FILE="${RUN_DIR_ABS}/routing-telemetry.jsonl"
+    TELEMETRY_FILE_SET=1
+  fi
+  if [ "$TELEMETRY_ALLOWED_ROOT_SET" -eq 0 ]; then
+    TELEMETRY_ALLOWED_ROOT="$RUN_DIR_ABS"
+    TELEMETRY_ALLOWED_ROOT_SET=1
+  fi
+
+  for check_file in \
+    "${RUN_DIR_ABS}/breaker-history.json" \
+    "${RUN_DIR_ABS}/hard-stop.json" \
+    "${RUN_DIR_ABS}/progress.md"
+  do
+    if telemetry_paths_overlap "$OUTPUT" "$check_file" \
+      || { [ "$OUTPUT_RAW" != "$OUTPUT" ] && telemetry_paths_overlap "$OUTPUT_RAW" "$check_file"; }; then
+      printf 'Error: --output must not overlap %s\n' "$check_file" >&2
+      exit 2
+    fi
+    if [ -n "$VERIFY_CMD" ]; then
+      ms_lower=$(printf '%s' "$MILESTONE" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+      expected_verify_log="${LOG_DIR}/${ms_lower}-r${ROUND}-verify.log"
+      if telemetry_paths_overlap "$expected_verify_log" "$check_file" \
+        || telemetry_paths_overlap "$LOG_DIR" "$check_file" "direct" \
+        || { [ "$LOG_DIR_RAW" != "$LOG_DIR" ] && telemetry_paths_overlap "$LOG_DIR_RAW" "$check_file" "direct"; }; then
+        printf 'Error: verify log or --log-dir must not overlap %s\n' "$check_file" >&2
+        exit 2
+      fi
+    fi
+  done
+}
+
+if [ "$RUN_DIR_SET" -eq 1 ]; then
+  run_dir_preflight
+fi
+
 if [ "$TELEMETRY_FILE_SET" -eq 1 ]; then
   if telemetry_paths_overlap "$OUTPUT" "$TELEMETRY_FILE" \
     || { [ "$OUTPUT_RAW" != "$OUTPUT" ] && telemetry_paths_overlap "$OUTPUT_RAW" "$TELEMETRY_FILE"; }; then
@@ -1035,6 +1215,7 @@ cleanup() {
     "${MATCHED_CONSTRAINTS_FILE:-}" \
     "${TOUCHED_FILES_FILE:-}" \
     "${TELEMETRY_SECTION_FILE:-}" \
+    "${BREAKER_OUT_TMP:-}" \
     "${RP_TMP:-}" \
     "${OUT_TMP:-}"
   if [ -n "${TMP_DIR:-}" ] && [ -d "${TMP_DIR:-}" ]; then
@@ -1302,15 +1483,15 @@ fi
 
 if [ -n "$RESOLVED_BASE" ]; then
   git -C "$INSPECT_DIR" -c core.quotePath=false diff --stat --no-color "$RESOLVED_BASE" > "$DIFF_STAT_FILE"
-  git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --no-color --no-ext-diff "$RESOLVED_BASE" > "$DIFF_RAW_FILE"
+  git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --full-index --no-color --no-ext-diff "$RESOLVED_BASE" > "$DIFF_RAW_FILE"
 else
   {
     git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached --stat --no-color
     git -C "$INSPECT_DIR" -c core.quotePath=false diff --stat --no-color
   } > "$DIFF_STAT_FILE"
   {
-    git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached -U0 --no-color --no-ext-diff
-    git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --no-color --no-ext-diff
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff --cached -U0 --full-index --no-color --no-ext-diff
+    git -C "$INSPECT_DIR" -c core.quotePath=false diff -U0 --full-index --no-color --no-ext-diff
   } > "$DIFF_RAW_FILE"
 fi
 
@@ -1756,6 +1937,413 @@ run_routing_telemetry() {
 
   return 0
 }
+
+run_dir_post_checks() {
+  local py_bin=""
+  local breaker_py="${_TW_SCRIPT_DIR}/l0-circuit-breaker.py"
+  local thresholds_json="${_TW_SCRIPT_DIR}/../config/thresholds.json"
+  local tel_py="${_TW_SCRIPT_DIR}/l0-routing-telemetry.py"
+  local hs_script="${_TW_SCRIPT_DIR}/hard-stop.sh"
+  local should_trip_flag="0"
+  local hs_rc=0
+
+  py_bin=$(resolve_fixture_python_bin) || exit 2
+  BREAKER_OUT_TMP=$(mktemp "${RUN_DIR_ABS}/.preaudit-breaker-out.XXXXXX") || exit 2
+
+  should_trip_flag=$(PYTHONDONTWRITEBYTECODE=1 "$py_bin" -B -c '
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import stat
+import sys
+from datetime import datetime
+
+(
+    run_dir,
+    task_id,
+    hard_block_str,
+    diff_raw_path,
+    untracked_path,
+    inspect_dir,
+    changed_path,
+    allow_path,
+    allow_mode,
+    verify_log_path,
+    hard_blocks_path,
+    breaker_out_path,
+    breaker_py_path,
+    thresholds_path,
+    tel_py_path,
+    workdir,
+) = sys.argv[1:17]
+
+hard_block = int(hard_block_str) != 0
+die = sys.exit
+
+def atomic_write_text(target_path, content):
+    parent = os.path.dirname(target_path)
+    base = os.path.basename(target_path)
+    tmp_path = os.path.join(parent, f".{base}.tmp.{os.getpid()}")
+    o_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp_path, o_flags, 0o644)
+    try:
+        data = content.encode("utf-8")
+        view = memoryview(data)
+        written = 0
+        while written < len(data):
+            n = os.write(fd, view[written:])
+            if n <= 0:
+                raise OSError("short write")
+            written += n
+        os.fsync(fd)
+    except Exception:
+        os.close(fd)
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+    os.close(fd)
+    if os.path.lexists(target_path) and stat.S_ISLNK(os.lstat(target_path).st_mode):
+        os.unlink(tmp_path)
+        die(2)
+    os.replace(tmp_path, target_path)
+
+# (a) Update progress.md heartbeat using local time (compatible with check-stale.sh)
+progress_p = os.path.join(run_dir, "progress.md")
+if os.path.lexists(progress_p):
+    st = os.lstat(progress_p)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        die(2)
+    with open(progress_p, "r", encoding="utf-8") as fh:
+        prog_text = fh.read()
+    now_local = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    updated_prog, repl_count = re.subn(
+        r"^(-\s*\*\*Updated-At\*\*\s*:).*$",
+        rf"\1 {now_local}",
+        prog_text,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if repl_count == 0:
+        suffix = "" if prog_text.endswith("\n") or not prog_text else "\n"
+        updated_prog = f"{prog_text}{suffix}- **Updated-At**: {now_local}\n"
+    atomic_write_text(progress_p, updated_prog)
+
+# (b) Compute observation event & update breaker-history.json
+outcome = "failure" if hard_block else "success"
+
+_STRUCTURAL_DIFF_PREFIXES = (
+    "old mode ",
+    "new mode ",
+    "new file mode ",
+    "deleted file mode ",
+    "rename from ",
+    "rename to ",
+    "copy from ",
+    "copy to ",
+)
+effective_lines = []
+text_hunk_paths = set()
+binary_diff_paths = set()
+
+if os.path.isfile(diff_raw_path):
+    cur_header = None
+    cur_structural = []
+    cur_idx = []
+    cur_bin = []
+    cur_text = []
+    cur_has_hunk = False
+    cur_is_bin = False
+    cur_paths = set()
+
+    def _flush_diff_section():
+        if cur_header is None:
+            return
+        effective_lines.extend(cur_structural)
+        if cur_is_bin:
+            binary_diff_paths.update(cur_paths)
+            effective_lines.append(cur_header)
+            effective_lines.extend(cur_idx)
+            effective_lines.extend(cur_bin)
+        else:
+            if cur_has_hunk:
+                text_hunk_paths.update(cur_paths)
+            effective_lines.extend(cur_text)
+
+    with open(diff_raw_path, "r", encoding="utf-8", errors="replace") as fh:
+        for raw_ln in fh:
+            ln = raw_ln.rstrip("\r\n")
+            if ln.startswith("diff --git "):
+                _flush_diff_section()
+                cur_header = ln
+                cur_structural = []
+                cur_idx = []
+                cur_bin = []
+                cur_text = []
+                cur_has_hunk = False
+                cur_is_bin = False
+                cur_paths = set()
+                rest = ln[len("diff --git "):]
+                if len(rest) % 2 == 1 and rest[len(rest) // 2] == " ":
+                    mid = len(rest) // 2
+                    left = rest[:mid]
+                    right = rest[mid + 1:]
+                    if left.startswith("a/") and right.startswith("b/") and left[2:] == right[2:]:
+                        cur_paths.add(right[2:])
+                continue
+            if cur_header is None:
+                continue
+            if ln.startswith(_STRUCTURAL_DIFF_PREFIXES):
+                cur_structural.append(ln)
+                continue
+            if ln.startswith("index "):
+                cur_idx.append(ln)
+                continue
+            if ln.startswith("Binary files ") or ln == "GIT binary patch":
+                cur_is_bin = True
+                cur_bin.append(ln)
+                continue
+            if ln.startswith("--- a/"):
+                p = ln[6:]
+                cur_paths.add(p)
+                cur_paths.add(p.rstrip("\t"))
+                continue
+            if ln.startswith("+++ b/"):
+                p = ln[6:]
+                cur_paths.add(p)
+                cur_paths.add(p.rstrip("\t"))
+                continue
+            if ln.startswith("+++ ") or ln.startswith("--- "):
+                continue
+            if ln.startswith("@@ "):
+                cur_has_hunk = True
+                continue
+            if not (ln.startswith("+") or ln.startswith("-")):
+                continue
+            body = ln[1:]
+            stripped = body.strip()
+            if not stripped or stripped.startswith("#") or stripped.startswith("//"):
+                continue
+            cur_text.append(ln)
+    _flush_diff_section()
+
+if os.path.isfile(changed_path):
+    with open(changed_path, "r", encoding="utf-8", errors="replace") as fh:
+        for raw_rel in fh:
+            rel = raw_rel.rstrip("\r\n")
+            if not rel:
+                continue
+            full_p = os.path.join(inspect_dir, rel)
+            if not os.path.lexists(full_p):
+                effective_lines.append(f"DEL\t{rel}")
+                continue
+            st = os.lstat(full_p)
+            if stat.S_ISLNK(st.st_mode):
+                effective_lines.append(f"SYM\t{rel}\t{os.readlink(full_p)}")
+            elif stat.S_ISREG(st.st_mode):
+                with open(full_p, "rb") as bfh:
+                    raw_bytes = bfh.read()
+                is_binary = (
+                    (rel in binary_diff_paths)
+                    or (rel not in text_hunk_paths)
+                    or (b"\x00" in raw_bytes[:8192])
+                )
+                if not is_binary:
+                    try:
+                        raw_bytes.decode("utf-8")
+                    except UnicodeDecodeError:
+                        is_binary = True
+                if is_binary:
+                    effective_lines.append(
+                        f"BIN\t{rel}\t{stat.S_IMODE(st.st_mode):o}\t{hashlib.sha256(raw_bytes).hexdigest()}"
+                    )
+
+untracked_entries = []
+if os.path.isfile(untracked_path):
+    with open(untracked_path, "r", encoding="utf-8", errors="replace") as fh:
+        for raw_u in fh:
+            rel = raw_u.rstrip("\r\n")
+            if not rel:
+                continue
+            full_u = os.path.join(inspect_dir, rel)
+            if os.path.islink(full_u):
+                target = os.readlink(full_u)
+                h = hashlib.sha256(target.encode("utf-8", errors="replace")).hexdigest()
+                untracked_entries.append(f"L:{rel}:{h}")
+            elif os.path.isfile(full_u):
+                with open(full_u, "rb") as ufh:
+                    h = hashlib.sha256(ufh.read()).hexdigest()
+                untracked_entries.append(f"F:{rel}:{h}")
+
+if not effective_lines and not untracked_entries:
+    diff_fingerprint = "EMPTY"
+else:
+    joined = "\n".join(effective_lines + untracked_entries)
+    diff_fingerprint = "diff:" + hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
+
+changed_files = []
+seen_cf = set()
+for list_p in (changed_path, untracked_path):
+    if os.path.isfile(list_p):
+        with open(list_p, "r", encoding="utf-8", errors="replace") as fh:
+            for raw_cf in fh:
+                cf = raw_cf.rstrip("\r\n")
+                if cf and cf not in seen_cf:
+                    seen_cf.add(cf)
+                    changed_files.append(cf)
+
+allowed_files = None
+if allow_mode == "list" and os.path.isfile(allow_path):
+    allowed_files = []
+    with open(allow_path, "r", encoding="utf-8", errors="replace") as fh:
+        for raw_af in fh:
+            af = raw_af.rstrip("\r\n")
+            if af:
+                allowed_files.append(af)
+elif allow_mode == "none":
+    allowed_files = []
+
+event_obj = {
+    "outcome": outcome,
+    "diff_fingerprint": diff_fingerprint,
+}
+if changed_files:
+    event_obj["changed_files"] = changed_files
+
+if outcome == "failure":
+    err_parts = []
+    if verify_log_path and os.path.isfile(verify_log_path):
+        with open(verify_log_path, "r", encoding="utf-8", errors="replace") as fh:
+            err_parts.append(fh.read())
+    if hard_blocks_path and os.path.isfile(hard_blocks_path):
+        with open(hard_blocks_path, "r", encoding="utf-8", errors="replace") as fh:
+            err_parts.append(fh.read())
+    err_raw = "\n".join(err_parts)
+    for lit, token in sorted(
+        [
+            (verify_log_path, "<VERIFY_LOG>"),
+            (os.path.realpath(verify_log_path) if verify_log_path else "", "<VERIFY_LOG>"),
+            (run_dir, "<RUN_DIR>"),
+            (inspect_dir, "<INSPECT_DIR>"),
+            (workdir, "<WORKDIR>"),
+        ],
+        key=lambda item: len(item[0]),
+        reverse=True,
+    ):
+        if lit:
+            err_raw = err_raw.replace(lit, token)
+    err_raw = re.sub(r"(?i)\bpid\s*=\s*\d+", "pid=<PID>", err_raw)
+    err_raw = re.sub(
+        r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?",
+        "<TS>",
+        err_raw,
+    )
+    err_raw = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", "<DATE>", err_raw)
+    err_raw = re.sub(r"\b0x[0-9a-fA-F]+\b", "<HEX>", err_raw)
+    err_raw = re.sub(r"(?:/private/tmp|/tmp|/var/folders)[^\s\x27\")\]]+", "<TMP_PATH>", err_raw)
+    err_raw = re.sub(r"\.scratch/[^\s\x27\")\]]+", "<SCRATCH_PATH>", err_raw)
+    norm_lines = [ln.strip() for ln in err_raw.splitlines() if ln.strip()]
+    err_norm = "\n".join(norm_lines)
+    event_obj["error_signature"] = "err:" + hashlib.sha256(err_norm.encode("utf-8")).hexdigest()[:16]
+
+hist_p = os.path.join(run_dir, "breaker-history.json")
+if os.path.lexists(hist_p):
+    st = os.lstat(hist_p)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        die(2)
+    with open(hist_p, "r", encoding="utf-8") as fh:
+        history = json.load(fh)
+else:
+    history = {"sequence_id": task_id, "events": []}
+
+if not history.get("sequence_id"):
+    history["sequence_id"] = task_id
+if allowed_files is not None:
+    history["allowed_files"] = allowed_files
+history.setdefault("events", []).append(event_obj)
+
+tel_spec = importlib.util.spec_from_file_location("ebsh_tel_mod", tel_py_path)
+if tel_spec is None or tel_spec.loader is None:
+    die(2)
+tel_mod = importlib.util.module_from_spec(tel_spec)
+sys.modules["ebsh_tel_mod"] = tel_mod
+tel_spec.loader.exec_module(tel_mod)
+tel_mod.validate_breaker_input_keys(history)
+
+atomic_write_text(hist_p, json.dumps(history, ensure_ascii=False, indent=2) + "\n")
+
+# (c) Pure-domain circuit breaker evaluation (zero writes to .scratch/circuit-breaker)
+brk_spec = importlib.util.spec_from_file_location("ebsh_brk_mod", breaker_py_path)
+if brk_spec is None or brk_spec.loader is None:
+    die(2)
+brk_mod = importlib.util.module_from_spec(brk_spec)
+sys.modules["ebsh_brk_mod"] = brk_mod
+brk_spec.loader.exec_module(brk_mod)
+
+with open(thresholds_path, "r", encoding="utf-8") as fh:
+    thresholds_raw = json.load(fh)
+brk_cfg = brk_mod.parse_breaker_thresholds(thresholds_raw)
+_, decision = brk_mod.evaluate_input_payload(history, brk_cfg)
+
+breaker_out = {
+    "schema": "breaker/1",
+    "state": decision.state,
+    "should_trip": bool(decision.should_trip),
+    "executed_abort": False,
+    "reasons": list(decision.reasons),
+    "consecutive_failures": int(decision.consecutive_failures),
+}
+with open(breaker_out_path, "w", encoding="utf-8") as fh:
+    json.dump(breaker_out, fh, ensure_ascii=False, indent=2)
+    fh.write("\n")
+
+sys.stdout.write("1" if decision.should_trip else "0")
+' \
+    "$RUN_DIR_ABS" \
+    "$TASK_ID" \
+    "$HARD_BLOCK" \
+    "$DIFF_RAW_FILE" \
+    "$UNTRACKED_FILE" \
+    "$INSPECT_DIR" \
+    "$CHANGED_FILE" \
+    "$ALLOW_FILE" \
+    "$ALLOW_MODE" \
+    "${VERIFY_LOG:-}" \
+    "$HARD_BLOCKS_FILE" \
+    "$BREAKER_OUT_TMP" \
+    "$breaker_py" \
+    "$thresholds_json" \
+    "$tel_py" \
+    "$WORKDIR") || exit 2
+
+  if [ "$BREAKER_INPUT_SET" -eq 0 ]; then
+    BREAKER_INPUT="${RUN_DIR_ABS}/breaker-history.json"
+    BREAKER_INPUT_SET=1
+  fi
+
+  if [ "$should_trip_flag" = "1" ]; then
+    if [ ! -f "$hs_script" ]; then
+      printf 'Error: hard-stop script not found: %s\n' "$hs_script" >&2
+      exit 2
+    fi
+    hs_rc=0
+    /bin/bash "$hs_script" --from-breaker "$BREAKER_OUT_TMP" --run-dir "$RUN_DIR_ABS" --task-id "$TASK_ID" >/dev/null || hs_rc=$?
+    if [ "$hs_rc" -ne 1 ]; then
+      printf 'Error: hard-stop.sh --from-breaker failed unexpectedly (exit=%s)\n' "$hs_rc" >&2
+      exit 2
+    fi
+  fi
+
+  rm -f "${BREAKER_OUT_TMP:-}"
+  BREAKER_OUT_TMP=""
+}
+
+if [ "$RUN_DIR_SET" -eq 1 ]; then
+  run_dir_post_checks
+fi
 
 run_routing_telemetry
 

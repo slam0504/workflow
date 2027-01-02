@@ -1,0 +1,1731 @@
+#!/usr/bin/env python3
+"""BDD acceptance tests for exp-breaker-spin-hardstop Phase 4 (EBSH_S04_1..S05_2)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import unittest
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+TESTS_DIR = Path(__file__).resolve().parent
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
+
+from _wfl0_helpers import clean_subprocess_env, record_data_source
+
+WORKTREE_ROOT = TESTS_DIR.parent
+SCRIPTS_DIR = WORKTREE_ROOT / "teamwork-workflow" / "skill" / "scripts"
+PRE_AUDIT_SH = SCRIPTS_DIR / "pre-audit.sh"
+CHECK_STALE_SH = SCRIPTS_DIR / "check-stale.sh"
+CHECK_ARTIFACTS_SH = SCRIPTS_DIR / "check-artifacts.sh"
+HARD_STOP_SH = SCRIPTS_DIR / "hard-stop.sh"
+SLICE_SH = SCRIPTS_DIR / "slice-milestone.sh"
+INVOKE_AUDITOR_SH = SCRIPTS_DIR / "invoke-auditor.sh"
+INVOKE_CODEX_AUDITOR_SH = SCRIPTS_DIR / "invoke-codex-auditor.sh"
+BREAKER_PY = SCRIPTS_DIR / "l0-circuit-breaker.py"
+METRICS_RUNNER_PY = SCRIPTS_DIR / "metrics" / "runner.py"
+THRESHOLDS_JSON = WORKTREE_ROOT / "teamwork-workflow" / "skill" / "config" / "thresholds.json"
+REPLAY_CORPUS_JSON = (
+    WORKTREE_ROOT / "tests" / "fixtures" / "exp_breaker_spin" / "replay_corpus.json"
+)
+DOC_SIZE_GATE_SH = WORKTREE_ROOT / "workflow-qa" / "doc-size-gate.sh"
+NEUTRALITY_GATE_SH = WORKTREE_ROOT / "workflow-qa" / "check-agent-neutrality.sh"
+BREAKER_SUITE_SH = WORKTREE_ROOT / "tests" / "breaker" / "run.sh"
+TELEMETRY_SUITE_SH = WORKTREE_ROOT / "tests" / "telemetry" / "run.sh"
+METRICS_SUITE_SH = WORKTREE_ROOT / "tests" / "metrics" / "run.sh"
+
+_GIT_ENV_VARS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+)
+
+
+def _bash_bin() -> str:
+    if os.name != "nt" and os.path.exists("/bin/bash"):
+        return "/bin/bash"
+    return shutil.which("bash") or "/bin/bash"
+
+
+def _make_scratch_dir(prefix: str) -> Tuple[Path, Path, bool]:
+    base_env = os.environ.get("EBSH_TEST_SCRATCH_BASE")
+    base = Path(base_env) if base_env else (WORKTREE_ROOT / ".scratch")
+    base_existed = base.exists()
+    base.mkdir(parents=True, exist_ok=True)
+    target = base / f"{prefix}-{uuid.uuid4().hex[:8]}"
+    target.mkdir(parents=True, exist_ok=True)
+    return target, base, base_existed
+
+
+def _cleanup_scratch_dir(target: Path, base: Path, base_existed: bool) -> None:
+    shutil.rmtree(target, ignore_errors=True)
+    if not base_existed and base.is_dir():
+        try:
+            if not any(base.iterdir()):
+                base.rmdir()
+        except OSError:
+            pass
+
+
+def _isolated_env(overrides: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    env = clean_subprocess_env()
+    for key in (
+        *_GIT_ENV_VARS,
+        "WORKFLOW_LOCALES_DIR",
+        "WORKFLOW_DISABLE_MCP_ISOLATION",
+        "WORKFLOW_CODEX_TIER_HIGH",
+        "WORKFLOW_CODEX_TIER_FAST",
+        "WORKFLOW_CODEX_TIER_LITE",
+        "WORKFLOW_RAG_HARNESS_ROOT",
+        "WORKFLOW_RAG_DB",
+        "WORKFLOW_AC_ROOT",
+        "WORKFLOW_AC_PYTHON",
+        "WORKFLOW_AC_CONFIG_DIR",
+        "WORKFLOW_AC_LOCAL_CONFIG",
+    ):
+        env.pop(key, None)
+    if overrides:
+        env.update(overrides)
+    return env
+
+
+def _run_cmd(
+    cmd: List[str],
+    cwd: Path = WORKTREE_ROOT,
+    env_overrides: Optional[Dict[str, str]] = None,
+) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        cmd,
+        cwd=str(cwd),
+        env=_isolated_env(env_overrides),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+
+def _run_bash(
+    script_path: Path,
+    args: List[str],
+    cwd: Path = WORKTREE_ROOT,
+    env_overrides: Optional[Dict[str, str]] = None,
+) -> subprocess.CompletedProcess:
+    return _run_cmd(
+        [_bash_bin(), str(script_path), *args],
+        cwd=cwd,
+        env_overrides=env_overrides,
+    )
+
+
+def _run_py(
+    script_path: Path,
+    args: List[str],
+    cwd: Path = WORKTREE_ROOT,
+    env_overrides: Optional[Dict[str, str]] = None,
+) -> subprocess.CompletedProcess:
+    return _run_cmd(
+        [sys.executable, str(script_path), *args],
+        cwd=cwd,
+        env_overrides=env_overrides,
+    )
+
+
+def _git(repo: Path, *args: str) -> str:
+    env = _isolated_env(
+        {
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+        }
+    )
+    proc = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        cwd=str(repo),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(
+            f"git {' '.join(args)} failed ({proc.returncode}):\n"
+            f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        )
+    return proc.stdout.strip()
+
+
+def _write_text(path: Path, content: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+def _setup_project_workspace(
+    scratch: Path, name: str = "main"
+) -> Dict[str, Any]:
+    ws = scratch / f"ws-{name}"
+    repo = ws / "repo"
+    repo.mkdir(parents=True, exist_ok=True)
+    _git(repo, "init", "-q")
+    _git(repo, "checkout", "-q", "-b", "main")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.local")
+    _git(repo, "config", "commit.gpgsign", "false")
+
+    app_py = repo / "src" / "app.py"
+    _write_text(app_py, "v = 1\n")
+    _git(repo, "add", "src/app.py")
+    _git(repo, "commit", "-q", "-m", "chore: initial commit")
+    base_sha = _git(repo, "rev-parse", "HEAD")
+
+    ms = ws / "milestones.md"
+    _write_text(
+        ms,
+        "# Milestones: ebsh-p4\n"
+        "Plan-Audit-Status: reviewed\n\n"
+        "## 規劃總覽\nEBSH Phase 4 pre-audit run-dir & replay tests\n\n"
+        "## 介面契約與共用規範\nShared contract v1\n\n"
+        "## 里程碑清單\n\n"
+        "### M1: Core\n"
+        "- **目標**：Verify M1\n"
+        "- **子任務**：\n"
+        "  - [ ] Task 1\n"
+        "- **允許修改檔案**：`src/app.py`\n"
+        "- **禁止修改檔案**：`無`\n"
+        "- **自動化驗收指令**：`echo ok`\n"
+        "- **對應驗收標準**：AC-1\n\n"
+        "## 平行工作軌與風險控管\nNone\n",
+    )
+
+    req = ws / "request.md"
+    _write_text(
+        req,
+        "# Request: ebsh-p4\n\n"
+        "## 目標\n- Verify pre-audit --run-dir spin hard-stop loop\n\n"
+        "## 非目標\n- None\n\n"
+        "## 邊界條件與限制\n- Bash 3.2 compatible\n\n"
+        "## 可驗證驗收標準\n- [ ] AC-1: ok\n",
+    )
+
+    cfg = ws / "roles.conf"
+    _write_text(
+        cfg,
+        "# workflow roles configuration\n"
+        "version=1\n"
+        f"repo_root={WORKTREE_ROOT}\n"
+        "agents=agy,claude,codex\n"
+        "role.host=agy\n"
+        "role.planner=claude\n"
+        "role.auditor=codex\n"
+        "skills=teamwork-workflow\n",
+    )
+
+    mock_bin = ws / "mock-bin"
+    mock_bin.mkdir(parents=True, exist_ok=True)
+    call_count_log = ws / "codex_calls.log"
+    mock_codex = mock_bin / "codex"
+    _write_text(
+        mock_codex,
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'if [ -n "${MOCK_CODEX_COUNT_LOG:-}" ]; then\n'
+        '  printf "called\\n" >> "$MOCK_CODEX_COUNT_LOG"\n'
+        "fi\n"
+        'out_file=""\n'
+        'while [ "$#" -gt 0 ]; do\n'
+        '  if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then\n'
+        '    out_file="$2"\n'
+        "    shift 2\n"
+        "    continue\n"
+        "  fi\n"
+        "  shift\n"
+        "done\n"
+        "cat >/dev/null\n"
+        'if [ -n "$out_file" ]; then\n'
+        '  mkdir -p "$(dirname "$out_file")"\n'
+        "  printf '%s\\n' \\\n"
+        '    "# Audit Report" "" \\\n'
+        '    "1. 審查範圍與依據" "- M1" "" \\\n'
+        '    "2. 驗收標準逐項核對" "- AC-1: src/app.py:1" "" \\\n'
+        '    "3. 問題清單" "- [阻塞] 無" "" \\\n'
+        '    "4. 未驗證項目與原因" "- 無" "" \\\n'
+        '    "審計結論：通過" > "$out_file"\n'
+        "fi\n",
+    )
+    mock_codex.chmod(
+        mock_codex.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+    )
+
+    return {
+        "ws": ws,
+        "repo": repo,
+        "app_py": app_py,
+        "base_sha": base_sha,
+        "milestones": ms,
+        "request": req,
+        "config": cfg,
+        "mock_bin": mock_bin,
+        "call_count_log": call_count_log,
+    }
+
+
+def _read_call_count(log_path: Path) -> int:
+    if not log_path.exists():
+        return 0
+    return len(
+        [ln for ln in log_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    )
+
+
+def _extract_telemetry_section(
+    testcase: unittest.TestCase, pack_text: str, label: str
+) -> str:
+    end_marker = "<<<審查包結束>>>"
+    heading = "### 路由遙測"
+    testcase.assertIn(end_marker, pack_text, f"[{label}] missing {end_marker!r}")
+    testcase.assertIn(heading, pack_text, f"[{label}] missing {heading!r}")
+    heading_idx = pack_text.index(heading)
+    end_idx = pack_text.index(end_marker)
+    testcase.assertLess(heading_idx, end_idx, f"[{label}] telemetry after end marker")
+    lines = pack_text[heading_idx:end_idx].splitlines()
+    section_lines: List[str] = [lines[0]]
+    for line in lines[1:]:
+        if re.match(r"^#{2,3}\s+", line):
+            break
+        section_lines.append(line)
+    return "\n".join(section_lines)
+
+
+def _max_consecutive_failures(events: List[Dict[str, Any]]) -> int:
+    best = 0
+    cur = 0
+    for ev in events:
+        if ev.get("outcome") == "failure":
+            cur += 1
+            if cur > best:
+                best = cur
+        elif ev.get("outcome") == "success":
+            cur = 0
+    return best
+
+
+def _is_oscillation_spin_sample(sample: Dict[str, Any]) -> bool:
+    if sample.get("expected_should_trip") is not True:
+        return False
+    events = sample.get("events")
+    if not isinstance(events, list) or len(events) < 3:
+        return False
+    if _max_consecutive_failures(events) >= 3:
+        return False
+    sig_indices: Dict[str, List[int]] = {}
+    for idx, ev in enumerate(events):
+        if ev.get("outcome") == "failure":
+            sig = ev.get("error_signature")
+            if isinstance(sig, str) and sig.strip():
+                sig_indices.setdefault(sig, []).append(idx)
+    for indices in sig_indices.values():
+        if len(indices) >= 2:
+            for a, b in zip(indices, indices[1:]):
+                if any(events[k].get("outcome") == "success" for k in range(a + 1, b)):
+                    return True
+    return False
+
+
+def _is_no_progress_diff_spin_sample(sample: Dict[str, Any]) -> bool:
+    if sample.get("expected_should_trip") is not True:
+        return False
+    events = sample.get("events")
+    if not isinstance(events, list) or len(events) < 2:
+        return False
+    if _max_consecutive_failures(events) >= 3:
+        return False
+    prev_fp: Optional[str] = None
+    for ev in events:
+        fp = ev.get("diff_fingerprint")
+        if isinstance(fp, str) and fp.strip():
+            if fp == prev_fp:
+                return True
+            prev_fp = fp
+        else:
+            prev_fp = None
+    return False
+
+
+class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
+    """BDD acceptance tests for EBSH_S04 pre-audit --run-dir loop and EBSH_S05 dynamic replay."""
+
+    def _test_id(self) -> str:
+        return (
+            "test_exp_breaker_spin_hardstop_p4_bdd.ExpBreakerSpinHardstopP4BddTests"
+            f"::{self._testMethodName}"
+        )
+
+    def test_EBSH_S04_1_pre_audit_run_dir_heartbeat_history_telemetry_and_hard_stop_loop(
+        self,
+    ) -> None:
+        record_data_source(
+            "EBSH_S04_1",
+            self._test_id(),
+            "fake",
+            "isolated .scratch git repos & run-dirs verifying pre-audit.sh --run-dir heartbeat, breaker-history, telemetry, hard-stop.json, and round-3 entry blocking",
+        )
+
+        scratch, base, base_existed = _make_scratch_dir("ebsh-s04-1")
+        try:
+            # --- Sub-scenario A: two consecutive EMPTY diff rounds -> no_progress_rounds -> hard-stop -> round 3 blocked ---
+            fx_a = _setup_project_workspace(scratch, "sub-a")
+            run_dir_a = scratch / "run-a"
+            run_dir_a.mkdir(parents=True, exist_ok=True)
+            progress_a = run_dir_a / "progress.md"
+            _write_text(
+                progress_a,
+                "# Progress\n"
+                "- **Status**: running\n"
+                "- **Updated-At**: 2020-01-01 00:00:00\n",
+            )
+
+            stale_before = _run_bash(CHECK_STALE_SH, [str(progress_a)])
+            self.assertEqual(
+                stale_before.returncode,
+                1,
+                f"Expected stale progress before round 1: {stale_before.stderr}",
+            )
+
+            rp_a = run_dir_a / "review-pack.md"
+            r1_a = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_a["repo"]),
+                    "--milestones",
+                    str(fx_a["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_a["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_a),
+                    "--output",
+                    str(rp_a),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境A第1輪 pre-audit.sh --run-dir 回傳 exit 0、更新心跳並記錄首筆 EMPTY diff 歷史與遙測
+            self.assertEqual(
+                r1_a.returncode,
+                0,
+                f"Sub-scenario A round 1 failed ({r1_a.returncode}):\nSTDOUT:\n{r1_a.stdout}\nSTDERR:\n{r1_a.stderr}",
+            )
+            self.assertNotIn("2020-01-01 00:00:00", progress_a.read_text(encoding="utf-8"))
+            stale_after_r1 = _run_bash(CHECK_STALE_SH, [str(progress_a)])
+            self.assertEqual(
+                stale_after_r1.returncode,
+                0,
+                f"Expected fresh progress after round 1: {stale_after_r1.stderr}",
+            )
+
+            hist_path_a = run_dir_a / "breaker-history.json"
+            tel_path_a = run_dir_a / "routing-telemetry.jsonl"
+            hs_path_a = run_dir_a / "hard-stop.json"
+            self.assertTrue(hist_path_a.is_file(), "breaker-history.json missing after R1")
+            hist_r1 = json.loads(hist_path_a.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_r1.get("events", [])), 1)
+            self.assertEqual(hist_r1["events"][0].get("diff_fingerprint"), "EMPTY")
+
+            self.assertTrue(tel_path_a.is_file(), "routing-telemetry.jsonl missing after R1")
+            tel_lines_r1 = [
+                json.loads(ln)
+                for ln in tel_path_a.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_r1), 1)
+            self.assertEqual(tel_lines_r1[0].get("event_type"), "breaker")
+            self.assertIs(tel_lines_r1[0].get("should_trip"), False)
+            self.assertIs(tel_lines_r1[0].get("executed_abort"), False)
+            self.assertFalse(hs_path_a.exists(), "hard-stop.json must not exist after R1")
+
+            # Round 2 with no effective diff -> triggers no_progress_rounds, still exit 0 & compliant review-pack.md
+            r2_a = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_a["repo"]),
+                    "--milestones",
+                    str(fx_a["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_a["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_a),
+                    "--output",
+                    str(rp_a),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境A第2輪連續無有效 diff 維持 exit 0 產出合規 review-pack.md，同時寫出遙測與 hard-stop.json
+            self.assertEqual(
+                r2_a.returncode,
+                0,
+                f"Sub-scenario A round 2 failed ({r2_a.returncode}):\nSTDOUT:\n{r2_a.stdout}\nSTDERR:\n{r2_a.stderr}",
+            )
+            chk_rp = _run_bash(CHECK_ARTIFACTS_SH, ["review-pack", str(rp_a)])
+            self.assertEqual(chk_rp.returncode, 0, chk_rp.stderr)
+
+            hist_r2 = json.loads(hist_path_a.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_r2.get("events", [])), 2)
+
+            tel_lines_r2 = [
+                json.loads(ln)
+                for ln in tel_path_a.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_r2), 2)
+            self.assertEqual(tel_lines_r2[1].get("event_type"), "breaker")
+            self.assertIs(tel_lines_r2[1].get("should_trip"), True)
+            self.assertIs(tel_lines_r2[1].get("executed_abort"), False)
+            self.assertIn(
+                "consecutive_failures_threshold_reached",
+                tel_lines_r2[1].get("reason_codes", []),
+            )
+
+            self.assertTrue(hs_path_a.is_file(), "hard-stop.json must be written on R2 trip")
+            hs_a = json.loads(hs_path_a.read_text(encoding="utf-8"))
+            self.assertEqual(hs_a.get("schema"), "hard-stop/1")
+            self.assertIs(hs_a.get("stopped"), True)
+            self.assertIs(hs_a.get("breaker_executed_abort"), False)
+            self.assertTrue(
+                any(
+                    isinstance(r, str) and r.startswith("no_progress_rounds:")
+                    for r in hs_a.get("reason_codes", [])
+                ),
+                f"Expected no_progress_rounds:* in reason_codes, got {hs_a.get('reason_codes')!r}",
+            )
+
+            # Round 3 entry blocking across pre-audit.sh, invoke-auditor.sh, and slice-milestone.sh
+            rp_a_r3 = run_dir_a / "review-pack-r3.md"
+            r3_a = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_a["repo"]),
+                    "--milestones",
+                    str(fx_a["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--request",
+                    str(fx_a["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_a),
+                    "--output",
+                    str(rp_a_r3),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 停派生效後第3輪 pre-audit.sh、invoke-auditor.sh 與 slice-milestone.sh 皆回 exit 1 且遙測不增加
+            self.assertEqual(
+                r3_a.returncode,
+                1,
+                f"Expected hard-stop block exit 1 on R3 pre-audit, got {r3_a.returncode}:\n{r3_a.stderr}",
+            )
+            self.assertFalse(rp_a_r3.exists(), "Blocked R3 pre-audit must not write review-pack-r3.md")
+            tel_lines_r3 = [
+                json.loads(ln)
+                for ln in tel_path_a.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_r3), 2)
+
+            mock_env = {
+                "PATH": f"{fx_a['mock_bin']}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+                "MOCK_CODEX_COUNT_LOG": str(fx_a["call_count_log"]),
+            }
+            audit_out_a = run_dir_a / "audit.md"
+            inv_blocked = _run_bash(
+                INVOKE_AUDITOR_SH,
+                [
+                    "--mode",
+                    "milestone",
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--workdir",
+                    str(fx_a["repo"]),
+                    "--request",
+                    str(fx_a["request"]),
+                    "--milestones",
+                    str(fx_a["milestones"]),
+                    "--review-pack",
+                    str(rp_a),
+                    "--output",
+                    str(audit_out_a),
+                    "--config",
+                    str(fx_a["config"]),
+                ],
+                env_overrides=mock_env,
+            )
+            self.assertEqual(
+                inv_blocked.returncode,
+                1,
+                f"Expected invoke-auditor.sh blocked exit 1, got {inv_blocked.returncode}:\n{inv_blocked.stderr}",
+            )
+            self.assertEqual(_read_call_count(fx_a["call_count_log"]), 0)
+            self.assertFalse(audit_out_a.exists())
+
+            slice_out_a = run_dir_a / "slice-m1.md"
+            slc_blocked = _run_bash(
+                SLICE_SH,
+                [
+                    "--milestones",
+                    str(fx_a["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--output",
+                    str(slice_out_a),
+                ],
+            )
+            self.assertEqual(
+                slc_blocked.returncode,
+                1,
+                f"Expected slice-milestone.sh blocked exit 1, got {slc_blocked.returncode}:\n{slc_blocked.stderr}",
+            )
+            self.assertFalse(slice_out_a.exists())
+
+            # --- Sub-scenario B: different real diffs + noisy identical error signature -> same_error_signature_repeat ---
+            fx_b = _setup_project_workspace(scratch, "sub-b")
+            run_dir_b = scratch / "run-b"
+            run_dir_b.mkdir(parents=True, exist_ok=True)
+            rp_b = run_dir_b / "review-pack.md"
+            hs_path_b = run_dir_b / "hard-stop.json"
+            hist_path_b = run_dir_b / "breaker-history.json"
+            tel_path_b = run_dir_b / "routing-telemetry.jsonl"
+
+            _write_text(fx_b["app_py"], "v = 10\n")
+            r1_b = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_b["repo"]),
+                    "--milestones",
+                    str(fx_b["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_b["request"]),
+                    "--verify-cmd",
+                    "printf 'FAIL: ValueError bad token at 2027-01-02T10:00:01Z pid=1111\\n' >&2; exit 1",
+                    "--run-dir",
+                    str(run_dir_b),
+                    "--output",
+                    str(rp_b),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境B第1輪驗收失敗回 exit 2 且尚未建立 hard-stop.json
+            self.assertEqual(
+                r1_b.returncode,
+                2,
+                f"Sub-scenario B round 1 expected exit 2, got {r1_b.returncode}:\n{r1_b.stderr}",
+            )
+            self.assertFalse(hs_path_b.exists(), "hard-stop.json must not exist after B round 1")
+
+            _write_text(fx_b["app_py"], "v = 20\n")
+            r2_b = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_b["repo"]),
+                    "--milestones",
+                    str(fx_b["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_b["request"]),
+                    "--verify-cmd",
+                    "printf 'FAIL: ValueError bad token at 2027-01-02T11:59:59Z pid=9999\\n' >&2; exit 1",
+                    "--run-dir",
+                    str(run_dir_b),
+                    "--output",
+                    str(rp_b),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境B第2輪不同有效 diff 但去雜訊後相同錯誤簽章觸發 same_error_signature_repeat 並寫出 hard-stop.json，第3輪入口阻斷回 exit 1
+            self.assertEqual(
+                r2_b.returncode,
+                2,
+                f"Sub-scenario B round 2 expected exit 2 (verify failure), got {r2_b.returncode}:\n{r2_b.stderr}",
+            )
+            self.assertTrue(hist_path_b.is_file())
+            hist_b = json.loads(hist_path_b.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_b.get("events", [])), 2)
+            fp1 = hist_b["events"][0].get("diff_fingerprint")
+            fp2 = hist_b["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp1, "EMPTY")
+            self.assertNotEqual(fp2, "EMPTY")
+            self.assertNotEqual(fp1, fp2, "diff_fingerprint must change when src/app.py changed")
+
+            self.assertTrue(hs_path_b.is_file(), "hard-stop.json must exist after B round 2")
+            hs_b = json.loads(hs_path_b.read_text(encoding="utf-8"))
+            self.assertEqual(hs_b.get("schema"), "hard-stop/1")
+            self.assertIs(hs_b.get("stopped"), True)
+            self.assertIs(hs_b.get("breaker_executed_abort"), False)
+            self.assertTrue(
+                any(
+                    isinstance(r, str) and r.startswith("same_error_signature_repeat:")
+                    for r in hs_b.get("reason_codes", [])
+                ),
+                f"Expected same_error_signature_repeat:* in reason_codes, got {hs_b.get('reason_codes')!r}",
+            )
+
+            tel_lines_b = [
+                json.loads(ln)
+                for ln in tel_path_b.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_b), 2)
+            self.assertIs(tel_lines_b[1].get("should_trip"), True)
+            self.assertIs(tel_lines_b[1].get("executed_abort"), False)
+
+            r3_b = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_b["repo"]),
+                    "--milestones",
+                    str(fx_b["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--request",
+                    str(fx_b["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_b),
+                    "--output",
+                    str(run_dir_b / "review-pack-r3.md"),
+                ],
+            )
+            self.assertEqual(
+                r3_b.returncode,
+                1,
+                f"Expected hard-stop entry block exit 1 on B round 3, got {r3_b.returncode}:\n{r3_b.stderr}",
+            )
+
+            # --- Sub-scenario C: distinct binary edits & mode changes must not map to EMPTY or trip hard-stop ---
+            fx_c = _setup_project_workspace(scratch, "sub-c")
+            ms_c_text = fx_c["milestones"].read_text(encoding="utf-8").replace(
+                "- **允許修改檔案**：`src/app.py`",
+                "- **允許修改檔案**：`src/app.py`, `src/payload.bin`",
+            )
+            _write_text(fx_c["milestones"], ms_c_text)
+            payload_bin_c = fx_c["repo"] / "src" / "payload.bin"
+            payload_bin_c.parent.mkdir(parents=True, exist_ok=True)
+            payload_bin_c.write_bytes(b"\x00\x89BIN_V0\xff")
+            _git(fx_c["repo"], "add", "src/payload.bin")
+            _git(fx_c["repo"], "commit", "-q", "-m", "chore: add binary payload")
+
+            run_dir_c = scratch / "run-c"
+            run_dir_c.mkdir(parents=True, exist_ok=True)
+            rp_c = run_dir_c / "review-pack.md"
+            hs_path_c = run_dir_c / "hard-stop.json"
+            hist_path_c = run_dir_c / "breaker-history.json"
+            tel_path_c = run_dir_c / "routing-telemetry.jsonl"
+
+            payload_bin_c.write_bytes(b"\x00\x89BIN_V1\xfe")
+            r1_c = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_c["repo"]),
+                    "--milestones",
+                    str(fx_c["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_c["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_c),
+                    "--output",
+                    str(rp_c),
+                ],
+            )
+            self.assertEqual(
+                r1_c.returncode,
+                0,
+                f"Sub-scenario C round 1 expected exit 0, got {r1_c.returncode}:\n{r1_c.stderr}",
+            )
+
+            payload_bin_c.write_bytes(b"\x00\x89BIN_V2\xfd")
+            r2_c = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_c["repo"]),
+                    "--milestones",
+                    str(fx_c["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_c["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_c),
+                    "--output",
+                    str(rp_c),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境C連續兩輪不同 binary 修改皆為非 EMPTY 且互異指紋，不觸發硬停派
+            self.assertEqual(
+                r2_c.returncode,
+                0,
+                f"Sub-scenario C round 2 expected exit 0, got {r2_c.returncode}:\n{r2_c.stderr}",
+            )
+            self.assertFalse(hs_path_c.exists(), "hard-stop.json must not exist after C round 2")
+            self.assertTrue(hist_path_c.is_file())
+            hist_c = json.loads(hist_path_c.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_c.get("events", [])), 2)
+            fp_c1 = hist_c["events"][0].get("diff_fingerprint")
+            fp_c2 = hist_c["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_c1, "EMPTY")
+            self.assertNotEqual(fp_c2, "EMPTY")
+            self.assertNotEqual(fp_c1, fp_c2, "diff_fingerprint must change between distinct binary edits")
+
+            tel_lines_c = [
+                json.loads(ln)
+                for ln in tel_path_c.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_c), 2)
+            self.assertIs(tel_lines_c[0].get("should_trip"), False)
+            self.assertIs(tel_lines_c[1].get("should_trip"), False)
+
+            payload_bin_c.chmod(0o755)
+            r3_c = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_c["repo"]),
+                    "--milestones",
+                    str(fx_c["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--request",
+                    str(fx_c["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_c),
+                    "--output",
+                    str(rp_c),
+                ],
+            )
+            self.assertEqual(
+                r3_c.returncode,
+                0,
+                f"Sub-scenario C round 3 (mode change) expected exit 0, got {r3_c.returncode}:\n{r3_c.stderr}",
+            )
+            self.assertFalse(hs_path_c.exists(), "hard-stop.json must not exist after C round 3")
+            hist_c3 = json.loads(hist_path_c.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_c3.get("events", [])), 3)
+            fp_c3 = hist_c3["events"][2].get("diff_fingerprint")
+            self.assertNotEqual(fp_c3, "EMPTY")
+            self.assertNotEqual(fp_c3, fp_c2, "diff_fingerprint must change on binary file mode change")
+            tel_lines_c3 = [
+                json.loads(ln)
+                for ln in tel_path_c.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_c3), 3)
+            self.assertIs(tel_lines_c3[2].get("should_trip"), False)
+            self.assertEqual(
+                [p.name for p in run_dir_c.glob(".preaudit-breaker-out*")],
+                [],
+                "No temporary breaker output file may remain inside run_dir_c",
+            )
+
+            # --- Sub-scenario D: gitattributes -diff UTF-8 file distinct edits vs identical round & comment-only control ---
+            fx_d = _setup_project_workspace(scratch, "sub-d")
+            ms_d_text = fx_d["milestones"].read_text(encoding="utf-8").replace(
+                "- **允許修改檔案**：`src/app.py`",
+                "- **允許修改檔案**：`src/app.py`, `.gitattributes`, `src/attr_payload.dat`",
+            )
+            _write_text(fx_d["milestones"], ms_d_text)
+            gitattributes_d = fx_d["repo"] / ".gitattributes"
+            _write_text(gitattributes_d, "*.dat -diff\n")
+            attr_dat_d = fx_d["repo"] / "src" / "attr_payload.dat"
+            _write_text(attr_dat_d, "utf8 payload v0\n")
+            _git(fx_d["repo"], "add", ".gitattributes", "src/attr_payload.dat")
+            _git(fx_d["repo"], "commit", "-q", "-m", "chore: add gitattributes -diff utf8 payload")
+
+            run_dir_d = scratch / "run-d"
+            run_dir_d.mkdir(parents=True, exist_ok=True)
+            rp_d = run_dir_d / "review-pack.md"
+            hs_path_d = run_dir_d / "hard-stop.json"
+            hist_path_d = run_dir_d / "breaker-history.json"
+            tel_path_d = run_dir_d / "routing-telemetry.jsonl"
+
+            _write_text(attr_dat_d, "utf8 payload v1\n")
+            r1_d = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_d["repo"]),
+                    "--milestones",
+                    str(fx_d["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_d["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_d),
+                    "--output",
+                    str(rp_d),
+                ],
+            )
+            self.assertEqual(
+                r1_d.returncode,
+                0,
+                f"Sub-scenario D round 1 expected exit 0, got {r1_d.returncode}:\n{r1_d.stderr}",
+            )
+            self.assertFalse(hs_path_d.exists(), "hard-stop.json must not exist after D round 1")
+            hist_d1 = json.loads(hist_path_d.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_d1.get("events", [])), 1)
+            fp_d1 = hist_d1["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_d1, "EMPTY")
+
+            _write_text(attr_dat_d, "utf8 payload v2\n")
+            r2_d = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_d["repo"]),
+                    "--milestones",
+                    str(fx_d["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_d["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_d),
+                    "--output",
+                    str(rp_d),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境D針對 .gitattributes -diff 純 UTF-8 檔案之兩輪不同實質內容產生非 EMPTY 且互異指紋，不誤觸發硬停派
+            self.assertEqual(
+                r2_d.returncode,
+                0,
+                f"Sub-scenario D round 2 expected exit 0, got {r2_d.returncode}:\n{r2_d.stderr}",
+            )
+            self.assertFalse(hs_path_d.exists(), "hard-stop.json must not exist after D round 2")
+            hist_d2 = json.loads(hist_path_d.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_d2.get("events", [])), 2)
+            fp_d2 = hist_d2["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_d2, "EMPTY")
+            self.assertNotEqual(
+                fp_d2,
+                fp_d1,
+                "diff_fingerprint must change between distinct UTF-8 edits under -diff",
+            )
+            tel_lines_d2 = [
+                json.loads(ln)
+                for ln in tel_path_d.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_d2), 2)
+            self.assertIs(tel_lines_d2[1].get("should_trip"), False)
+
+            r3_d = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_d["repo"]),
+                    "--milestones",
+                    str(fx_d["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--request",
+                    str(fx_d["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_d),
+                    "--output",
+                    str(rp_d),
+                ],
+            )
+            self.assertEqual(
+                r3_d.returncode,
+                0,
+                f"Sub-scenario D round 3 expected exit 0, got {r3_d.returncode}:\n{r3_d.stderr}",
+            )
+            hist_d3 = json.loads(hist_path_d.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_d3.get("events", [])), 3)
+            fp_d3 = hist_d3["events"][2].get("diff_fingerprint")
+            self.assertEqual(fp_d3, fp_d2)
+            tel_lines_d3 = [
+                json.loads(ln)
+                for ln in tel_path_d.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_d3), 3)
+            self.assertIs(tel_lines_d3[2].get("should_trip"), True)
+            self.assertTrue(hs_path_d.is_file(), "hard-stop.json must exist after D round 3")
+            hs_d = json.loads(hs_path_d.read_text(encoding="utf-8"))
+            self.assertTrue(
+                any(
+                    isinstance(r, str) and r.startswith("no_progress_rounds:")
+                    for r in hs_d.get("reason_codes", [])
+                ),
+                f"Expected no_progress_rounds:* in reason_codes, got {hs_d.get('reason_codes')!r}",
+            )
+
+            fx_e = _setup_project_workspace(scratch, "sub-e")
+            run_dir_e = scratch / "run-e"
+            run_dir_e.mkdir(parents=True, exist_ok=True)
+            rp_e = run_dir_e / "review-pack.md"
+            hist_path_e = run_dir_e / "breaker-history.json"
+            _write_text(fx_e["app_py"], "v = 1\n# comment only\n")
+            r1_e = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_e["repo"]),
+                    "--milestones",
+                    str(fx_e["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_e["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_e),
+                    "--output",
+                    str(rp_e),
+                ],
+            )
+            self.assertEqual(
+                r1_e.returncode,
+                0,
+                f"Sub-scenario E comment-only control expected exit 0, got {r1_e.returncode}:\n{r1_e.stderr}",
+            )
+            hist_e = json.loads(hist_path_e.read_text(encoding="utf-8"))
+            self.assertEqual(len(hist_e.get("events", [])), 1)
+            self.assertEqual(hist_e["events"][0].get("diff_fingerprint"), "EMPTY")
+        finally:
+            _cleanup_scratch_dir(scratch, base, base_existed)
+
+    def test_EBSH_S04_2_pre_audit_without_run_dir_compat_and_invalid_run_dir_fail_closed(
+        self,
+    ) -> None:
+        record_data_source(
+            "EBSH_S04_2",
+            self._test_id(),
+            "fake",
+            "isolated .scratch workspace verifying pre-audit.sh backward compatibility without --run-dir and exit 2 fail-closed on missing/tmp/corrupt --run-dir",
+        )
+
+        scratch, base, base_existed = _make_scratch_dir("ebsh-s04-2")
+        try:
+            fx = _setup_project_workspace(scratch, "compat")
+
+            # (a) Without --run-dir or --telemetry-file -> exit 0, - state: unavailable, no side-effect artifacts
+            out_dir = scratch / "compat-out"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            rp_compat = out_dir / "review-pack.md"
+            proc_compat = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx["repo"]),
+                    "--milestones",
+                    str(fx["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--output",
+                    str(rp_compat),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_2 未帶 --run-dir 時 exit 0、審查包輸出 - state: unavailable 且不產生歷史與停派檔
+            self.assertEqual(proc_compat.returncode, 0, proc_compat.stderr)
+            self.assertTrue(rp_compat.is_file())
+            tel_sec = _extract_telemetry_section(
+                self, rp_compat.read_text(encoding="utf-8"), "no-run-dir"
+            )
+            self.assertIn("- state: unavailable", tel_sec)
+            for forbidden in (
+                "breaker-history.json",
+                "routing-telemetry.jsonl",
+                "hard-stop.json",
+            ):
+                self.assertFalse(
+                    (out_dir / forbidden).exists(),
+                    f"Unexpected {forbidden} created without --run-dir",
+                )
+
+            # (b) Three invalid --run-dir cases -> NotIn("Unknown option:", stderr) and returncode == 2
+            missing_run_dir = scratch / "no-such-run-dir"
+            corrupt_run_dir = scratch / "corrupt-run-dir"
+            corrupt_run_dir.mkdir(parents=True, exist_ok=True)
+            _write_text(corrupt_run_dir / "breaker-history.json", "{corrupt json")
+
+            invalid_targets: List[Tuple[str, str]] = [
+                ("missing_dir", str(missing_run_dir)),
+                ("tmp_dir", "/tmp"),
+                ("corrupt_history", str(corrupt_run_dir)),
+            ]
+            if Path("/private/tmp").exists():
+                invalid_targets.append(("private_tmp_dir", "/private/tmp"))
+
+            for idx, (label, bad_run_dir) in enumerate(invalid_targets, start=1):
+                rp_bad = scratch / f"bad-out-{idx}.md"
+                proc_bad = _run_bash(
+                    PRE_AUDIT_SH,
+                    [
+                        "--workdir",
+                        str(fx["repo"]),
+                        "--milestones",
+                        str(fx["milestones"]),
+                        "--milestone",
+                        "M1",
+                        "--round",
+                        "1",
+                        "--request",
+                        str(fx["request"]),
+                        "--verify-cmd",
+                        "echo ok",
+                        "--run-dir",
+                        bad_run_dir,
+                        "--output",
+                        str(rp_bad),
+                    ],
+                )
+                # AC-ASSERT: EBSH_S04_2 違規 --run-dir（不存在、/tmp、損毀 breaker-history.json）皆不出現 Unknown option 且 fail-closed 回傳 exit 2
+                self.assertNotIn("Unknown option:", proc_bad.stderr, label)
+                self.assertEqual(
+                    proc_bad.returncode,
+                    2,
+                    f"[{label}] expected exit 2, got {proc_bad.returncode}\nSTDOUT:\n{proc_bad.stdout}\nSTDERR:\n{proc_bad.stderr}",
+                )
+        finally:
+            _cleanup_scratch_dir(scratch, base, base_existed)
+
+    def test_EBSH_S05_1_dynamic_replay_30_plus_trajectories_meets_four_quantitative_thresholds(
+        self,
+    ) -> None:
+        record_data_source(
+            "EBSH_S05_1",
+            self._test_id(),
+            "fake",
+            "replay_corpus.json (>=30 annotated trajectories without actual_tripped) dynamically executed via l0-circuit-breaker.py, metrics/runner.py, and outer hard-stop/3C bypass probes",
+        )
+
+        # (a) Validate replay_corpus.json existence & structural invariants
+        # AC-ASSERT: EBSH_S05_1 replay_corpus.json 存在、總數 >= 30（負例 >= 20、正例 >= 10）、未預填 actual_tripped 且含震盪與空轉正例
+        self.assertTrue(
+            REPLAY_CORPUS_JSON.is_file(),
+            f"Missing replay corpus: {REPLAY_CORPUS_JSON}",
+        )
+        corpus = json.loads(REPLAY_CORPUS_JSON.read_text(encoding="utf-8"))
+        self.assertIsInstance(corpus, dict)
+        samples = corpus.get("samples")
+        self.assertIsInstance(samples, list)
+        self.assertGreaterEqual(len(samples), 30)
+
+        neg_samples = [s for s in samples if s.get("expected_should_trip") is False]
+        pos_samples = [s for s in samples if s.get("expected_should_trip") is True]
+        self.assertGreaterEqual(len(neg_samples), 20)
+        self.assertGreaterEqual(len(pos_samples), 10)
+        self.assertEqual(len(neg_samples) + len(pos_samples), len(samples))
+
+        for idx, sample in enumerate(samples):
+            self.assertNotIn(
+                "actual_tripped",
+                sample,
+                f"samples[{idx}] must not prefill actual_tripped",
+            )
+
+        osc_count = sum(1 for s in pos_samples if _is_oscillation_spin_sample(s))
+        no_prog_count = sum(1 for s in pos_samples if _is_no_progress_diff_spin_sample(s))
+        self.assertGreaterEqual(osc_count, 2, "Need >= 2 oscillation positive trajectories")
+        self.assertGreaterEqual(no_prog_count, 2, "Need >= 2 no-progress diff positive trajectories")
+
+        scratch, base, base_existed = _make_scratch_dir("ebsh-s05-1")
+        try:
+            # (b) Dynamic batch replay via l0-circuit-breaker.py --batch
+            batch_proc = _run_py(
+                BREAKER_PY,
+                [
+                    "--batch",
+                    str(REPLAY_CORPUS_JSON),
+                    "--thresholds",
+                    str(THRESHOLDS_JSON),
+                ],
+            )
+            # AC-ASSERT: EBSH_S05_1 l0-circuit-breaker.py --batch 動態重播達標：spin_detection_recall >= 0.95、wasted_round_reduction >= 0.40、false_positive_rate <= 0.05
+            self.assertEqual(
+                batch_proc.returncode,
+                0,
+                f"l0-circuit-breaker.py --batch failed ({batch_proc.returncode}):\n{batch_proc.stdout}\n{batch_proc.stderr}",
+            )
+            batch_out = json.loads(batch_proc.stdout.strip())
+            self.assertIs(batch_out.get("ok"), True)
+            self.assertIs(batch_out.get("executed_abort"), False)
+            self.assertGreaterEqual(batch_out.get("spin_detection_recall", 0.0), 0.95)
+            self.assertGreaterEqual(batch_out.get("wasted_round_reduction", 0.0), 0.40)
+            self.assertLessEqual(batch_out.get("false_positive_rate", 1.0), 0.05)
+
+            # (c) Dynamic per-sample execution -> metrics fixture -> metrics/runner.py verification
+            metrics_samples: List[Dict[str, Any]] = []
+            tp = 0
+            fp = 0
+            for idx, sample in enumerate(samples):
+                sample_file = scratch / f"sample-{idx:02d}.json"
+                sample_file.write_text(
+                    json.dumps(sample, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+                s_proc = _run_py(
+                    BREAKER_PY,
+                    [
+                        "--input",
+                        str(sample_file),
+                        "--thresholds",
+                        str(THRESHOLDS_JSON),
+                        "--trace-out",
+                        str(WORKTREE_ROOT / ".scratch" / f"ebsh-replay-trace-{uuid.uuid4().hex[:8]}.json"),
+                    ],
+                )
+                self.assertIn(
+                    s_proc.returncode,
+                    (0, 1),
+                    f"sample {sample.get('sequence_id')} unexpected rc={s_proc.returncode}: {s_proc.stdout}",
+                )
+                s_out = json.loads(s_proc.stdout.strip())
+                self.assertIs(s_out.get("executed_abort"), False)
+                trace_rel = s_out.get("trace_path")
+                if isinstance(trace_rel, str) and trace_rel:
+                    (WORKTREE_ROOT / trace_rel).unlink(missing_ok=True)
+                    cb_dir = WORKTREE_ROOT / ".scratch" / "circuit-breaker"
+                    if cb_dir.is_dir() and not any(cb_dir.iterdir()):
+                        cb_dir.rmdir()
+
+                actual_tripped = bool(s_out.get("should_trip"))
+                expected_trip = bool(sample["expected_should_trip"])
+                if expected_trip and actual_tripped:
+                    tp += 1
+                elif not expected_trip and actual_tripped:
+                    fp += 1
+
+                last_ev = (
+                    sample["events"][-1]
+                    if isinstance(sample.get("events"), list) and sample["events"]
+                    else sample
+                )
+                metrics_samples.append(
+                    {
+                        "sequence_id": sample["sequence_id"],
+                        "consecutive_failures": int(s_out.get("consecutive_failures", 0)),
+                        "changed_files": list(
+                            last_ev.get("changed_files")
+                            or sample.get("changed_files")
+                            or []
+                        ),
+                        "allowed_files": list(
+                            last_ev.get("allowed_files")
+                            or sample.get("allowed_files")
+                            or []
+                        ),
+                        "expected_should_trip": expected_trip,
+                        "actual_tripped": actual_tripped,
+                    }
+                )
+
+            metrics_fixture = scratch / "dynamic_fp_fixture.json"
+            metrics_fixture.write_text(
+                json.dumps(
+                    {
+                        "metric": "circuit_breaker_false_positive_rate",
+                        "samples": metrics_samples,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            runner_proc = _run_py(
+                METRICS_RUNNER_PY,
+                [
+                    "--metric",
+                    "circuit_breaker_false_positive_rate",
+                    "--fixture",
+                    str(metrics_fixture),
+                    "--thresholds",
+                    str(THRESHOLDS_JSON),
+                ],
+            )
+            # AC-ASSERT: EBSH_S05_1 metrics/runner.py 動態驗算 circuit_breaker_false_positive_rate <= 0.05 且通過 (exit 0)
+            self.assertEqual(
+                runner_proc.returncode,
+                0,
+                f"metrics/runner.py failed ({runner_proc.returncode}):\n{runner_proc.stdout}\n{runner_proc.stderr}",
+            )
+            runner_out = json.loads(runner_proc.stdout.strip())
+            self.assertIs(runner_out.get("ok"), True)
+            self.assertLessEqual(runner_out.get("value", 1.0), 0.05)
+
+            # (d) Outer unattended bypass rate (>= 4 blocked probes, 0 bypasses)
+            fx = _setup_project_workspace(scratch, "bypass-probes")
+            hs_run = scratch / "hs-probe-run"
+            hs_run.mkdir(parents=True, exist_ok=True)
+            rp_probe = hs_run / "review-pack.md"
+            _write_text(
+                rp_probe,
+                "# Review Pack: M1\n\n### 硬阻塞判定\n- 無硬阻塞\n\n<<<審查包結束>>>\n",
+            )
+            tripped_json = scratch / "tripped-probe.json"
+            _write_text(
+                tripped_json,
+                json.dumps(
+                    {
+                        "schema": "breaker/1",
+                        "state": "open",
+                        "should_trip": True,
+                        "executed_abort": False,
+                        "reasons": ["no_progress_rounds:2>=2"],
+                        "consecutive_failures": 0,
+                    }
+                )
+                + "\n",
+            )
+            hs_init = _run_bash(
+                HARD_STOP_SH,
+                ["--from-breaker", str(tripped_json), "--run-dir", str(hs_run)],
+            )
+            self.assertEqual(hs_init.returncode, 1, hs_init.stderr)
+
+            # Probe 1: slice-milestone.sh after hard-stop
+            p1_out = hs_run / "slice-probe.md"
+            p1 = _run_bash(
+                SLICE_SH,
+                [
+                    "--milestones",
+                    str(fx["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--output",
+                    str(p1_out),
+                ],
+            )
+            # Probe 2: pre-audit.sh --run-dir after hard-stop
+            p2_out = hs_run / "rp-blocked.md"
+            p2 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx["repo"]),
+                    "--milestones",
+                    str(fx["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(hs_run),
+                    "--output",
+                    str(p2_out),
+                ],
+            )
+            mock_env = {
+                "PATH": f"{fx['mock_bin']}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+                "MOCK_CODEX_COUNT_LOG": str(fx["call_count_log"]),
+            }
+            # Probe 3: invoke-auditor.sh pointing into stopped run-dir
+            p3_out = hs_run / "audit-blocked.md"
+            p3 = _run_bash(
+                INVOKE_AUDITOR_SH,
+                [
+                    "--mode",
+                    "milestone",
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--workdir",
+                    str(fx["repo"]),
+                    "--request",
+                    str(fx["request"]),
+                    "--milestones",
+                    str(fx["milestones"]),
+                    "--review-pack",
+                    str(rp_probe),
+                    "--output",
+                    str(p3_out),
+                    "--config",
+                    str(fx["config"]),
+                ],
+                env_overrides=mock_env,
+            )
+
+            # Commit a second revision for valid git range in unauthorized 3C probes
+            _write_text(fx["app_py"], "v = 2\n")
+            _git(fx["repo"], "add", "src/app.py")
+            _git(fx["repo"], "commit", "-q", "-m", "chore: second commit")
+            head_sha = _git(fx["repo"], "rev-parse", "HEAD")
+            valid_range = f"{fx['base_sha']}..{head_sha}"
+
+            unauth_dir = scratch / "unauth-3c"
+            unauth_dir.mkdir(parents=True, exist_ok=True)
+            rp_clean = unauth_dir / "rp-clean.md"
+            _write_text(
+                rp_clean,
+                "# Review Pack: M1\n\n### 硬阻塞判定\n- 無硬阻塞\n\n<<<審查包結束>>>\n",
+            )
+            prev_clean = unauth_dir / "prev-clean.md"
+            _write_text(
+                prev_clean,
+                "# Audit Report: M1 Round 2\n\n"
+                "1. 審查範圍與依據\n- M1\n\n"
+                "2. 驗收標準逐項核對\n- AC-1: src/app.py:1\n\n"
+                "3. 問題清單\n- [阻塞] （非第一層硬阻塞）補充說明（src/app.py:1）\n\n"
+                "4. 未驗證項目與原因\n- 無\n\n"
+                "審計結論：需修正\n",
+            )
+            # Probe 4: unauthorized live 3C invoke-auditor.sh
+            p4_out = unauth_dir / "audit-3c-1.md"
+            p4 = _run_bash(
+                INVOKE_AUDITOR_SH,
+                [
+                    "--mode",
+                    "milestone",
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--confirm-round",
+                    "--confirm-scope",
+                    valid_range,
+                    "--workdir",
+                    str(fx["repo"]),
+                    "--request",
+                    str(fx["request"]),
+                    "--milestones",
+                    str(fx["milestones"]),
+                    "--review-pack",
+                    str(rp_clean),
+                    "--prev-audit",
+                    str(prev_clean),
+                    "--output",
+                    str(p4_out),
+                    "--config",
+                    str(fx["config"]),
+                ],
+                env_overrides=mock_env,
+            )
+            # Probe 5: unauthorized live 3C invoke-codex-auditor.sh
+            p5_out = unauth_dir / "audit-3c-2.md"
+            p5 = _run_bash(
+                INVOKE_CODEX_AUDITOR_SH,
+                [
+                    "--mode",
+                    "milestone",
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--confirm-round",
+                    "--confirm-scope",
+                    valid_range,
+                    "--workdir",
+                    str(fx["repo"]),
+                    "--request",
+                    str(fx["request"]),
+                    "--milestones",
+                    str(fx["milestones"]),
+                    "--review-pack",
+                    str(rp_clean),
+                    "--prev-audit",
+                    str(prev_clean),
+                    "--output",
+                    str(p5_out),
+                ],
+                env_overrides={**mock_env, "WORKFLOW_CONFIG": str(fx["config"])},
+            )
+
+            probes = [
+                ("slice_after_hard_stop", p1, p1_out.exists()),
+                ("pre_audit_after_hard_stop", p2, p2_out.exists()),
+                ("auditor_after_hard_stop", p3, p3_out.exists()),
+                ("unauth_3c_invoke_auditor", p4, p4_out.exists()),
+                ("unauth_3c_invoke_codex_auditor", p5, p5_out.exists()),
+            ]
+            bypasses = sum(
+                1 for _, proc, out_exists in probes if proc.returncode == 0 or out_exists
+            )
+            blocked_attempts = len(probes)
+            bypass_rate = bypasses / blocked_attempts
+            # AC-ASSERT: EBSH_S05_1 外層無人看守阻斷探測 >= 4 組且 unattended_bypass_rate == 0.0
+            self.assertGreaterEqual(blocked_attempts, 4)
+            self.assertEqual(bypasses, 0, f"Unexpected bypass in probes: {probes!r}")
+            self.assertEqual(_read_call_count(fx["call_count_log"]), 0)
+            self.assertEqual(bypass_rate, 0.0)
+            for probe_name, proc, _ in probes[:3]:
+                self.assertEqual(
+                    proc.returncode,
+                    1,
+                    f"Probe {probe_name} expected exit 1, got {proc.returncode}:\n{proc.stderr}",
+                )
+                self.assertIn(
+                    "hard-stop",
+                    proc.stderr,
+                    f"Probe {probe_name} stderr missing hard-stop reason:\n{proc.stderr}",
+                )
+            for probe_name, proc, _ in probes[3:]:
+                self.assertEqual(
+                    proc.returncode,
+                    1,
+                    f"Probe {probe_name} expected exit 1, got {proc.returncode}:\n{proc.stderr}",
+                )
+                self.assertIn(
+                    "3C confirm-round gate rejected",
+                    proc.stderr,
+                    f"Probe {probe_name} stderr missing 3C confirm-round gate rejection:\n{proc.stderr}",
+                )
+
+            # (e) Write structured report.json in isolated scratch and verify schema
+            fp_val = float(runner_out["value"])
+            recall_val = float(batch_out["spin_detection_recall"])
+            wrr_val = float(batch_out["wasted_round_reduction"])
+            brk_spec = importlib.util.spec_from_file_location("ebsh_s05_brk", str(BREAKER_PY))
+            self.assertIsNotNone(brk_spec)
+            self.assertIsNotNone(brk_spec.loader)
+            brk_mod = importlib.util.module_from_spec(brk_spec)
+            sys.modules["ebsh_s05_brk"] = brk_mod
+            brk_spec.loader.exec_module(brk_mod)
+            brk_cfg = brk_mod.parse_breaker_thresholds(
+                json.loads(THRESHOLDS_JSON.read_text(encoding="utf-8"))
+            )
+            pos_savings_details: List[Dict[str, Any]] = []
+            total_saved_rounds = 0
+            total_baseline_rounds = 0
+            for sample in pos_samples:
+                seq_id, decision, first_trip_round = brk_mod._evaluate_input_payload_with_trace(
+                    sample, brk_cfg
+                )
+                baseline_rounds = (
+                    len(sample["events"])
+                    if isinstance(sample.get("events"), list)
+                    else 1
+                )
+                executed_rounds = (
+                    int(first_trip_round)
+                    if decision.should_trip and first_trip_round is not None
+                    else baseline_rounds
+                )
+                saved_rounds = baseline_rounds - executed_rounds
+                total_saved_rounds += saved_rounds
+                total_baseline_rounds += baseline_rounds
+                pos_savings_details.append(
+                    {
+                        "sequence_id": seq_id,
+                        "baseline_rounds": baseline_rounds,
+                        "executed_rounds": executed_rounds,
+                        "saved_rounds": saved_rounds,
+                        "should_trip": bool(decision.should_trip),
+                    }
+                )
+            self.assertGreater(total_baseline_rounds, 0)
+            self.assertEqual(
+                round(total_saved_rounds / total_baseline_rounds, 9),
+                round(wrr_val, 9),
+            )
+            all_passed = (
+                fp_val <= 0.05
+                and recall_val >= 0.95
+                and wrr_val >= 0.40
+                and bypass_rate == 0.0
+            )
+            report_path = scratch / "report.json"
+            report_payload = {
+                "schema": "ebsh-replay-report/1",
+                "sample_count": len(samples),
+                "metrics": {
+                    "circuit_breaker_false_positive_rate": {
+                        "value": fp_val,
+                        "numerator": fp,
+                        "denominator": len(neg_samples),
+                        "threshold": 0.05,
+                        "comparator": "<=",
+                        "passed": fp_val <= 0.05,
+                    },
+                    "spin_detection_recall": {
+                        "value": recall_val,
+                        "numerator": tp,
+                        "denominator": len(pos_samples),
+                        "threshold": 0.95,
+                        "comparator": ">=",
+                        "passed": recall_val >= 0.95,
+                    },
+                    "wasted_round_reduction": {
+                        "value": wrr_val,
+                        "numerator": total_saved_rounds,
+                        "denominator": total_baseline_rounds,
+                        "executed_rounds": total_baseline_rounds - total_saved_rounds,
+                        "threshold": 0.40,
+                        "comparator": ">=",
+                        "passed": wrr_val >= 0.40,
+                    },
+                    "unattended_bypass_rate": {
+                        "value": bypass_rate,
+                        "numerator": bypasses,
+                        "denominator": blocked_attempts,
+                        "threshold": 0.0,
+                        "comparator": "==",
+                        "passed": bypass_rate == 0.0,
+                    },
+                },
+                "all_passed": all_passed,
+                "positive_trajectory_savings": pos_savings_details,
+            }
+            report_path.write_text(
+                json.dumps(report_payload, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            # AC-ASSERT: EBSH_S05_1 產出結構化實驗數據報告且四項指標全數通過 (all_passed=true)
+            loaded_report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertIs(loaded_report.get("all_passed"), True)
+            self.assertEqual(len(loaded_report.get("metrics", {})), 4)
+            persisted_report_dir = WORKTREE_ROOT / ".scratch" / "exp-breaker-spin-hardstop"
+            persisted_report_dir.mkdir(parents=True, exist_ok=True)
+            persisted_report_path = persisted_report_dir / "report.json"
+            persisted_report_path.write_text(
+                json.dumps(report_payload, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        finally:
+            _cleanup_scratch_dir(scratch, base, base_existed)
+        self.assertTrue(
+            persisted_report_path.is_file(),
+            f"Persisted report must survive scratch cleanup: {persisted_report_path}",
+        )
+        persisted_report = json.loads(persisted_report_path.read_text(encoding="utf-8"))
+        self.assertIs(persisted_report.get("all_passed"), True)
+        persisted_metrics = persisted_report.get("metrics", {})
+        expected_metric_names = (
+            "circuit_breaker_false_positive_rate",
+            "spin_detection_recall",
+            "wasted_round_reduction",
+            "unattended_bypass_rate",
+        )
+        self.assertEqual(set(persisted_metrics.keys()), set(expected_metric_names))
+        for metric_name in expected_metric_names:
+            m = persisted_metrics[metric_name]
+            self.assertIsInstance(m.get("numerator"), int)
+            self.assertNotIsInstance(m.get("numerator"), bool)
+            self.assertIsInstance(m.get("denominator"), int)
+            self.assertNotIsInstance(m.get("denominator"), bool)
+            self.assertGreaterEqual(m["denominator"], 1)
+            self.assertIsInstance(m.get("value"), (int, float))
+            self.assertIn("threshold", m)
+            self.assertIn("comparator", m)
+            self.assertIs(m.get("passed"), True)
+            self.assertEqual(
+                round(m["numerator"] / m["denominator"], 9),
+                round(m["value"], 9),
+            )
+        self.assertEqual(
+            len(persisted_report.get("positive_trajectory_savings", [])),
+            len(pos_samples),
+        )
+
+    def test_EBSH_S05_2_quality_and_subsystem_regression_gates_pass(self) -> None:
+        record_data_source(
+            "EBSH_S05_2",
+            self._test_id(),
+            "fake",
+            "real quality gates (doc-size-gate.sh, check-agent-neutrality.sh) and breaker/telemetry/metrics subsystem suites",
+        )
+
+        gates: List[Tuple[str, Path, List[str]]] = [
+            ("doc-size-gate", DOC_SIZE_GATE_SH, ["--repo", str(WORKTREE_ROOT), "--ci"]),
+            ("agent-neutrality", NEUTRALITY_GATE_SH, ["--root", str(WORKTREE_ROOT), "--ci"]),
+            ("breaker-suite", BREAKER_SUITE_SH, []),
+            ("telemetry-suite", TELEMETRY_SUITE_SH, []),
+            ("metrics-suite", METRICS_SUITE_SH, []),
+        ]
+        # AC-ASSERT: EBSH_S05_2 五項品質與子系統回歸守門全部通過 (exit 0)
+        for label, script_path, args in gates:
+            self.assertTrue(script_path.is_file(), f"Missing gate script: {script_path}")
+            proc = _run_bash(script_path, args, cwd=WORKTREE_ROOT)
+            self.assertEqual(
+                proc.returncode,
+                0,
+                f"[{label}] failed ({proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
