@@ -2020,6 +2020,543 @@ class ExpBreakerSpinHardstopP4BddTests(unittest.TestCase):
                 1,
                 f"Sub-scenario L spin round 3 expected entry guard exit 1, got {r3_ls.returncode}:\n{r3_ls.stderr}",
             )
+
+            # --- Sub-scenario M: review-p6-r1 four lexical blockers end-to-end regression ---
+            fx_m = _setup_project_workspace(scratch, "sub-m")
+            _write_text(
+                fx_m["milestones"],
+                "# Milestones: ebsh-p6-m\n"
+                "Plan-Audit-Status: reviewed\n\n"
+                "## 規劃總覽\nSub-scenario M lexical blockers\n\n"
+                "## 介面契約與共用規範\nShared contract v1\n\n"
+                "## 里程碑清單\n\n"
+                "### M1: Core\n"
+                "- **目標**：Verify M1\n"
+                "- **子任務**：\n"
+                "  - [ ] Task 1\n"
+                "- **允許修改檔案**：`src/app.py`, `src/run.sh`, `src/untracked.sh`, `src/cfg.yaml`\n"
+                "- **禁止修改檔案**：`無`\n"
+                "- **自動化驗收指令**：`echo ok`\n"
+                "- **對應驗收標準**：AC-1\n\n"
+                "## 平行工作軌與風險控管\nNone\n",
+            )
+            run_sh_m = fx_m["repo"] / "src" / "run.sh"
+            untracked_sh_m = fx_m["repo"] / "src" / "untracked.sh"
+            cfg_yaml_m = fx_m["repo"] / "src" / "cfg.yaml"
+
+            # M1 (Blocker 1a): unquoted shell escape before # preserves substantive difference
+            _write_text(run_sh_m, "printf '%s\\n' a\\ #zero\n")
+            _git(fx_m["repo"], "add", "src/run.sh")
+            _git(fx_m["repo"], "commit", "-q", "-m", "chore: init sub-m1 escaped space")
+
+            run_dir_m1 = scratch / "run-m1"
+            run_dir_m1.mkdir(parents=True, exist_ok=True)
+            rp_m1 = run_dir_m1 / "review-pack.md"
+            hs_path_m1 = run_dir_m1 / "hard-stop.json"
+            hist_path_m1 = run_dir_m1 / "breaker-history.json"
+            tel_path_m1 = run_dir_m1 / "routing-telemetry.jsonl"
+
+            _write_text(run_sh_m, "printf '%s\\n' a\\ #one\n")
+            r1_m1 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m1),
+                    "--output",
+                    str(rp_m1),
+                ],
+            )
+            self.assertEqual(r1_m1.returncode, 0, r1_m1.stderr)
+            self.assertFalse(hs_path_m1.exists(), "hard-stop.json must not exist after M1 round 1")
+            fp_m1_1 = json.loads(hist_path_m1.read_text(encoding="utf-8"))["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_m1_1, "EMPTY")
+
+            _write_text(run_sh_m, "printf '%s\\n' a\\ #two\n")
+            r2_m1 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m1),
+                    "--output",
+                    str(rp_m1),
+                ],
+            )
+            self.assertEqual(r2_m1.returncode, 0, r2_m1.stderr)
+            self.assertFalse(hs_path_m1.exists(), "hard-stop.json must not exist after M1 round 2")
+            fp_m1_2 = json.loads(hist_path_m1.read_text(encoding="utf-8"))["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_m1_2, "EMPTY")
+            self.assertNotEqual(fp_m1_2, fp_m1_1)
+            tel_lines_m1 = [
+                json.loads(ln)
+                for ln in tel_path_m1.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_m1), 2)
+            self.assertIs(tel_lines_m1[1].get("should_trip"), False)
+
+            _git(fx_m["repo"], "checkout", "--", "src/run.sh")
+
+            # M2 (Blocker 1b): untracked shell file with escaped quote + comment-only edits converges & trips
+            run_dir_m2 = scratch / "run-m2"
+            run_dir_m2.mkdir(parents=True, exist_ok=True)
+            rp_m2 = run_dir_m2 / "review-pack.md"
+            hs_path_m2 = run_dir_m2 / "hard-stop.json"
+            hist_path_m2 = run_dir_m2 / "breaker-history.json"
+            tel_path_m2 = run_dir_m2 / "routing-telemetry.jsonl"
+
+            _write_text(untracked_sh_m, 'echo \\"\n# comment 1\n')
+            r1_m2 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m2),
+                    "--output",
+                    str(rp_m2),
+                ],
+            )
+            self.assertEqual(r1_m2.returncode, 0, r1_m2.stderr)
+            self.assertFalse(hs_path_m2.exists(), "hard-stop.json must not exist after M2 round 1")
+            fp_m2_1 = json.loads(hist_path_m2.read_text(encoding="utf-8"))["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_m2_1, "EMPTY")
+
+            _write_text(untracked_sh_m, 'echo \\"\n# comment 2\n')
+            r2_m2 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m2),
+                    "--output",
+                    str(rp_m2),
+                ],
+            )
+            self.assertEqual(r2_m2.returncode, 0, r2_m2.stderr)
+            fp_m2_2 = json.loads(hist_path_m2.read_text(encoding="utf-8"))["events"][1].get("diff_fingerprint")
+            self.assertEqual(fp_m2_2, fp_m2_1)
+            tel_lines_m2 = [
+                json.loads(ln)
+                for ln in tel_path_m2.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_m2), 2)
+            self.assertIs(tel_lines_m2[1].get("should_trip"), True)
+            self.assertTrue(hs_path_m2.is_file(), "hard-stop.json must exist after M2 round 2")
+            hs_m2 = json.loads(hs_path_m2.read_text(encoding="utf-8"))
+            self.assertTrue(
+                any(
+                    isinstance(r, str) and r.startswith("no_progress_rounds:")
+                    for r in hs_m2.get("reason_codes", [])
+                ),
+                f"Expected no_progress_rounds:* in reason_codes, got {hs_m2.get('reason_codes')!r}",
+            )
+
+            _write_text(untracked_sh_m, 'echo \\"\n# comment 3\n')
+            r3_m2 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m2),
+                    "--output",
+                    str(rp_m2),
+                ],
+            )
+            self.assertEqual(
+                r3_m2.returncode,
+                1,
+                f"Sub-scenario M2 round 3 expected entry guard exit 1, got {r3_m2.returncode}:\n{r3_m2.stderr}",
+            )
+            untracked_sh_m.unlink()
+
+            # M3 (Blocker 2): multiline ${...} parameter expansion preserves #one / #two
+            _write_text(run_sh_m, "unset v\nprintf '%s' ${v:-\n#zero}\n")
+            _git(fx_m["repo"], "add", "src/run.sh")
+            _git(fx_m["repo"], "commit", "-q", "-m", "chore: init sub-m3 multiline param")
+
+            run_dir_m3 = scratch / "run-m3"
+            run_dir_m3.mkdir(parents=True, exist_ok=True)
+            rp_m3 = run_dir_m3 / "review-pack.md"
+            hs_path_m3 = run_dir_m3 / "hard-stop.json"
+            hist_path_m3 = run_dir_m3 / "breaker-history.json"
+            tel_path_m3 = run_dir_m3 / "routing-telemetry.jsonl"
+
+            _write_text(run_sh_m, "unset v\nprintf '%s' ${v:-\n#one}\n")
+            r1_m3 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m3),
+                    "--output",
+                    str(rp_m3),
+                ],
+            )
+            self.assertEqual(r1_m3.returncode, 0, r1_m3.stderr)
+            self.assertFalse(hs_path_m3.exists(), "hard-stop.json must not exist after M3 round 1")
+            fp_m3_1 = json.loads(hist_path_m3.read_text(encoding="utf-8"))["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_m3_1, "EMPTY")
+
+            _write_text(run_sh_m, "unset v\nprintf '%s' ${v:-\n#two}\n")
+            r2_m3 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m3),
+                    "--output",
+                    str(rp_m3),
+                ],
+            )
+            self.assertEqual(r2_m3.returncode, 0, r2_m3.stderr)
+            self.assertFalse(hs_path_m3.exists(), "hard-stop.json must not exist after M3 round 2")
+            fp_m3_2 = json.loads(hist_path_m3.read_text(encoding="utf-8"))["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_m3_2, "EMPTY")
+            self.assertNotEqual(fp_m3_2, fp_m3_1)
+            tel_lines_m3 = [
+                json.loads(ln)
+                for ln in tel_path_m3.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_m3), 2)
+            self.assertIs(tel_lines_m3[1].get("should_trip"), False)
+
+            # M4 (Blocker 3): heredoc delimiter followed by semicolon protects body lines
+            _write_text(run_sh_m, "cat \x3c\x3cEOF; :\n#zero\nEOF\n")
+            _git(fx_m["repo"], "add", "src/run.sh")
+            _git(fx_m["repo"], "commit", "-q", "-m", "chore: init sub-m4 heredoc semicolon")
+
+            run_dir_m4 = scratch / "run-m4"
+            run_dir_m4.mkdir(parents=True, exist_ok=True)
+            rp_m4 = run_dir_m4 / "review-pack.md"
+            hs_path_m4 = run_dir_m4 / "hard-stop.json"
+            hist_path_m4 = run_dir_m4 / "breaker-history.json"
+            tel_path_m4 = run_dir_m4 / "routing-telemetry.jsonl"
+
+            _write_text(run_sh_m, "cat \x3c\x3cEOF; :\n#one\nEOF\n")
+            r1_m4 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m4),
+                    "--output",
+                    str(rp_m4),
+                ],
+            )
+            self.assertEqual(r1_m4.returncode, 0, r1_m4.stderr)
+            self.assertFalse(hs_path_m4.exists(), "hard-stop.json must not exist after M4 round 1")
+            fp_m4_1 = json.loads(hist_path_m4.read_text(encoding="utf-8"))["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_m4_1, "EMPTY")
+
+            _write_text(run_sh_m, "cat \x3c\x3cEOF; :\n#two\nEOF\n")
+            r2_m4 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m4),
+                    "--output",
+                    str(rp_m4),
+                ],
+            )
+            self.assertEqual(r2_m4.returncode, 0, r2_m4.stderr)
+            self.assertFalse(hs_path_m4.exists(), "hard-stop.json must not exist after M4 round 2")
+            fp_m4_2 = json.loads(hist_path_m4.read_text(encoding="utf-8"))["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_m4_2, "EMPTY")
+            self.assertNotEqual(fp_m4_2, fp_m4_1)
+            tel_lines_m4 = [
+                json.loads(ln)
+                for ln in tel_path_m4.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_m4), 2)
+            self.assertIs(tel_lines_m4[1].get("should_trip"), False)
+
+            _git(fx_m["repo"], "checkout", "--", "src/run.sh")
+
+            # M5 (Blocker 4): YAML block scalar preserves body vs outside-block comments converge & trip
+            _write_text(cfg_yaml_m, "prompt: |\n  #zero\n")
+            _git(fx_m["repo"], "add", "src/cfg.yaml")
+            _git(fx_m["repo"], "commit", "-q", "-m", "chore: init sub-m5 yaml block")
+
+            run_dir_m5 = scratch / "run-m5"
+            run_dir_m5.mkdir(parents=True, exist_ok=True)
+            rp_m5 = run_dir_m5 / "review-pack.md"
+            hs_path_m5 = run_dir_m5 / "hard-stop.json"
+            hist_path_m5 = run_dir_m5 / "breaker-history.json"
+            tel_path_m5 = run_dir_m5 / "routing-telemetry.jsonl"
+
+            _write_text(cfg_yaml_m, "prompt: |\n  #one\n")
+            r1_m5 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m5),
+                    "--output",
+                    str(rp_m5),
+                ],
+            )
+            self.assertEqual(r1_m5.returncode, 0, r1_m5.stderr)
+            self.assertFalse(hs_path_m5.exists(), "hard-stop.json must not exist after M5 round 1")
+            fp_m5_1 = json.loads(hist_path_m5.read_text(encoding="utf-8"))["events"][0].get("diff_fingerprint")
+            self.assertNotEqual(fp_m5_1, "EMPTY")
+
+            _write_text(cfg_yaml_m, "prompt: |\n  #two\n")
+            r2_m5 = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m5),
+                    "--output",
+                    str(rp_m5),
+                ],
+            )
+            self.assertEqual(r2_m5.returncode, 0, r2_m5.stderr)
+            self.assertFalse(hs_path_m5.exists(), "hard-stop.json must not exist after M5 round 2")
+            fp_m5_2 = json.loads(hist_path_m5.read_text(encoding="utf-8"))["events"][1].get("diff_fingerprint")
+            self.assertNotEqual(fp_m5_2, "EMPTY")
+            self.assertNotEqual(fp_m5_2, fp_m5_1)
+            tel_lines_m5 = [
+                json.loads(ln)
+                for ln in tel_path_m5.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_m5), 2)
+            self.assertIs(tel_lines_m5[1].get("should_trip"), False)
+
+            _git(fx_m["repo"], "add", "src/cfg.yaml")
+            _git(fx_m["repo"], "commit", "-q", "-m", "chore: commit yaml #two baseline")
+
+            run_dir_m5_spin = scratch / "run-m5-spin"
+            run_dir_m5_spin.mkdir(parents=True, exist_ok=True)
+            rp_m5_spin = run_dir_m5_spin / "review-pack.md"
+            hs_path_m5_spin = run_dir_m5_spin / "hard-stop.json"
+            hist_path_m5_spin = run_dir_m5_spin / "breaker-history.json"
+            tel_path_m5_spin = run_dir_m5_spin / "routing-telemetry.jsonl"
+
+            _write_text(cfg_yaml_m, "prompt: | # c1\n  #two\n")
+            r1_m5s = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "1",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m5_spin),
+                    "--output",
+                    str(rp_m5_spin),
+                ],
+            )
+            self.assertEqual(r1_m5s.returncode, 0, r1_m5s.stderr)
+            self.assertFalse(hs_path_m5_spin.exists(), "hard-stop.json must not exist after M5 spin round 1")
+            fp_m5s_1 = json.loads(hist_path_m5_spin.read_text(encoding="utf-8"))["events"][0].get("diff_fingerprint")
+            self.assertEqual(fp_m5s_1, "EMPTY")
+
+            _write_text(cfg_yaml_m, "prompt: | # c2\n  #two\n")
+            r2_m5s = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "2",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m5_spin),
+                    "--output",
+                    str(rp_m5_spin),
+                ],
+            )
+            self.assertEqual(r2_m5s.returncode, 0, r2_m5s.stderr)
+            fp_m5s_2 = json.loads(hist_path_m5_spin.read_text(encoding="utf-8"))["events"][1].get("diff_fingerprint")
+            self.assertEqual(fp_m5s_2, "EMPTY")
+            tel_lines_m5s = [
+                json.loads(ln)
+                for ln in tel_path_m5_spin.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(tel_lines_m5s), 2)
+            self.assertIs(tel_lines_m5s[1].get("should_trip"), True)
+            self.assertTrue(hs_path_m5_spin.is_file(), "hard-stop.json must exist after M5 spin round 2")
+            hs_m5s = json.loads(hs_path_m5_spin.read_text(encoding="utf-8"))
+            self.assertTrue(
+                any(
+                    isinstance(r, str) and r.startswith("no_progress_rounds:")
+                    for r in hs_m5s.get("reason_codes", [])
+                ),
+                f"Expected no_progress_rounds:* in reason_codes, got {hs_m5s.get('reason_codes')!r}",
+            )
+
+            _write_text(cfg_yaml_m, "prompt: | # c3\n  #two\n")
+            r3_m5s = _run_bash(
+                PRE_AUDIT_SH,
+                [
+                    "--workdir",
+                    str(fx_m["repo"]),
+                    "--milestones",
+                    str(fx_m["milestones"]),
+                    "--milestone",
+                    "M1",
+                    "--round",
+                    "3",
+                    "--request",
+                    str(fx_m["request"]),
+                    "--verify-cmd",
+                    "echo ok",
+                    "--run-dir",
+                    str(run_dir_m5_spin),
+                    "--output",
+                    str(rp_m5_spin),
+                ],
+            )
+            # AC-ASSERT: EBSH_S04_1 子情境M涵蓋shell跳脫、跨行參數展開、heredoc分號與YAML區塊字串之指紋區分及純註解停派回歸
+            self.assertEqual(
+                r3_m5s.returncode,
+                1,
+                f"Sub-scenario M5 spin round 3 expected entry guard exit 1, got {r3_m5s.returncode}:\n{r3_m5s.stderr}",
+            )
         finally:
             _cleanup_scratch_dir(scratch, base, base_existed)
 
